@@ -863,6 +863,7 @@
         center: userPos,
         zoom: 16.8,
         pitch: 66,
+        maxPitch: 85,
         bearing: 0,
         antialias: true
       });
@@ -922,12 +923,14 @@
 
     function snapToChaseCam(kmh = 0) {
       if (!map) return;
-      const dynZoom = isNavigating ? (kmh > 60 ? 17.2 : kmh > 30 ? 17.9 : 18.3) : Math.max(map.getZoom(), 16.5);
+      const dynZoom = isNavigating ? (kmh > 60 ? 17.8 : kmh > 30 ? 18.4 : 19.0) : Math.max(map.getZoom(), 16.5);
+      const topPad = isNavigating ? Math.round(window.innerHeight * 0.45) : 0;
       map.easeTo({
         center: userPos,
         bearing: isNavigating ? userHeading : map.getBearing(),
-        pitch: is3D ? (isNavigating ? 72 : 64) : 0,
+        pitch: is3D ? (isNavigating ? 78 : 64) : 0,
         zoom: dynZoom,
+        padding: { top: topPad, bottom: 0, left: 0, right: 0 },
         duration: 600
       });
     }
@@ -1384,6 +1387,7 @@
       document.getElementById('btn-start').style.display = 'inline-block';
       if (allRoutes.length) document.getElementById('btn-sim').style.display = 'inline-block';
       document.getElementById('btn-stop').style.display = 'none';
+      if (map) map.easeTo({ padding: { top: 0, bottom: 0, left: 0, right: 0 }, pitch: is3D ? 62 : 0, duration: 500 });
     }
 
     // ===== UI EVENTS =====
