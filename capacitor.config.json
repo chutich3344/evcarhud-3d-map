@@ -1,0 +1,8 @@
+{
+  "appId": "com.evcarhud.map3d",
+  "appName": "EVCARHUD 3D Map",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https"
+  }
+}

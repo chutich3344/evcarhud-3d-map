@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>EVCARHUD 3D Map - Cầu Sài Gòn & Landmark 81</title>
+  <script src="./three.min.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-tap-highlight-color: transparent; }
+    body { background: #0b1220; color: #f8fafc; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; overflow: hidden; width: 100vw; height: 100vh; }
+    #canvas-container { position: fixed; inset: 0; width: 100%; height: 100%; }
+
+    /* Top Route Card */
+    .top-card {
+      position: fixed; top: 14px; left: 14px; right: 14px; max-width: 440px;
+      background: rgba(17, 25, 39, 0.92); backdrop-filter: blur(12px);
+      border: 1px solid rgba(148, 163, 184, 0.22); border-radius: 18px;
+      padding: 12px 16px; box-shadow: 0 10px 28px rgba(0,0,0,0.45); z-index: 10;
+    }
+    .route-row { display: flex; align-items: center; gap: 12px; font-size: 15px; font-weight: 600; }
+    .route-divider { height: 1px; background: rgba(148, 163, 184, 0.16); margin: 9px 0 9px 26px; }
+    .dot-origin { width: 12px; height: 12px; border-radius: 50%; background: #38bdf8; box-shadow: 0 0 0 4px rgba(56,189,248,0.22); }
+    .dot-dest { width: 12px; height: 12px; border-radius: 50%; background: #f43f5e; box-shadow: 0 0 0 4px rgba(244,63,94,0.22); }
+
+    /* Right Floating Controls */
+    .right-controls {
+      position: fixed; right: 14px; top: 50%; transform: translateY(-50%);
+      display: flex; flex-direction: column; gap: 10px; z-index: 10;
+    }
+    .fab-btn {
+      width: 46px; height: 46px; border-radius: 50%; border: 1px solid rgba(148, 163, 184, 0.25);
+      background: rgba(17, 25, 39, 0.92); color: #f8fafc; font-weight: 700; font-size: 13px;
+      display: flex; align-items: center; justify-content: center; cursor: pointer;
+      box-shadow: 0 6px 18px rgba(0,0,0,0.4);
+    }
+    .fab-btn.active { border-color: #22c55e; color: #4ade80; }
+
+    /* Bottom Navigation Bar */
+    .bottom-bar {
+      position: fixed; left: 14px; right: 14px; bottom: 14px;
+      background: rgba(17, 25, 39, 0.95); backdrop-filter: blur(14px);
+      border: 1px solid rgba(148, 163, 184, 0.22); border-radius: 22px;
+      padding: 14px 18px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
+      box-shadow: 0 -6px 26px rgba(0,0,0,0.45); z-index: 10;
+    }
+    .eta-main { font-size: 22px; font-weight: 800; color: #f8fafc; }
+    .eta-sub { font-size: 13px; color: #94a3b8; margin-top: 2px; }
+    .lane-pills { display: flex; gap: 8px; }
+    .pill {
+      padding: 7px 12px; border-radius: 999px; font-size: 12px; font-weight: 700;
+      border: 1px solid rgba(255,255,255,0.18); background: rgba(30,41,59,0.85); color: #e2e8f0; cursor: pointer;
+    }
+    .pill.green.active { background: rgba(34,197,94,0.22); border-color: #22c55e; color: #4ade80; }
+    .pill.blue.active { background: rgba(59,130,246,0.22); border-color: #3b82f6; color: #60a5fa; }
+    .pill.yellow.active { background: rgba(234,179,8,0.22); border-color: #eab308; color: #facc15; }
+    .start-btn {
+      background: #0d9488; color: #fff; border: none; border-radius: 999px;
+      padding: 12px 22px; font-size: 15px; font-weight: 700; cursor: pointer;
+      box-shadow: 0 6px 18px rgba(13,148,136,0.45);
+    }
+
+    /* Labels */
+    .map-label {
+      position: fixed; pointer-events: none; transform: translate(-50%, -50%);
+      background: rgba(15, 23, 42, 0.85); border: 1px solid rgba(148,163,184,0.35);
+      color: #f8fafc; padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 700;
+      white-space: nowrap; z-index: 5;
+    }
+  </style>
+</head>
+<body>
+  <div id="canvas-container"></div>
+
+  <div class="top-card">
+    <div class="route-row"><span class="dot-origin"></span><span>Vị trí của bạn · Cầu Sài Gòn</span></div>
+    <div class="route-divider"></div>
+    <div class="route-row"><span class="dot-dest"></span><span>Landmark 81 · Vinhomes Central Park</span></div>
+  </div>
+
+  <div class="right-controls">
+    <button class="fab-btn" id="btn-view" title="Đổi góc nhìn 3D/2D">3D</button>
+    <button class="fab-btn" id="btn-recenter" title="Về vị trí xe">◎</button>
+    <button class="fab-btn" id="btn-zoom-in" title="Phóng to">+</button>
+    <button class="fab-btn" id="btn-zoom-out" title="Thu nhỏ">−</button>
+  </div>
+
+  <div id="lbl-bridge" class="map-label">Cầu Sài Gòn</div>
+  <div id="lbl-road" class="map-label">Đ. Điện Biên Phủ</div>
+  <div id="lbl-lm81" class="map-label">🏙️ Landmark 81</div>
+
+  <div class="bottom-bar">
+    <div>
+      <div class="eta-main" id="eta-text">14 phút · 4.8 km</div>
+      <div class="eta-sub">Qua Cầu Sài Gòn → Nguyễn Hữu Cảnh · 3 tuyến</div>
+    </div>
+    <div class="lane-pills">
+      <button class="pill green active" data-lane="0">Làn Trái</button>
+      <button class="pill blue active" data-lane="1">Làn Giữa</button>
+      <button class="pill yellow active" data-lane="2">Làn Phải</button>
+    </div>
+    <button class="start-btn" id="btn-drive">▲ Bắt đầu</button>
+  </div>
+
+  <script>
+    const container = document.getElementById('canvas-container');
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x0b1220);
+    scene.fog = new THREE.FogExp2(0x0b1220, 0.0024);
+
+    const camera = new THREE.PerspectiveCamera(48, window.innerWidth / window.innerHeight, 0.5, 900);
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    container.appendChild(renderer.domElement);
+
+    // Lighting
+    scene.add(new THREE.AmbientLight(0x94a3b8, 0.9));
+    const dirLight = new THREE.DirectionalLight(0xe2e8f0, 1.1);
+    dirLight.position.set(60, 140, 80);
+    scene.add(dirLight);
+
+    // Ground & Saigon River
+    const ground = new THREE.Mesh(
+      new THREE.PlaneGeometry(800, 800),
+      new THREE.MeshStandardMaterial({ color: 0x111927, roughness: 0.95 })
+    );
+    ground.rotation.x = -Math.PI / 2;
+    scene.add(ground);
+
+    const river = new THREE.Mesh(
+      new THREE.PlaneGeometry(800, 110),
+      new THREE.MeshStandardMaterial({ color: 0x0c243c, roughness: 0.35, metalness: 0.3 })
+    );
+    river.rotation.x = -Math.PI / 2;
+    river.position.set(0, 0.08, 45);
+    scene.add(river);
+
+    // Main Avenue + Saigon Bridge
+    const roadMat = new THREE.MeshStandardMaterial({ color: 0x263244, roughness: 0.85 });
+    const road = new THREE.Mesh(new THREE.BoxGeometry(26, 0.4, 460), roadMat);
+    road.position.set(0, 0.25, -40);
+    scene.add(road);
+
+    // Bridge Deck & Railings
+    const bridgeDeck = new THREE.Mesh(
+      new THREE.BoxGeometry(28, 1.4, 120),
+      new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.7 })
+    );
+    bridgeDeck.position.set(0, 1.4, 45);
+    scene.add(bridgeDeck);
+
+    // Median Strip with Trees
+    const median = new THREE.Mesh(
+      new THREE.BoxGeometry(2.2, 0.6, 460),
+      new THREE.MeshStandardMaterial({ color: 0x2e6f40, roughness: 0.9 })
+    );
+    median.position.set(0, 0.55, -40);
+    scene.add(median);
+
+    // Dashed Lane Markings
+    const dashGeo = new THREE.PlaneGeometry(0.28, 3.2);
+    const dashMat = new THREE.MeshBasicMaterial({ color: 0xcbd5e1 });
+    [-8.5, -4.2, 4.2, 8.5].forEach(lx => {
+      for (let z = -250; z < 180; z += 9) {
+        const dash = new THREE.Mesh(dashGeo, dashMat);
+        dash.rotation.x = -Math.PI / 2;
+        dash.position.set(lx, z > -15 && z < 105 ? 2.15 : 0.5, z);
+        scene.add(dash);
+      }
+    });
+
+    // 3 Colored Guidance Lanes (Green, Blue, Yellow)
+    const laneConfigs = [
+      { x: -6.2, color: 0x22c55e },
+      { x: 6.2,  color: 0x3b82f6 },
+      { x: 10.4, color: 0xeab308 }
+    ];
+    const laneMeshes = laneConfigs.map(cfg => {
+      const mat = new THREE.MeshBasicMaterial({ color: cfg.color, transparent: true, opacity: 0.92 });
+      const geo = new THREE.BoxGeometry(1.15, 0.16, 420);
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.set(cfg.x, 0.62, -45);
+      scene.add(mesh);
+      return mesh;
+    });
+
+    // Procedural Buildings with Lit Windows
+    function createWindowTex() {
+      const c = document.createElement('canvas');
+      c.width = 64; c.height = 128;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(0, 0, 64, 128);
+      for (let y = 8; y < 120; y += 14) {
+        for (let x = 8; x < 56; x += 14) {
+          ctx.fillStyle = Math.random() > 0.45 ? '#fde68a' : '#334155';
+          ctx.fillRect(x, y, 8, 8);
+        }
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      return tex;
+    }
+    const bldgMat = new THREE.MeshStandardMaterial({ map: createWindowTex(), roughness: 0.6 });
+    for (let i = 0; i < 48; i++) {
+      const side = i % 2 === 0 ? -1 : 1;
+      const z = -230 + Math.floor(i / 2) * 16;
+      if (z > -20 && z < 105) continue;
+      const w = 14 + (i % 4) * 4;
+      const d = 12 + (i % 3) * 4;
+      const h = 14 + ((i * 7) % 32);
+      const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), bldgMat);
+      b.position.set(side * (26 + (i % 3) * 14), h / 2, z);
+      scene.add(b);
+    }
+
+    // Landmark 81 Tower
+    const lmGroup = new THREE.Group();
+    const tiers = [
+      { w: 18, h: 48, d: 18, y: 24 },
+      { w: 14, h: 76, d: 14, y: 38 },
+      { w: 10, h: 104, d: 10, y: 52 },
+      { w: 6,  h: 128, d: 6,  y: 64 }
+    ];
+    const glassMat = new THREE.MeshStandardMaterial({ color: 0x1d4ed8, emissive: 0x0f172a, roughness: 0.25, metalness: 0.7 });
+    tiers.forEach(t => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(t.w, t.h, t.d), glassMat);
+      m.position.y = t.y;
+      lmGroup.add(m);
+    });
+    const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.7, 22, 8), new THREE.MeshBasicMaterial({ color: 0x38bdf8 }));
+    spire.position.y = 139;
+    lmGroup.add(spire);
+    lmGroup.position.set(36, 0, -145);
+    scene.add(lmGroup);
+
+    // Ego Vehicle Marker
+    const carGroup = new THREE.Group();
+    const puck = new THREE.Mesh(
+      new THREE.CylinderGeometry(2.6, 2.6, 0.3, 24),
+      new THREE.MeshBasicMaterial({ color: 0x0f172a })
+    );
+    const arrow = new THREE.Mesh(
+      new THREE.ConeGeometry(1.5, 3.4, 3),
+      new THREE.MeshBasicMaterial({ color: 0x4ade80 })
+    );
+    arrow.rotation.x = -Math.PI / 2;
+    arrow.position.y = 0.3;
+    carGroup.add(puck, arrow);
+    carGroup.position.set(-6.2, 0.8, 125);
+    scene.add(carGroup);
+
+    // Camera & Orbit Controls (Touch + Mouse)
+    let is2D = false, driving = false, camDist = 62, camYaw = 0, camPitch = 0.62;
+    let dragging = false, prevX = 0, prevY = 0;
+
+    function updateCamera() {
+      const target = new THREE.Vector3(0, 2, carGroup.position.z - 42);
+      const pitch = is2D ? 1.48 : camPitch;
+      camera.position.set(
+        target.x + Math.sin(camYaw) * Math.cos(pitch) * camDist,
+        target.y + Math.sin(pitch) * camDist,
+        target.z + Math.cos(camYaw) * Math.cos(pitch) * camDist
+      );
+      camera.lookAt(target);
+    }
+
+    container.addEventListener('pointerdown', e => { dragging = true; prevX = e.clientX; prevY = e.clientY; });
+    window.addEventListener('pointerup', () => dragging = false);
+    window.addEventListener('pointermove', e => {
+      if (!dragging) return;
+      camYaw -= (e.clientX - prevX) * 0.006;
+      camPitch = Math.max(0.28, Math.min(1.42, camPitch + (e.clientY - prevY) * 0.005));
+      prevX = e.clientX; prevY = e.clientY;
+    });
+    container.addEventListener('wheel', e => {
+      camDist = Math.max(26, Math.min(140, camDist + e.deltaY * 0.04));
+    }, { passive: true });
+
+    document.getElementById('btn-view').onclick = e => {
+      is2D = !is2D;
+      e.target.textContent = is2D ? '2D' : '3D';
+    };
+    document.getElementById('btn-recenter').onclick = () => { camYaw = 0; camPitch = 0.62; camDist = 62; is2D = false; };
+    document.getElementById('btn-zoom-in').onclick = () => { camDist = Math.max(26, camDist - 10); };
+    document.getElementById('btn-zoom-out').onclick = () => { camDist = Math.min(140, camDist + 10); };
+    document.getElementById('btn-drive').onclick = e => {
+      driving = !driving;
+      e.target.textContent = driving ? '⏸ Tạm dừng' : '▲ Bắt đầu';
+    };
+
+    document.querySelectorAll('.pill').forEach(btn => {
+      btn.onclick = () => {
+        const idx = Number(btn.dataset.lane);
+        btn.classList.toggle('active');
+        laneMeshes[idx].visible = btn.classList.contains('active');
+        if (laneMeshes[idx].visible) carGroup.position.x = laneConfigs[idx].x;
+      };
+    });
+
+    // Screen-space Label Projection
+    const labels = [
+      { el: document.getElementById('lbl-bridge'), pos: new THREE.Vector3(0, 4, 45) },
+      { el: document.getElementById('lbl-road'),   pos: new THREE.Vector3(0, 2, -45) },
+      { el: document.getElementById('lbl-lm81'),   pos: new THREE.Vector3(36, 132, -145) }
+    ];
+    function updateLabels() {
+      labels.forEach(item => {
+        const v = item.pos.clone().project(camera);
+        if (v.z > 1) { item.el.style.display = 'none'; return; }
+        item.el.style.display = 'block';
+        item.el.style.left = ((v.x * 0.5 + 0.5) * window.innerWidth) + 'px';
+        item.el.style.top = ((-v.y * 0.5 + 0.5) * window.innerHeight) + 'px';
+      });
+    }
+
+    function animate() {
+      requestAnimationFrame(animate);
+      if (driving) {
+        carGroup.position.z -= 0.45;
+        if (carGroup.position.z < -150) carGroup.position.z = 140;
+      }
+      carGroup.position.y = (carGroup.position.z > -15 && carGroup.position.z < 105) ? 2.25 : 0.8;
+      updateCamera();
+      updateLabels();
+      renderer.render(scene, camera);
+    }
+    animate();
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+  </script>
+</body>
+</html>
