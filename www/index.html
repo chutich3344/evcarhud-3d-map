@@ -3,335 +3,400 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>EVCARHUD 3D Map - Cầu Sài Gòn & Landmark 81</title>
-  <script src="./three.min.js"></script>
+  <title>EVCARHUD 3D Map - Live GPS</title>
+  <link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet" />
+  <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-tap-highlight-color: transparent; }
     body { background: #0b1220; color: #f8fafc; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; overflow: hidden; width: 100vw; height: 100vh; }
-    #canvas-container { position: fixed; inset: 0; width: 100%; height: 100%; }
+    #map { position: fixed; inset: 0; width: 100%; height: 100%; }
 
-    /* Top Route Card */
-    .top-card {
-      position: fixed; top: 14px; left: 14px; right: 14px; max-width: 440px;
-      background: rgba(17, 25, 39, 0.92); backdrop-filter: blur(12px);
-      border: 1px solid rgba(148, 163, 184, 0.22); border-radius: 18px;
-      padding: 12px 16px; box-shadow: 0 10px 28px rgba(0,0,0,0.45); z-index: 10;
+    /* Top Search & Route Card */
+    .top-panel {
+      position: fixed; top: 12px; left: 12px; right: 12px; max-width: 460px;
+      background: rgba(15, 23, 42, 0.92); backdrop-filter: blur(12px);
+      border: 1px solid rgba(148, 163, 184, 0.25); border-radius: 18px;
+      padding: 12px 14px; box-shadow: 0 10px 28px rgba(0,0,0,0.45); z-index: 20;
     }
-    .route-row { display: flex; align-items: center; gap: 12px; font-size: 15px; font-weight: 600; }
-    .route-divider { height: 1px; background: rgba(148, 163, 184, 0.16); margin: 9px 0 9px 26px; }
-    .dot-origin { width: 12px; height: 12px; border-radius: 50%; background: #38bdf8; box-shadow: 0 0 0 4px rgba(56,189,248,0.22); }
-    .dot-dest { width: 12px; height: 12px; border-radius: 50%; background: #f43f5e; box-shadow: 0 0 0 4px rgba(244,63,94,0.22); }
+    .route-row { display: flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 600; }
+    .dot-origin { width: 11px; height: 11px; border-radius: 50%; background: #38bdf8; box-shadow: 0 0 0 4px rgba(56,189,248,0.22); flex-shrink: 0; }
+    .dot-dest { width: 11px; height: 11px; border-radius: 50%; background: #f43f5e; box-shadow: 0 0 0 4px rgba(244,63,94,0.22); flex-shrink: 0; }
+    .divider { height: 1px; background: rgba(148, 163, 184, 0.18); margin: 8px 0 8px 22px; }
+    .search-wrap { display: flex; gap: 8px; width: 100%; align-items: center; }
+    #dest-input {
+      flex: 1; background: rgba(30, 41, 59, 0.85); border: 1px solid rgba(148, 163, 184, 0.25);
+      color: #f8fafc; padding: 8px 12px; border-radius: 10px; font-size: 14px; outline: none; user-select: text;
+    }
+    #btn-search {
+      background: #2563eb; color: #fff; border: none; border-radius: 10px;
+      padding: 8px 14px; font-size: 13px; font-weight: 700; cursor: pointer;
+    }
+    #search-results {
+      margin-top: 8px; max-height: 190px; overflow-y: auto; display: none;
+      border-top: 1px solid rgba(148, 163, 184, 0.2); padding-top: 6px;
+    }
+    .result-item {
+      padding: 9px 10px; border-radius: 10px; font-size: 13px; color: #e2e8f0;
+      cursor: pointer; border-bottom: 1px solid rgba(148, 163, 184, 0.1);
+    }
+    .result-item:active { background: rgba(56, 189, 248, 0.2); }
 
-    /* Right Floating Controls */
+    /* Turn-by-Turn Banner */
+    .turn-banner {
+      display: none; position: fixed; top: 12px; left: 12px; right: 12px; max-width: 460px;
+      background: rgba(6, 78, 59, 0.95); border: 1px solid #34d399; border-radius: 18px;
+      padding: 14px 16px; z-index: 25; box-shadow: 0 10px 28px rgba(0,0,0,0.5);
+    }
+    .turn-dist { font-size: 24px; font-weight: 800; color: #ffffff; }
+    .turn-text { font-size: 14px; color: #d1fae5; margin-top: 3px; }
+
+    /* Right Controls */
     .right-controls {
-      position: fixed; right: 14px; top: 50%; transform: translateY(-50%);
-      display: flex; flex-direction: column; gap: 10px; z-index: 10;
+      position: fixed; right: 12px; top: 50%; transform: translateY(-50%);
+      display: flex; flex-direction: column; gap: 10px; z-index: 15;
     }
-    .fab-btn {
-      width: 46px; height: 46px; border-radius: 50%; border: 1px solid rgba(148, 163, 184, 0.25);
-      background: rgba(17, 25, 39, 0.92); color: #f8fafc; font-weight: 700; font-size: 13px;
+    .fab {
+      width: 46px; height: 46px; border-radius: 50%; border: 1px solid rgba(148, 163, 184, 0.3);
+      background: rgba(15, 23, 42, 0.92); color: #f8fafc; font-weight: 700; font-size: 14px;
       display: flex; align-items: center; justify-content: center; cursor: pointer;
       box-shadow: 0 6px 18px rgba(0,0,0,0.4);
     }
-    .fab-btn.active { border-color: #22c55e; color: #4ade80; }
+    .fab.active { border-color: #22c55e; color: #4ade80; }
+
+    /* Speed Badge */
+    .speed-box {
+      position: fixed; left: 12px; bottom: 106px; width: 68px; height: 68px; border-radius: 50%;
+      background: rgba(15, 23, 42, 0.92); border: 2px solid #38bdf8;
+      display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 15;
+    }
+    .speed-val { font-size: 22px; font-weight: 800; line-height: 1; }
+    .speed-unit { font-size: 10px; color: #94a3b8; margin-top: 2px; }
 
     /* Bottom Navigation Bar */
     .bottom-bar {
-      position: fixed; left: 14px; right: 14px; bottom: 14px;
-      background: rgba(17, 25, 39, 0.95); backdrop-filter: blur(14px);
-      border: 1px solid rgba(148, 163, 184, 0.22); border-radius: 22px;
-      padding: 14px 18px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
-      box-shadow: 0 -6px 26px rgba(0,0,0,0.45); z-index: 10;
+      position: fixed; left: 12px; right: 12px; bottom: 12px;
+      background: rgba(15, 23, 42, 0.95); backdrop-filter: blur(14px);
+      border: 1px solid rgba(148, 163, 184, 0.25); border-radius: 20px;
+      padding: 12px 16px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+      box-shadow: 0 -6px 24px rgba(0,0,0,0.45); z-index: 20;
     }
-    .eta-main { font-size: 22px; font-weight: 800; color: #f8fafc; }
-    .eta-sub { font-size: 13px; color: #94a3b8; margin-top: 2px; }
-    .lane-pills { display: flex; gap: 8px; }
-    .pill {
-      padding: 7px 12px; border-radius: 999px; font-size: 12px; font-weight: 700;
-      border: 1px solid rgba(255,255,255,0.18); background: rgba(30,41,59,0.85); color: #e2e8f0; cursor: pointer;
-    }
-    .pill.green.active { background: rgba(34,197,94,0.22); border-color: #22c55e; color: #4ade80; }
-    .pill.blue.active { background: rgba(59,130,246,0.22); border-color: #3b82f6; color: #60a5fa; }
-    .pill.yellow.active { background: rgba(234,179,8,0.22); border-color: #eab308; color: #facc15; }
-    .start-btn {
+    .eta-main { font-size: 20px; font-weight: 800; color: #f8fafc; }
+    .eta-sub { font-size: 12px; color: #94a3b8; margin-top: 2px; }
+    .actions { display: flex; gap: 8px; align-items: center; }
+    .btn-nav {
       background: #0d9488; color: #fff; border: none; border-radius: 999px;
-      padding: 12px 22px; font-size: 15px; font-weight: 700; cursor: pointer;
-      box-shadow: 0 6px 18px rgba(13,148,136,0.45);
+      padding: 11px 20px; font-size: 14px; font-weight: 700; cursor: pointer;
+    }
+    .btn-stop {
+      background: #dc2626; color: #fff; border: none; border-radius: 999px;
+      padding: 11px 16px; font-size: 14px; font-weight: 700; cursor: pointer; display: none;
     }
 
-    /* Labels */
-    .map-label {
-      position: fixed; pointer-events: none; transform: translate(-50%, -50%);
-      background: rgba(15, 23, 42, 0.85); border: 1px solid rgba(148,163,184,0.35);
-      color: #f8fafc; padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 700;
-      white-space: nowrap; z-index: 5;
+    /* Ego Vehicle Marker */
+    .car-marker {
+      width: 34px; height: 34px; border-radius: 50%;
+      background: rgba(15, 23, 42, 0.9); border: 3px solid #22c55e;
+      display: flex; align-items: center; justify-content: center;
+      box-shadow: 0 0 16px rgba(34, 197, 94, 0.7);
+    }
+    .car-arrow {
+      width: 0; height: 0;
+      border-left: 7px solid transparent; border-right: 7px solid transparent;
+      border-bottom: 15px solid #4ade80; transform: translateY(-1px);
     }
   </style>
 </head>
 <body>
-  <div id="canvas-container"></div>
+  <div id="map"></div>
 
-  <div class="top-card">
-    <div class="route-row"><span class="dot-origin"></span><span>Vị trí của bạn · Cầu Sài Gòn</span></div>
-    <div class="route-divider"></div>
-    <div class="route-row"><span class="dot-dest"></span><span>Landmark 81 · Vinhomes Central Park</span></div>
+  <!-- Search Panel -->
+  <div class="top-panel" id="search-panel">
+    <div class="route-row">
+      <span class="dot-origin"></span>
+      <span id="gps-status">Đang dò tín hiệu GPS...</span>
+    </div>
+    <div class="divider"></div>
+    <div class="route-row">
+      <span class="dot-dest"></span>
+      <div class="search-wrap">
+        <input id="dest-input" type="text" placeholder="Nhập điểm đến (vd: Landmark 81, Sân bay...)" />
+        <button id="btn-search">Tìm</button>
+      </div>
+    </div>
+    <div id="search-results"></div>
   </div>
 
+  <!-- Turn Banner when navigating -->
+  <div class="turn-banner" id="turn-banner">
+    <div class="turn-dist" id="turn-dist">Đang dẫn đường</div>
+    <div class="turn-text" id="turn-text">Đi thẳng theo tuyến đường màu xanh</div>
+  </div>
+
+  <!-- Speedometer -->
+  <div class="speed-box">
+    <div class="speed-val" id="speed-val">0</div>
+    <div class="speed-unit">km/h</div>
+  </div>
+
+  <!-- Right Floating Controls -->
   <div class="right-controls">
-    <button class="fab-btn" id="btn-view" title="Đổi góc nhìn 3D/2D">3D</button>
-    <button class="fab-btn" id="btn-recenter" title="Về vị trí xe">◎</button>
-    <button class="fab-btn" id="btn-zoom-in" title="Phóng to">+</button>
-    <button class="fab-btn" id="btn-zoom-out" title="Thu nhỏ">−</button>
+    <button class="fab active" id="btn-3d">3D</button>
+    <button class="fab active" id="btn-follow" title="Bám theo xe">◎</button>
+    <button class="fab" id="btn-zin">+</button>
+    <button class="fab" id="btn-zout">−</button>
   </div>
 
-  <div id="lbl-bridge" class="map-label">Cầu Sài Gòn</div>
-  <div id="lbl-road" class="map-label">Đ. Điện Biên Phủ</div>
-  <div id="lbl-lm81" class="map-label">🏙️ Landmark 81</div>
-
+  <!-- Bottom Bar -->
   <div class="bottom-bar">
     <div>
-      <div class="eta-main" id="eta-text">14 phút · 4.8 km</div>
-      <div class="eta-sub">Qua Cầu Sài Gòn → Nguyễn Hữu Cảnh · 3 tuyến</div>
+      <div class="eta-main" id="eta-main">Sẵn sàng dẫn đường</div>
+      <div class="eta-sub" id="eta-sub">MapLibre 3D · OpenFreeMap · OSRM</div>
     </div>
-    <div class="lane-pills">
-      <button class="pill green active" data-lane="0">Làn Trái</button>
-      <button class="pill blue active" data-lane="1">Làn Giữa</button>
-      <button class="pill yellow active" data-lane="2">Làn Phải</button>
+    <div class="actions">
+      <button class="btn-stop" id="btn-stop">Dừng</button>
+      <button class="btn-nav" id="btn-start">▲ Bắt đầu</button>
     </div>
-    <button class="start-btn" id="btn-drive">▲ Bắt đầu</button>
   </div>
 
   <script>
-    const container = document.getElementById('canvas-container');
-    const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x0b1220);
-    scene.fog = new THREE.FogExp2(0x0b1220, 0.0024);
+    // Mặc định trung tâm TP.HCM (sẽ tự nhảy về GPS thật ngay khi bắt được sóng)
+    let userPos = [106.7009, 10.7769];
+    let userHeading = 0;
+    let is3D = true;
+    let followMode = true;
+    let isNavigating = false;
+    let destMarker = null;
+    let currentSteps = [];
 
-    const camera = new THREE.PerspectiveCamera(48, window.innerWidth / window.innerHeight, 0.5, 900);
-    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    renderer.setSize(window.innerWidth, window.innerHeight);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    container.appendChild(renderer.domElement);
-
-    // Lighting
-    scene.add(new THREE.AmbientLight(0x94a3b8, 0.9));
-    const dirLight = new THREE.DirectionalLight(0xe2e8f0, 1.1);
-    dirLight.position.set(60, 140, 80);
-    scene.add(dirLight);
-
-    // Ground & Saigon River
-    const ground = new THREE.Mesh(
-      new THREE.PlaneGeometry(800, 800),
-      new THREE.MeshStandardMaterial({ color: 0x111927, roughness: 0.95 })
-    );
-    ground.rotation.x = -Math.PI / 2;
-    scene.add(ground);
-
-    const river = new THREE.Mesh(
-      new THREE.PlaneGeometry(800, 110),
-      new THREE.MeshStandardMaterial({ color: 0x0c243c, roughness: 0.35, metalness: 0.3 })
-    );
-    river.rotation.x = -Math.PI / 2;
-    river.position.set(0, 0.08, 45);
-    scene.add(river);
-
-    // Main Avenue + Saigon Bridge
-    const roadMat = new THREE.MeshStandardMaterial({ color: 0x263244, roughness: 0.85 });
-    const road = new THREE.Mesh(new THREE.BoxGeometry(26, 0.4, 460), roadMat);
-    road.position.set(0, 0.25, -40);
-    scene.add(road);
-
-    // Bridge Deck & Railings
-    const bridgeDeck = new THREE.Mesh(
-      new THREE.BoxGeometry(28, 1.4, 120),
-      new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.7 })
-    );
-    bridgeDeck.position.set(0, 1.4, 45);
-    scene.add(bridgeDeck);
-
-    // Median Strip with Trees
-    const median = new THREE.Mesh(
-      new THREE.BoxGeometry(2.2, 0.6, 460),
-      new THREE.MeshStandardMaterial({ color: 0x2e6f40, roughness: 0.9 })
-    );
-    median.position.set(0, 0.55, -40);
-    scene.add(median);
-
-    // Dashed Lane Markings
-    const dashGeo = new THREE.PlaneGeometry(0.28, 3.2);
-    const dashMat = new THREE.MeshBasicMaterial({ color: 0xcbd5e1 });
-    [-8.5, -4.2, 4.2, 8.5].forEach(lx => {
-      for (let z = -250; z < 180; z += 9) {
-        const dash = new THREE.Mesh(dashGeo, dashMat);
-        dash.rotation.x = -Math.PI / 2;
-        dash.position.set(lx, z > -15 && z < 105 ? 2.15 : 0.5, z);
-        scene.add(dash);
-      }
+    const map = new maplibregl.Map({
+      container: 'map',
+      style: 'https://tiles.openfreemap.org/styles/liberty',
+      center: userPos,
+      zoom: 16.5,
+      pitch: 60,
+      bearing: 0,
+      antialias: true
     });
 
-    // 3 Colored Guidance Lanes (Green, Blue, Yellow)
-    const laneConfigs = [
-      { x: -6.2, color: 0x22c55e },
-      { x: 6.2,  color: 0x3b82f6 },
-      { x: 10.4, color: 0xeab308 }
-    ];
-    const laneMeshes = laneConfigs.map(cfg => {
-      const mat = new THREE.MeshBasicMaterial({ color: cfg.color, transparent: true, opacity: 0.92 });
-      const geo = new THREE.BoxGeometry(1.15, 0.16, 420);
-      const mesh = new THREE.Mesh(geo, mat);
-      mesh.position.set(cfg.x, 0.62, -45);
-      scene.add(mesh);
-      return mesh;
-    });
+    // Ego Car Marker
+    const carEl = document.createElement('div');
+    carEl.className = 'car-marker';
+    carEl.innerHTML = '<div class="car-arrow"></div>';
+    const carMarker = new maplibregl.Marker({ element: carEl, rotationAlignment: 'map' })
+      .setLngLat(userPos)
+      .addTo(map);
 
-    // Procedural Buildings with Lit Windows
-    function createWindowTex() {
-      const c = document.createElement('canvas');
-      c.width = 64; c.height = 128;
-      const ctx = c.getContext('2d');
-      ctx.fillStyle = '#1e293b';
-      ctx.fillRect(0, 0, 64, 128);
-      for (let y = 8; y < 120; y += 14) {
-        for (let x = 8; x < 56; x += 14) {
-          ctx.fillStyle = Math.random() > 0.45 ? '#fde68a' : '#334155';
-          ctx.fillRect(x, y, 8, 8);
-        }
-      }
-      const tex = new THREE.CanvasTexture(c);
-      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-      return tex;
-    }
-    const bldgMat = new THREE.MeshStandardMaterial({ map: createWindowTex(), roughness: 0.6 });
-    for (let i = 0; i < 48; i++) {
-      const side = i % 2 === 0 ? -1 : 1;
-      const z = -230 + Math.floor(i / 2) * 16;
-      if (z > -20 && z < 105) continue;
-      const w = 14 + (i % 4) * 4;
-      const d = 12 + (i % 3) * 4;
-      const h = 14 + ((i * 7) % 32);
-      const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), bldgMat);
-      b.position.set(side * (26 + (i % 3) * 14), h / 2, z);
-      scene.add(b);
-    }
-
-    // Landmark 81 Tower
-    const lmGroup = new THREE.Group();
-    const tiers = [
-      { w: 18, h: 48, d: 18, y: 24 },
-      { w: 14, h: 76, d: 14, y: 38 },
-      { w: 10, h: 104, d: 10, y: 52 },
-      { w: 6,  h: 128, d: 6,  y: 64 }
-    ];
-    const glassMat = new THREE.MeshStandardMaterial({ color: 0x1d4ed8, emissive: 0x0f172a, roughness: 0.25, metalness: 0.7 });
-    tiers.forEach(t => {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(t.w, t.h, t.d), glassMat);
-      m.position.y = t.y;
-      lmGroup.add(m);
-    });
-    const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.7, 22, 8), new THREE.MeshBasicMaterial({ color: 0x38bdf8 }));
-    spire.position.y = 139;
-    lmGroup.add(spire);
-    lmGroup.position.set(36, 0, -145);
-    scene.add(lmGroup);
-
-    // Ego Vehicle Marker
-    const carGroup = new THREE.Group();
-    const puck = new THREE.Mesh(
-      new THREE.CylinderGeometry(2.6, 2.6, 0.3, 24),
-      new THREE.MeshBasicMaterial({ color: 0x0f172a })
-    );
-    const arrow = new THREE.Mesh(
-      new THREE.ConeGeometry(1.5, 3.4, 3),
-      new THREE.MeshBasicMaterial({ color: 0x4ade80 })
-    );
-    arrow.rotation.x = -Math.PI / 2;
-    arrow.position.y = 0.3;
-    carGroup.add(puck, arrow);
-    carGroup.position.set(-6.2, 0.8, 125);
-    scene.add(carGroup);
-
-    // Camera & Orbit Controls (Touch + Mouse)
-    let is2D = false, driving = false, camDist = 62, camYaw = 0, camPitch = 0.62;
-    let dragging = false, prevX = 0, prevY = 0;
-
-    function updateCamera() {
-      const target = new THREE.Vector3(0, 2, carGroup.position.z - 42);
-      const pitch = is2D ? 1.48 : camPitch;
-      camera.position.set(
-        target.x + Math.sin(camYaw) * Math.cos(pitch) * camDist,
-        target.y + Math.sin(pitch) * camDist,
-        target.z + Math.cos(camYaw) * Math.cos(pitch) * camDist
-      );
-      camera.lookAt(target);
-    }
-
-    container.addEventListener('pointerdown', e => { dragging = true; prevX = e.clientX; prevY = e.clientY; });
-    window.addEventListener('pointerup', () => dragging = false);
-    window.addEventListener('pointermove', e => {
-      if (!dragging) return;
-      camYaw -= (e.clientX - prevX) * 0.006;
-      camPitch = Math.max(0.28, Math.min(1.42, camPitch + (e.clientY - prevY) * 0.005));
-      prevX = e.clientX; prevY = e.clientY;
-    });
-    container.addEventListener('wheel', e => {
-      camDist = Math.max(26, Math.min(140, camDist + e.deltaY * 0.04));
-    }, { passive: true });
-
-    document.getElementById('btn-view').onclick = e => {
-      is2D = !is2D;
-      e.target.textContent = is2D ? '2D' : '3D';
-    };
-    document.getElementById('btn-recenter').onclick = () => { camYaw = 0; camPitch = 0.62; camDist = 62; is2D = false; };
-    document.getElementById('btn-zoom-in').onclick = () => { camDist = Math.max(26, camDist - 10); };
-    document.getElementById('btn-zoom-out').onclick = () => { camDist = Math.min(140, camDist + 10); };
-    document.getElementById('btn-drive').onclick = e => {
-      driving = !driving;
-      e.target.textContent = driving ? '⏸ Tạm dừng' : '▲ Bắt đầu';
-    };
-
-    document.querySelectorAll('.pill').forEach(btn => {
-      btn.onclick = () => {
-        const idx = Number(btn.dataset.lane);
-        btn.classList.toggle('active');
-        laneMeshes[idx].visible = btn.classList.contains('active');
-        if (laneMeshes[idx].visible) carGroup.position.x = laneConfigs[idx].x;
-      };
-    });
-
-    // Screen-space Label Projection
-    const labels = [
-      { el: document.getElementById('lbl-bridge'), pos: new THREE.Vector3(0, 4, 45) },
-      { el: document.getElementById('lbl-road'),   pos: new THREE.Vector3(0, 2, -45) },
-      { el: document.getElementById('lbl-lm81'),   pos: new THREE.Vector3(36, 132, -145) }
-    ];
-    function updateLabels() {
-      labels.forEach(item => {
-        const v = item.pos.clone().project(camera);
-        if (v.z > 1) { item.el.style.display = 'none'; return; }
-        item.el.style.display = 'block';
-        item.el.style.left = ((v.x * 0.5 + 0.5) * window.innerWidth) + 'px';
-        item.el.style.top = ((-v.y * 0.5 + 0.5) * window.innerHeight) + 'px';
+    map.on('load', () => {
+      // Thêm nguồn tuyến đường (3 dải làn Xanh lá / Xanh dương / Vàng)
+      map.addSource('route', {
+        type: 'geojson',
+        data: { type: 'FeatureCollection', features: [] }
       });
-    }
 
-    function animate() {
-      requestAnimationFrame(animate);
-      if (driving) {
-        carGroup.position.z -= 0.45;
-        if (carGroup.position.z < -150) carGroup.position.z = 140;
-      }
-      carGroup.position.y = (carGroup.position.z > -15 && carGroup.position.z < 105) ? 2.25 : 0.8;
-      updateCamera();
-      updateLabels();
-      renderer.render(scene, camera);
-    }
-    animate();
+      // Viền phát sáng ngoài
+      map.addLayer({
+        id: 'route-glow',
+        type: 'line',
+        source: 'route',
+        layout: { 'line-join': 'round', 'line-cap': 'round' },
+        paint: { 'line-color': '#38bdf8', 'line-width': 18, 'line-opacity': 0.25 }
+      });
 
-    window.addEventListener('resize', () => {
-      camera.aspect = window.innerWidth / window.innerHeight;
-      camera.updateProjectionMatrix();
-      renderer.setSize(window.innerWidth, window.innerHeight);
+      // Làn Trái (Xanh lá)
+      map.addLayer({
+        id: 'route-lane-green',
+        type: 'line',
+        source: 'route',
+        layout: { 'line-join': 'round', 'line-cap': 'round' },
+        paint: { 'line-color': '#22c55e', 'line-width': 4, 'line-offset': -5 }
+      });
+
+      // Làn Giữa (Xanh dương - chính)
+      map.addLayer({
+        id: 'route-lane-blue',
+        type: 'line',
+        source: 'route',
+        layout: { 'line-join': 'round', 'line-cap': 'round' },
+        paint: { 'line-color': '#3b82f6', 'line-width': 5, 'line-offset': 0 }
+      });
+
+      // Làn Phải (Vàng)
+      map.addLayer({
+        id: 'route-lane-yellow',
+        type: 'line',
+        source: 'route',
+        layout: { 'line-join': 'round', 'line-cap': 'round' },
+        paint: { 'line-color': '#eab308', 'line-width': 4, 'line-offset': 5 }
+      });
+
+      startRealGPS();
     });
+
+    // Bật GPS thật (Ưu tiên Capacitor Geolocation trên Android, fallback trình duyệt)
+    async function startRealGPS() {
+      const gpsLabel = document.getElementById('gps-status');
+      const onPosition = (pos) => {
+        const { longitude, latitude, speed, heading } = pos.coords;
+        userPos = [longitude, latitude];
+        carMarker.setLngLat(userPos);
+
+        const kmh = speed && speed > 0 ? Math.round(speed * 3.6) : 0;
+        document.getElementById('speed-val').textContent = kmh;
+        gpsLabel.textContent = `Vị trí của bạn (${latitude.toFixed(4)}, ${longitude.toFixed(4)})`;
+
+        if (typeof heading === 'number' && !isNaN(heading) && kmh > 3) {
+          userHeading = heading;
+          carMarker.setRotation(heading);
+        }
+
+        if (followMode) {
+          map.easeTo({
+            center: userPos,
+            bearing: isNavigating ? userHeading : map.getBearing(),
+            pitch: is3D ? 62 : 0,
+            zoom: isNavigating ? 17.5 : Math.max(map.getZoom(), 16),
+            duration: 600
+          });
+        }
+      };
+
+      try {
+        const CapGeo = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Geolocation;
+        if (CapGeo) {
+          await CapGeo.requestPermissions();
+          CapGeo.watchPosition({ enableHighAccuracy: true, timeout: 10000 }, (pos, err) => {
+            if (pos) onPosition(pos);
+          });
+        } else if (navigator.geolocation) {
+          navigator.geolocation.watchPosition(onPosition, () => {
+            gpsLabel.textContent = 'Không lấy được GPS (đang dùng vị trí mặc định)';
+          }, { enableHighAccuracy: true });
+        }
+      } catch (e) {
+        gpsLabel.textContent = 'Cần cấp quyền Vị trí (GPS) trong cài đặt';
+      }
+    }
+
+    // Tìm địa chỉ bằng Nominatim (OpenStreetMap miễn phí, ưu tiên Việt Nam)
+    async function searchAddress() {
+      const q = document.getElementById('dest-input').value.trim();
+      if (!q) return;
+      const box = document.getElementById('search-results');
+      box.style.display = 'block';
+      box.innerHTML = '<div class="result-item">Đang tìm kiếm...</div>';
+
+      try {
+        const url = `https://nominatim.openstreetmap.org/search?format=json&countrycodes=vn&limit=5&q=${encodeURIComponent(q)}`;
+        const res = await fetch(url, { headers: { 'Accept-Language': 'vi' } });
+        const data = await res.json();
+        if (!data.length) {
+          box.innerHTML = '<div class="result-item">Không tìm thấy địa chỉ phù hợp.</div>';
+          return;
+        }
+        box.innerHTML = '';
+        data.forEach(item => {
+          const div = document.createElement('div');
+          div.className = 'result-item';
+          div.textContent = item.display_name;
+          div.onclick = () => {
+            box.style.display = 'none';
+            document.getElementById('dest-input').value = item.display_name.split(',')[0];
+            routeTo([parseFloat(item.lon), parseFloat(item.lat)], item.display_name.split(',')[0]);
+          };
+          box.appendChild(div);
+        });
+      } catch (err) {
+        box.innerHTML = '<div class="result-item">Lỗi kết nối mạng khi tìm kiếm.</div>';
+      }
+    }
+
+    // Tìm đường bằng OSRM (miễn phí)
+    async function routeTo(destLngLat, destName) {
+      if (destMarker) destMarker.remove();
+      destMarker = new maplibregl.Marker({ color: '#f43f5e' }).setLngLat(destLngLat).addTo(map);
+
+      document.getElementById('eta-main').textContent = 'Đang tính lộ trình...';
+      try {
+        const url = `https://router.project-osrm.org/route/v1/driving/${userPos[0]},${userPos[1]};${destLngLat[0]},${destLngLat[1]}?overview=full&geometries=geojson&steps=true`;
+        const res = await fetch(url);
+        const data = await res.json();
+        if (!data.routes || !data.routes.length) {
+          document.getElementById('eta-main').textContent = 'Không tìm thấy đường đi';
+          return;
+        }
+
+        const route = data.routes[0];
+        const mins = Math.max(1, Math.round(route.duration / 60));
+        const km = (route.distance / 1000).toFixed(1);
+        document.getElementById('eta-main').textContent = `${mins} phút · ${km} km`;
+        document.getElementById('eta-sub').textContent = `Đến: ${destName}`;
+
+        map.getSource('route').setData({
+          type: 'Feature',
+          geometry: route.geometry
+        });
+
+        currentSteps = route.legs[0]?.steps || [];
+        if (currentSteps.length > 0) {
+          const next = currentSteps[0];
+          const distM = Math.round(next.distance);
+          document.getElementById('turn-dist').textContent = distM >= 1000 ? `${(distM/1000).toFixed(1)} km` : `${distM} m`;
+          document.getElementById('turn-text').textContent = next.name ? `Đi vào ${next.name}` : 'Đi theo tuyến đường đã chọn';
+        }
+
+        followMode = false;
+        document.getElementById('btn-follow').classList.remove('active');
+        const bounds = new maplibregl.LngLatBounds();
+        route.geometry.coordinates.forEach(c => bounds.extend(c));
+        map.fitBounds(bounds, { padding: { top: 140, bottom: 140, left: 50, right: 60 }, pitch: 50, duration: 900 });
+      } catch (e) {
+        document.getElementById('eta-main').textContent = 'Lỗi tính đường (kiểm tra mạng)';
+      }
+    }
+
+    // UI Events
+    document.getElementById('btn-search').onclick = searchAddress;
+    document.getElementById('dest-input').addEventListener('keydown', e => { if (e.key === 'Enter') searchAddress(); });
+
+    document.getElementById('btn-3d').onclick = e => {
+      is3D = !is3D;
+      e.target.textContent = is3D ? '3D' : '2D';
+      e.target.classList.toggle('active', is3D);
+      map.easeTo({ pitch: is3D ? 62 : 0, duration: 500 });
+    };
+
+    document.getElementById('btn-follow').onclick = e => {
+      followMode = !followMode;
+      e.target.classList.toggle('active', followMode);
+      if (followMode) map.easeTo({ center: userPos, pitch: is3D ? 62 : 0, zoom: 17, duration: 600 });
+    };
+
+    map.on('dragstart', () => {
+      followMode = false;
+      document.getElementById('btn-follow').classList.remove('active');
+    });
+
+    document.getElementById('btn-zin').onclick = () => map.zoomIn();
+    document.getElementById('btn-zout').onclick = () => map.zoomOut();
+
+    document.getElementById('btn-start').onclick = () => {
+      isNavigating = true;
+      followMode = true;
+      document.getElementById('btn-follow').classList.add('active');
+      document.getElementById('search-panel').style.display = 'none';
+      document.getElementById('turn-banner').style.display = 'block';
+      document.getElementById('btn-start').style.display = 'none';
+      document.getElementById('btn-stop').style.display = 'inline-block';
+      map.easeTo({ center: userPos, zoom: 17.8, pitch: 65, bearing: userHeading, duration: 700 });
+    };
+
+    document.getElementById('btn-stop').onclick = () => {
+      isNavigating = false;
+      document.getElementById('search-panel').style.display = 'block';
+      document.getElementById('turn-banner').style.display = 'none';
+      document.getElementById('btn-start').style.display = 'inline-block';
+      document.getElementById('btn-stop').style.display = 'none';
+    };
   </script>
 </body>
 </html>
