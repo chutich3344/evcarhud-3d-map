@@ -4,8 +4,14 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>EVCARHUD 3D Map v3.1</title>
-  <link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet" />
-  <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+  <!-- MapLibre 4.7.1 dong goi san trong www/lib (mat song van mo duoc app / LANE nhung offline) -->
+  <link href="lib/maplibre-gl.css" rel="stylesheet" />
+  <script src="lib/maplibre-gl.js"></script>
+  <script>
+    // Che do nhung cho app LANE: index.html?embed=1 (WebView, LANE dua GPS + tuyen vao qua window.LANE)
+    window.EMBED = new URLSearchParams(location.search).has('embed');
+    if (window.EMBED) document.documentElement.classList.add('embed');
+  </script>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-tap-highlight-color: transparent; }
     body { background: #09101d; color: #f8fafc; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; overflow: hidden; width: 100vw; height: 100vh; }
@@ -222,6 +228,12 @@
       border-left: 7px solid transparent; border-right: 7px solid transparent;
       border-bottom: 15px solid #4ade80; transform: translateY(-1px);
     }
+
+    /* ===== Che do nhung LANE: chi con ban do + xe, bang re / thanh duoi do LANE ve ===== */
+    html.embed #search-panel, html.embed #nav-hud-wrap, html.embed #settings-modal, html.embed .left-hud-stack,
+    html.embed .right-controls, html.embed .bottom-sheet, html.embed #toast,
+    html.embed .maplibregl-ctrl-bottom-right, html.embed .maplibregl-ctrl-bottom-left { display: none !important; }
+    html.embed, html.embed body { background: #0b0e13; }
   </style>
 </head>
 <body>
@@ -465,7 +477,7 @@
     async function requestWakeLock() {
       try { if ('wakeLock' in navigator) await navigator.wakeLock.request('screen'); } catch (e) {}
     }
-    requestWakeLock();
+    if (!window.EMBED) requestWakeLock();
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') requestWakeLock(); });
 
     function showToast(msg) {
@@ -477,7 +489,7 @@
     }
 
     function playNavChime(freq1 = 660, freq2 = 880) {
-      if (!voiceEnabled) return;
+      if (!voiceEnabled || window.EMBED) return;
       try {
         const AudioCtx = window.AudioContext || window.webkitAudioContext;
         if (!AudioCtx) return;
@@ -853,6 +865,7 @@
 
     // ===== OSM SPEED LIMIT HUD =====
     async function checkOSMSpeedLimit(lngLat) {
+      if (window.EMBED) return;                       // nhung: LANE da co toc do gioi han (Waze/VML/AI)
       const now = Date.now();
       if (now - lastSpeedQueryAt < 20000) return;
       if (lastSpeedQueryPos && haversineMeters(lastSpeedQueryPos, lngLat) < 180) return;
@@ -893,7 +906,9 @@
         pitch: 66,
         maxPitch: 85,
         bearing: 0,
-        antialias: true
+        antialias: !window.EMBED,
+        // nhung trong LANE: giam do phan giai ve cho do nong may (dang chay cam + AI cung luc)
+        pixelRatio: window.EMBED ? Math.min(window.devicePixelRatio || 1, 1.5) : (window.devicePixelRatio || 1)
       });
 
       const carEl = document.createElement('div');
@@ -907,6 +922,7 @@
       map.on('load', () => {
         ensureCustomLayers();
         renderRoutesOnMap();
+        if (window.EMBED) { embedReady(); return; }
         startRealGPS();
         pullCustomRoadsFromGitHub();
       });
@@ -1047,7 +1063,7 @@
     }
 
     function speakVN(text) {
-      if (!voiceEnabled) return;
+      if (!voiceEnabled || window.EMBED) return;   // nhung: LANE tu doc / bao
       playNavChime();
       if (!('speechSynthesis' in window)) return;
       try {
@@ -1593,6 +1609,102 @@
     };
 
     document.getElementById('btn-overview').onclick = fitRouteBounds;
+
+    // ===== CHE DO NHUNG CHO APP LANE (WebView) =====
+    // LANE goi: LANE.pos(lat, lon, huong, kmh) ~1 lan/giay; LANE.route({c:[[lon,lat]..], d:[lon,lat], k:'tramsac'|'dest'} | null);
+    // LANE.pad(trenPx, duoiPx) = cho bang re + thanh duoi LANE ve de len; LANE.theme('dark'|'light'); LANE.view3d(true|false).
+    // Ban do bao lai qua window.LaneAndroid: ready() khi tai xong, err(msg) khi loi tai nen.
+    let embedPad = { top: 0, bottom: 0 };
+    let embedKmh = 0;
+    let embedTurnM = -1;
+    let embedCoords = null;           // tuyen day du LANE gui
+    let embedIdx = 0;                 // dinh tuyen gan xe nhat (chi tien, khong lui)
+    // Bo doan da di: tuyen ve tu vi tri xe toi dich (giong TileMap cu), khong de doan phia sau xe
+    function embedTrim() {
+      if (!embedCoords || !map || !map.getSource('route')) return;
+      let best = embedIdx, bd = Infinity;
+      const end = Math.min(embedCoords.length - 1, embedIdx + 60);
+      for (let i = embedIdx; i <= end; i++) {
+        const d = haversineMeters(userPos, embedCoords[i]);
+        if (d < bd) { bd = d; best = i; }
+      }
+      if (bd > 80) return;            // lech tuyen xa: giu nguyen, cho LANE tinh lai tuyen
+      embedIdx = best;
+      const rest = embedCoords.slice(Math.min(best + 1, embedCoords.length - 1));
+      allRoutes = [{ geometry: { type: 'LineString', coordinates: [userPos, ...rest] } }];
+      map.getSource('route').setData({ type: 'FeatureCollection', features: [{ type: 'Feature', properties: {}, geometry: allRoutes[0].geometry }] });
+    }
+    function laneCall(fn, arg) { try { if (window.LaneAndroid && window.LaneAndroid[fn]) window.LaneAndroid[fn](arg === undefined ? '' : String(arg)); } catch (e) {} }
+    function embedReady() {
+      isNavigating = true;            // luon ha thap nha 3D + an POI cho de nhin duong
+      followMode = true;
+      applyNavVisualClarity(true);
+      laneCall('ready');
+    }
+    function embedZoom() {
+      let z = embedKmh > 70 ? 16.2 : embedKmh > 40 ? 16.8 : 17.4;
+      if (embedTurnM >= 0 && embedTurnM < 300) z = Math.max(z, 17.6);   // sap re: phong to
+      return z;
+    }
+    function embedCam(dur) {
+      if (!map) return;
+      const H = window.innerHeight || 400;
+      const free = Math.max(H - embedPad.top - embedPad.bottom, 60);
+      // xe nam khoang 70% chieu cao vung trong (giua bang re va thanh duoi), nhin xa phia truoc
+      map.easeTo({
+        center: userPos, bearing: userHeading, pitch: is3D ? 62 : 0, zoom: embedZoom(),
+        padding: { top: Math.round(embedPad.top + free * 0.42), bottom: Math.round(embedPad.bottom), left: 0, right: 0 },
+        duration: dur, easing: t => t
+      });
+    }
+    window.LANE = {
+      pos(lat, lon, bearing, kmh, turnM) {
+        userPos = [lon, lat];
+        embedKmh = kmh || 0;
+        embedTurnM = (typeof turnM === 'number') ? turnM : -1;
+        if (typeof bearing === 'number' && bearing >= 0) { userHeading = normalizeHeading(bearing); }
+        if (carMarker) { carMarker.setLngLat(userPos); carMarker.setRotation(userHeading); }
+        embedCam(1000);               // 1 lan/giay -> chuyen dong deu, khong giat
+        embedTrim();
+      },
+      route(r) {
+        if (typeof r === 'string') { try { r = JSON.parse(r); } catch (e) { r = null; } }
+        if (destMarker) { destMarker.remove(); destMarker = null; }
+        embedCoords = null; embedIdx = 0;
+        if (!r || !r.c || r.c.length < 2) { allRoutes = []; destPos = null; renderRoutesOnMap(); return; }
+        embedCoords = r.c;
+        allRoutes = [{ geometry: { type: 'LineString', coordinates: r.c } }];
+        selectedRouteIdx = 0;
+        if (r.d) {
+          destPos = r.d;
+          destMarker = new maplibregl.Marker({ color: r.k === 'tramsac' ? '#14b8a6' : '#f43f5e' }).setLngLat(destPos).addTo(map);
+        }
+        renderRoutesOnMap();
+        embedTrim();
+      },
+      pad(top, bottom) { embedPad = { top: top || 0, bottom: bottom || 0 }; if (map) { map.resize(); embedCam(0); } },
+      theme(t) {
+        if (!map || (t !== 'dark' && t !== 'light') || t === currentTheme) return;
+        currentTheme = t;
+        map.setStyle(getStyleForTheme(currentTheme), { diff: false });
+      },
+      view3d(on) { is3D = !!on; embedCam(400); }
+    };
+    if (window.EMBED) {
+      let lastErrAt = 0;
+      window.addEventListener('resize', () => { if (map) { map.resize(); embedCam(0); } });
+      // loi tai nen (mat song, may chu ban do loi) -> bao LANE, LANE tu ve lai ban do 2D cu
+      const hook = setInterval(() => {
+        if (!map) return;
+        clearInterval(hook);
+        map.on('error', e => {
+          const now = Date.now();
+          if (now - lastErrAt < 5000) return;
+          lastErrAt = now;
+          laneCall('err', (e && e.error && e.error.message) || 'map error');
+        });
+      }, 200);
+    }
 
     bootMap();
   </script>
