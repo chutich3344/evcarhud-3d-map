@@ -642,6 +642,7 @@
         });
       }
       applyDynamicLaneHighlight(highlightedLane);
+      applyNavVisualClarity(isNavigating);
       return true;
     }
 
@@ -923,15 +924,35 @@
 
     function snapToChaseCam(kmh = 0) {
       if (!map) return;
-      const dynZoom = isNavigating ? (kmh > 60 ? 17.8 : kmh > 30 ? 18.4 : 19.0) : Math.max(map.getZoom(), 16.5);
-      const topPad = isNavigating ? Math.round(window.innerHeight * 0.45) : 0;
+      const dynZoom = isNavigating ? (kmh > 60 ? 17.2 : kmh > 30 ? 17.7 : 18.1) : Math.max(map.getZoom(), 16.5);
+      const topPad = isNavigating ? Math.round(window.innerHeight * 0.28) : 0;
+      const botPad = isNavigating ? 120 : 0;
       map.easeTo({
         center: userPos,
         bearing: isNavigating ? userHeading : map.getBearing(),
-        pitch: is3D ? (isNavigating ? 78 : 64) : 0,
+        pitch: is3D ? (isNavigating ? 67 : 60) : 0,
         zoom: dynZoom,
-        padding: { top: topPad, bottom: 0, left: 0, right: 0 },
+        padding: { top: topPad, bottom: botPad, left: 0, right: 0 },
         duration: 600
+      });
+    }
+
+    function applyNavVisualClarity(navigating) {
+      if (!map || !map.getStyle()) return;
+      map.getStyle().layers.forEach(l => {
+        const id = (l.id || "").toLowerCase();
+        try {
+          if (l.type === "fill-extrusion" && id !== "landmarks-3d-extrusion") {
+            map.setPaintProperty(l.id, "fill-extrusion-opacity", navigating ? 0.32 : 0.88);
+            map.setPaintProperty(l.id, "fill-extrusion-height", navigating
+              ? ["min", ["coalesce", ["get", "render_height"], 12], 24]
+              : ["coalesce", ["get", "render_height"], 12]
+            );
+          }
+          if (l.type === "symbol" && (id.includes("poi") || id.includes("shop") || id.includes("amenity"))) {
+            map.setLayoutProperty(l.id, "visibility", navigating ? "none" : "visible");
+          }
+        } catch (e) {}
       });
     }
 
@@ -1296,6 +1317,7 @@
       currentStepIdx = 0;
       spokenMilestones = {};
       applyDynamicLaneHighlight('all');
+      applyNavVisualClarity(false);
       renderAltCards();
       renderRoutesOnMap();
 
@@ -1371,6 +1393,7 @@
         userHeading = calcBearing(coords[0], coords[1]);
         if (carMarker) carMarker.setRotation(userHeading);
       }
+      applyNavVisualClarity(true);
       snapToChaseCam(0);
       updateLiveNavigation();
       speakVN(`Bắt đầu dẫn đường đến ${destName}`);
