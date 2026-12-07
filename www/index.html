@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>EVCARHUD 3D Map v3.0</title>
+  <title>EVCARHUD 3D Map v3.1</title>
   <link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet" />
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
   <style>
@@ -47,6 +47,7 @@
       flex-shrink: 0; padding: 6px 11px; border-radius: 999px; font-size: 12px; font-weight: 600;
       background: rgba(30, 41, 59, 0.9); border: 1px solid rgba(148, 163, 184, 0.22); color: #cbd5e1; cursor: pointer;
     }
+    .chip.rec-active { background: rgba(220, 38, 38, 0.28); border-color: #ef4444; color: #fca5a5; }
     .chip:active { background: rgba(56, 189, 248, 0.25); color: #fff; }
 
     /* Search Dropdown */
@@ -108,23 +109,26 @@
     .step-row { padding: 9px 6px; border-bottom: 1px solid rgba(148,163,184,0.14); font-size: 13px; display: flex; gap: 10px; align-items: center; }
     .step-row.current { background: rgba(16, 185, 129, 0.18); border-radius: 10px; padding: 9px 8px; }
 
-    /* Settings Modal (Goong API Key) */
+    /* Settings Modal (Goong + GitHub Sync + GPX) */
     .modal-backdrop {
-      display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.65); z-index: 50;
+      display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.72); z-index: 50;
       align-items: center; justify-content: center; padding: 16px;
     }
     .modal-card {
-      width: 100%; max-width: 400px; background: #0f172a; border: 1px solid rgba(148,163,184,0.3);
+      width: 100%; max-width: 420px; max-height: 88vh; overflow-y: auto;
+      background: #0f172a; border: 1px solid rgba(148,163,184,0.3);
       border-radius: 20px; padding: 18px; box-shadow: 0 16px 40px rgba(0,0,0,0.65);
     }
-    .modal-title { font-size: 16px; font-weight: 800; margin-bottom: 6px; }
-    .modal-desc { font-size: 12px; color: #94a3b8; margin-bottom: 12px; line-height: 1.45; }
+    .modal-title { font-size: 16px; font-weight: 800; margin-bottom: 10px; }
+    .field-label { font-size: 12px; font-weight: 700; color: #cbd5e1; margin: 10px 0 4px; display: block; }
+    .field-hint { font-size: 11px; color: #94a3b8; margin-bottom: 6px; line-height: 1.4; }
+    .modal-tools { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; padding-top: 12px; border-top: 1px solid rgba(148,163,184,0.18); }
     .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
 
     /* Right Floating Control Rail */
     .right-controls {
       position: fixed; right: 12px; top: 50%; transform: translateY(-50%);
-      display: flex; flex-direction: column; gap: 9px; z-index: 20;
+      display: flex; flex-direction: column; gap: 8px; z-index: 20;
     }
     .fab {
       width: 44px; height: 44px; border-radius: 50%; border: 1px solid rgba(148, 163, 184, 0.28);
@@ -133,14 +137,27 @@
       box-shadow: 0 6px 18px rgba(0,0,0,0.45);
     }
     .fab.active { border-color: #22c55e; color: #4ade80; }
+    .fab.recording { border-color: #ef4444; background: rgba(127, 29, 29, 0.92); color: #fecaca; animation: pulseRec 1.2s infinite; }
+    @keyframes pulseRec { 0%,100% { box-shadow: 0 0 0 0 rgba(239,68,68,0.6); } 50% { box-shadow: 0 0 0 8px rgba(239,68,68,0); } }
 
-    /* Speedometer */
-    .speed-box {
-      position: fixed; left: 12px; bottom: 186px; width: 62px; height: 62px; border-radius: 50%;
-      background: rgba(15, 23, 42, 0.93); border: 2px solid #38bdf8;
-      display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 20;
-      box-shadow: 0 6px 18px rgba(0,0,0,0.45);
+    /* Left HUD Stack: Speed Limit Sign + Speedometer */
+    .left-hud-stack {
+      position: fixed; left: 12px; bottom: 186px; display: flex; flex-direction: column; gap: 10px; align-items: center; z-index: 20;
     }
+    .speed-limit-sign {
+      width: 54px; height: 54px; border-radius: 50%;
+      background: #ffffff; border: 5px solid #dc2626; color: #0f172a;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      box-shadow: 0 6px 18px rgba(0,0,0,0.5); font-weight: 900; font-size: 20px; line-height: 1;
+    }
+    .speed-limit-sign.unknown { opacity: 0.72; font-size: 15px; border-color: #94a3b8; color: #475569; }
+    .speed-box {
+      width: 62px; height: 62px; border-radius: 50%;
+      background: rgba(15, 23, 42, 0.93); border: 2px solid #38bdf8;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      box-shadow: 0 6px 18px rgba(0,0,0,0.45); transition: border-color 0.2s, background 0.2s;
+    }
+    .speed-box.overspeed { border-color: #ef4444; background: rgba(153, 27, 27, 0.95); }
     .speed-val { font-size: 21px; font-weight: 800; line-height: 1; }
     .speed-unit { font-size: 10px; color: #94a3b8; margin-top: 2px; }
 
@@ -188,10 +205,10 @@
     }
 
     #toast {
-      position: fixed; left: 50%; bottom: 258px; transform: translateX(-50%);
-      background: rgba(15, 23, 42, 0.95); border: 1px solid #38bdf8; color: #f8fafc;
+      position: fixed; left: 50%; bottom: 266px; transform: translateX(-50%);
+      background: rgba(15, 23, 42, 0.96); border: 1px solid #38bdf8; color: #f8fafc;
       padding: 8px 16px; border-radius: 999px; font-size: 13px; font-weight: 600;
-      z-index: 40; display: none; white-space: nowrap; box-shadow: 0 6px 20px rgba(0,0,0,0.5);
+      z-index: 45; display: none; white-space: nowrap; box-shadow: 0 6px 20px rgba(0,0,0,0.55);
     }
 
     .car-marker {
@@ -232,13 +249,13 @@
     </div>
 
     <div class="quick-chips">
-      <button class="chip" id="btn-settings">⚙️ Goong API</button>
+      <button class="chip" id="btn-settings">⚙️ Cài đặt</button>
+      <button class="chip" id="btn-rec-chip">🛤️ Ghi đường</button>
+      <button class="chip" id="btn-pin-alert">🚨 +Biển/Cam</button>
       <button class="chip" data-saved="home">🏠 Nhà</button>
       <button class="chip" data-saved="work">🏢 Công ty</button>
       <button class="chip" data-poi="trạm sạc điện">⚡ Sạc EV</button>
       <button class="chip" data-poi="trạm xăng">⛽ Xăng</button>
-      <button class="chip" data-poi="bãi đỗ xe">🅿️ Đỗ xe</button>
-      <button class="chip" data-poi="cà phê">☕ Cà phê</button>
     </div>
 
     <div id="search-results"></div>
@@ -263,28 +280,45 @@
       <div class="lane-box">↰</div>
       <div class="lane-box valid-mid">↑</div>
       <div class="lane-box">↱</div>
-      <span class="lane-caption" id="lane-caption">Đi làn giữa</span>
+      <span class="lane-caption" id="lane-caption">Giữ làn GIỮA</span>
     </div>
     <div class="steps-drawer" id="steps-drawer"></div>
   </div>
 
-  <!-- Goong API Settings Modal -->
+  <!-- Settings Modal: GitHub Sync + Goong API + GPX -->
   <div class="modal-backdrop" id="settings-modal">
     <div class="modal-card">
-      <div class="modal-title">⚙️ Cấu hình tìm địa chỉ Việt Nam</div>
-      <div class="modal-desc">Dán Goong Map API Key để tìm chính xác số nhà/hẻm tại Việt Nam. Để trống nếu muốn dùng dữ liệu OpenStreetMap miễn phí 100%.</div>
-      <input id="goong-key-input" class="map-input" style="width:100%;" type="text" placeholder="Nhập Goong API Key (tùy chọn)..." />
+      <div class="modal-title">⚙️ Cài đặt & Đồng bộ Cloud</div>
+
+      <label class="field-label">GitHub Repo (đồng bộ đường mới nối & biển báo)</label>
+      <input id="gh-repo-input" class="map-input" style="width:100%;" type="text" placeholder="chutich3344/evcarhud-3d-map" />
+
+      <label class="field-label">GitHub Personal Access Token (Contents: Read & Write)</label>
+      <div class="field-hint">Chỉ lưu riêng trên máy này để tự đẩy file custom-roads.geojson khi có mạng.</div>
+      <input id="gh-token-input" class="map-input" style="width:100%;" type="password" placeholder="github_pat_..." />
+
+      <label class="field-label">Goong Map API Key (tùy chọn tìm số nhà VN)</label>
+      <input id="goong-key-input" class="map-input" style="width:100%;" type="text" placeholder="Để trống nếu dùng OSM miễn phí" />
+
+      <div class="modal-tools">
+        <button class="alt-btn" id="btn-sync-now">☁️ Đồng bộ ngay</button>
+        <button class="alt-btn" id="btn-export-gpx">📤 Xuất GPX lên OSM</button>
+      </div>
+
       <div class="modal-actions">
-        <button class="close-btn" id="btn-close-modal">Hủy</button>
-        <button class="btn-start" style="padding:8px 16px;font-size:13px;" id="btn-save-key">Lưu</button>
+        <button class="close-btn" id="btn-close-modal">Đóng</button>
+        <button class="btn-start" style="padding:8px 16px;font-size:13px;" id="btn-save-settings">Lưu</button>
       </div>
     </div>
   </div>
 
-  <!-- Speedometer -->
-  <div class="speed-box">
-    <div class="speed-val" id="speed-val">0</div>
-    <div class="speed-unit">km/h</div>
+  <!-- Left HUD: Speed Limit Sign + Speedometer -->
+  <div class="left-hud-stack">
+    <div class="speed-limit-sign unknown" id="speed-limit-sign" title="Tốc độ giới hạn">--</div>
+    <div class="speed-box" id="speed-box">
+      <div class="speed-val" id="speed-val">0</div>
+      <div class="speed-unit">km/h</div>
+    </div>
   </div>
 
   <!-- Right Control Rail -->
@@ -294,6 +328,7 @@
     <button class="fab active" id="btn-layer" title="Đổi nền Đêm / Ngày / Vệ tinh">🌙</button>
     <button class="fab active" id="btn-3d" title="Đổi 3D / 2D">3D</button>
     <button class="fab active" id="btn-voice" title="Bật/tắt giọng đọc">🔊</button>
+    <button class="fab" id="btn-rec-fab" title="Ghi nối đường chưa cập nhật">🛤️</button>
     <button class="fab" id="btn-overview" title="Xem toàn tuyến">🗺️</button>
   </div>
 
@@ -317,7 +352,7 @@
     <div class="sheet-main-row">
       <div class="eta-col">
         <div class="eta-main" id="eta-main">Sẵn sàng dẫn đường</div>
-        <div class="eta-sub" id="eta-sub">v3.0 Đêm 3D · Phân làn thông minh</div>
+        <div class="eta-sub" id="eta-sub">v3.1 · Góc nghiêng 72° · Tự nối đường</div>
       </div>
       <div class="nav-btns">
         <button class="btn-sim" id="btn-sim" style="display:none;">▶ Thử</button>
@@ -329,6 +364,7 @@
 
   <script>
     const LIBERTY_URL = 'https://tiles.openfreemap.org/styles/liberty';
+    const DEFAULT_REPO = 'chutich3344/evcarhud-3d-map';
 
     // ===== STATE =====
     let map = null;
@@ -348,6 +384,7 @@
     let isNavigating = false;
     let isSimulating = false;
     let simTimer = null;
+    let autoResumeTimer = null;
 
     let allRoutes = [];
     let selectedRouteIdx = 0;
@@ -356,9 +393,20 @@
     let lastRerouteAt = 0;
     let destMarker = null;
     let activeInput = 'dest';
-    let highlightedLane = 'all'; // 'all' | 'left' | 'mid' | 'right'
+    let highlightedLane = 'all';
 
-    // Stylized 3D Iconic Landmarks (Landmark 81 & Dragon Bridge)
+    // Road Recorder & GitHub Sync State
+    let isRecordingRoad = false;
+    let activeTrackCoords = [];
+    let customRoadsFC = loadLocalCustomRoads();
+    let pendingSync = false;
+
+    // Speed Limit HUD State
+    let currentSpeedLimit = null;
+    let lastSpeedQueryAt = 0;
+    let lastSpeedQueryPos = null;
+    let lastOverspeedWarnAt = 0;
+
     const ICONIC_LANDMARKS = {
       type: 'FeatureCollection',
       features: [
@@ -375,6 +423,18 @@
       ]
     };
 
+    function loadLocalCustomRoads() {
+      try {
+        const raw = localStorage.getItem('ev_custom_roads');
+        if (raw) return JSON.parse(raw);
+      } catch (e) {}
+      return { type: 'FeatureCollection', features: [] };
+    }
+
+    function saveLocalCustomRoads() {
+      try { localStorage.setItem('ev_custom_roads', JSON.stringify(customRoadsFC)); } catch (e) {}
+    }
+
     async function requestWakeLock() {
       try { if ('wakeLock' in navigator) await navigator.wakeLock.request('screen'); } catch (e) {}
     }
@@ -386,11 +446,10 @@
       t.textContent = msg;
       t.style.display = 'block';
       clearTimeout(t._timer);
-      t._timer = setTimeout(() => t.style.display = 'none', 2400);
+      t._timer = setTimeout(() => t.style.display = 'none', 2600);
     }
 
-    // Soft Navigation Chime (Web Audio API - works on all Android head units)
-    function playNavChime() {
+    function playNavChime(freq1 = 660, freq2 = 880) {
       if (!voiceEnabled) return;
       try {
         const AudioCtx = window.AudioContext || window.webkitAudioContext;
@@ -399,8 +458,8 @@
         const osc = ctx.createOscillator();
         const gain = ctx.createGain();
         osc.type = 'sine';
-        osc.frequency.setValueAtTime(660, ctx.currentTime);
-        osc.frequency.exponentialRampToValueAtTime(880, ctx.currentTime + 0.14);
+        osc.frequency.setValueAtTime(freq1, ctx.currentTime);
+        osc.frequency.exponentialRampToValueAtTime(freq2, ctx.currentTime + 0.14);
         gain.gain.setValueAtTime(0.08, ctx.currentTime);
         gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.25);
         osc.connect(gain);
@@ -410,7 +469,7 @@
       } catch (e) {}
     }
 
-    // ===== 3 DISTINCT STYLES (DARK 3D / LIGHT 3D / SATELLITE) =====
+    // ===== 3 DISTINCT STYLES (DARK / LIGHT / SATELLITE WITH MAXZOOM 17 FIX) =====
     function buildDarkStyle(base) {
       const s = JSON.parse(JSON.stringify(base));
       s.layers = s.layers.map(layer => {
@@ -456,9 +515,7 @@
       return s;
     }
 
-    function buildLightStyle(base) {
-      return JSON.parse(JSON.stringify(base));
-    }
+    function buildLightStyle(base) { return JSON.parse(JSON.stringify(base)); }
 
     function buildSatelliteStyle() {
       return {
@@ -467,7 +524,8 @@
           'esri-sat': {
             type: 'raster',
             tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],
-            tileSize: 256, maxzoom: 17
+            tileSize: 256,
+            maxzoom: 17
           }
         },
         layers: [
@@ -483,16 +541,15 @@
       return theme === 'dark' ? buildDarkStyle(baseLibertyJSON) : buildLightStyle(baseLibertyJSON);
     }
 
-    // ===== ROUTE & 3D LANDMARK LAYERS =====
+    // ===== CUSTOM LAYERS: LANDMARKS, CUSTOM ROADS, ALERTS & 3-LANE RIBBON =====
     function ensureCustomLayers() {
       if (!map || !map.getStyle()) return false;
 
-      // 3D Directional Lighting for crisp building depth
       try {
         map.setLight({
           anchor: 'viewport',
           color: currentTheme === 'dark' ? '#cbd5e1' : '#ffffff',
-          intensity: currentTheme === 'dark' ? 0.5 : 0.35,
+          intensity: currentTheme === 'dark' ? 0.52 : 0.35,
           position: [1.5, 210, 35]
         });
       } catch (e) {}
@@ -500,14 +557,46 @@
       if (!map.getSource('landmarks-3d')) {
         map.addSource('landmarks-3d', { type: 'geojson', data: ICONIC_LANDMARKS });
         map.addLayer({
-          id: 'landmarks-3d-extrusion',
-          type: 'fill-extrusion',
-          source: 'landmarks-3d',
-          paint: {
-            'fill-extrusion-color': ['get', 'color'],
-            'fill-extrusion-height': ['get', 'height'],
-            'fill-extrusion-opacity': 0.85
-          }
+          id: 'landmarks-3d-extrusion', type: 'fill-extrusion', source: 'landmarks-3d',
+          paint: { 'fill-extrusion-color': ['get', 'color'], 'fill-extrusion-height': ['get', 'height'], 'fill-extrusion-opacity': 0.85 }
+        });
+      }
+
+      // Custom Recorded Roads & Personal Alerts
+      if (!map.getSource('custom-roads')) {
+        map.addSource('custom-roads', { type: 'geojson', data: customRoadsFC });
+        map.addLayer({
+          id: 'custom-roads-casing', type: 'line', source: 'custom-roads',
+          filter: ['==', '$type', 'LineString'],
+          layout: { 'line-join': 'round', 'line-cap': 'round' },
+          paint: { 'line-color': '#14b8a6', 'line-width': 13, 'line-opacity': 0.35 }
+        });
+        map.addLayer({
+          id: 'custom-roads-fill', type: 'line', source: 'custom-roads',
+          filter: ['==', '$type', 'LineString'],
+          layout: { 'line-join': 'round', 'line-cap': 'round' },
+          paint: { 'line-color': '#475569', 'line-width': 9 }
+        });
+        map.addLayer({
+          id: 'custom-roads-dash', type: 'line', source: 'custom-roads',
+          filter: ['==', '$type', 'LineString'],
+          layout: { 'line-join': 'round', 'line-cap': 'butt' },
+          paint: { 'line-color': '#5eead4', 'line-width': 2, 'line-dasharray': [3, 3] }
+        });
+        map.addLayer({
+          id: 'custom-alerts-circle', type: 'circle', source: 'custom-roads',
+          filter: ['==', '$type', 'Point'],
+          paint: { 'circle-radius': 10, 'circle-color': '#ef4444', 'circle-stroke-width': 2.5, 'circle-stroke-color': '#ffffff' }
+        });
+      }
+
+      // Live Recording Line
+      if (!map.getSource('live-record')) {
+        map.addSource('live-record', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+        map.addLayer({
+          id: 'live-record-line', type: 'line', source: 'live-record',
+          layout: { 'line-join': 'round', 'line-cap': 'round' },
+          paint: { 'line-color': '#2dd4bf', 'line-width': 7, 'line-opacity': 0.9 }
         });
       }
 
@@ -526,51 +615,45 @@
         });
       }
       if (!map.getLayer('route-glow')) {
-        // Road base glow
         map.addLayer({
           id: 'route-glow', type: 'line', source: 'route',
           layout: { 'line-join': 'round', 'line-cap': 'round' },
-          paint: { 'line-color': '#38bdf8', 'line-width': 24, 'line-opacity': 0.22 }
+          paint: { 'line-color': '#38bdf8', 'line-width': 28, 'line-opacity': 0.2 }
         });
-        // Dashed lane markings along route
         map.addLayer({
           id: 'route-dashes', type: 'line', source: 'route',
           layout: { 'line-join': 'round', 'line-cap': 'butt' },
-          paint: { 'line-color': '#e2e8f0', 'line-width': 1.5, 'line-dasharray': [3, 4], 'line-opacity': 0.55 }
+          paint: { 'line-color': '#f8fafc', 'line-width': 1.8, 'line-dasharray': [3, 4], 'line-opacity': 0.6 }
         });
-        // Left Lane (Green)
         map.addLayer({
           id: 'route-lane-green', type: 'line', source: 'route',
           layout: { 'line-join': 'round', 'line-cap': 'round' },
-          paint: { 'line-color': '#22c55e', 'line-width': 4.5, 'line-offset': -6, 'line-opacity': 0.92 }
+          paint: { 'line-color': '#22c55e', 'line-width': 5, 'line-offset': -7.5, 'line-opacity': 0.92 }
         });
-        // Center Lane (Blue)
         map.addLayer({
           id: 'route-lane-blue', type: 'line', source: 'route',
           layout: { 'line-join': 'round', 'line-cap': 'round' },
-          paint: { 'line-color': '#3b82f6', 'line-width': 5.5, 'line-offset': 0, 'line-opacity': 0.95 }
+          paint: { 'line-color': '#3b82f6', 'line-width': 6, 'line-offset': 0, 'line-opacity': 0.95 }
         });
-        // Right Lane (Yellow)
         map.addLayer({
           id: 'route-lane-yellow', type: 'line', source: 'route',
           layout: { 'line-join': 'round', 'line-cap': 'round' },
-          paint: { 'line-color': '#eab308', 'line-width': 4.5, 'line-offset': 6, 'line-opacity': 0.92 }
+          paint: { 'line-color': '#eab308', 'line-width': 5, 'line-offset': 7.5, 'line-opacity': 0.92 }
         });
       }
       applyDynamicLaneHighlight(highlightedLane);
       return true;
     }
 
-    // Dynamically emphasize the recommended lane on the 3D map
     function applyDynamicLaneHighlight(mode) {
       highlightedLane = mode;
       if (!map || !map.getLayer('route-lane-blue')) return;
       const cfg = {
-        all:   { gO: 0.92, gW: 4.5, bO: 0.95, bW: 5.5, yO: 0.92, yW: 4.5 },
-        left:  { gO: 1.0,  gW: 7.0, bO: 0.35, bW: 3.5, yO: 0.25, yW: 3.0 },
-        mid:   { gO: 0.35, gW: 3.5, bO: 1.0,  bW: 7.5, yO: 0.35, yW: 3.5 },
-        right: { gO: 0.25, gW: 3.0, bO: 0.35, bW: 3.5, yO: 1.0,  yW: 7.0 }
-      }[mode] || { gO: 0.92, gW: 4.5, bO: 0.95, bW: 5.5, yO: 0.92, yW: 4.5 };
+        all:   { gO: 0.92, gW: 5.0, bO: 0.95, bW: 6.0, yO: 0.92, yW: 5.0 },
+        left:  { gO: 1.0,  gW: 7.5, bO: 0.45, bW: 4.0, yO: 0.35, yW: 3.5 },
+        mid:   { gO: 0.45, gW: 4.0, bO: 1.0,  bW: 8.0, yO: 0.45, yW: 4.0 },
+        right: { gO: 0.35, gW: 3.5, bO: 0.45, bW: 4.0, yO: 1.0,  yW: 7.5 }
+      }[mode] || { gO: 0.92, gW: 5.0, bO: 0.95, bW: 6.0, yO: 0.92, yW: 5.0 };
 
       map.setPaintProperty('route-lane-green', 'line-opacity', cfg.gO);
       map.setPaintProperty('route-lane-green', 'line-width', cfg.gW);
@@ -580,8 +663,15 @@
       map.setPaintProperty('route-lane-yellow', 'line-width', cfg.yW);
     }
 
+    function renderCustomRoadsOnMap() {
+      if (map && map.getSource('custom-roads')) {
+        map.getSource('custom-roads').setData(customRoadsFC);
+      }
+    }
+
     function renderRoutesOnMap() {
       if (!ensureCustomLayers()) return;
+      renderCustomRoadsOnMap();
       if (!allRoutes.length) {
         map.getSource('alt-routes').setData({ type: 'FeatureCollection', features: [] });
         map.getSource('route').setData({ type: 'FeatureCollection', features: [] });
@@ -598,6 +688,168 @@
       });
     }
 
+    // ===== GITHUB AUTO-SYNC FOR CUSTOM ROADS & ALERTS =====
+    function getRepoName() { return (localStorage.getItem('ev_gh_repo') || DEFAULT_REPO).trim(); }
+    function getGhToken() { return (localStorage.getItem('ev_gh_token') || '').trim(); }
+
+    async function pullCustomRoadsFromGitHub() {
+      const repo = getRepoName();
+      const token = getGhToken();
+      if (!repo) return;
+      try {
+        const headers = token ? { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json' } : {};
+        const url = token
+          ? `https://api.github.com/repos/${repo}/contents/custom-roads.geojson?t=${Date.now()}`
+          : `https://raw.githubusercontent.com/${repo}/main/custom-roads.geojson?t=${Date.now()}`;
+        const res = await fetch(url, { headers });
+        if (!res.ok) return;
+        let remoteFC = null;
+        if (token) {
+          const json = await res.json();
+          if (json.content) remoteFC = JSON.parse(decodeURIComponent(escape(atob(json.content.replace(/\n/g, '')))));
+        } else {
+          remoteFC = await res.json();
+        }
+        if (remoteFC && Array.isArray(remoteFC.features)) {
+          const existingIds = new Set(customRoadsFC.features.map(f => f.properties?.id));
+          let added = 0;
+          remoteFC.features.forEach(f => {
+            if (!f.properties?.id || !existingIds.has(f.properties.id)) {
+              customRoadsFC.features.push(f);
+              added++;
+            }
+          });
+          if (added > 0) {
+            saveLocalCustomRoads();
+            renderCustomRoadsOnMap();
+          }
+        }
+      } catch (e) {}
+    }
+
+    async function syncCustomRoadsToGitHub(manual = false) {
+      const repo = getRepoName();
+      const token = getGhToken();
+      if (!token) {
+        if (manual) showToast('Chưa dán GitHub Token trong Cài đặt');
+        return;
+      }
+      if (!navigator.onLine) {
+        pendingSync = true;
+        if (manual) showToast('Đang mất mạng — sẽ tự đồng bộ khi có 4G/Wi-Fi');
+        return;
+      }
+      try {
+        const apiUrl = `https://api.github.com/repos/${repo}/contents/custom-roads.geojson`;
+        const headers = { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'Content-Type': 'application/json' };
+        let sha = undefined;
+        const getRes = await fetch(apiUrl, { headers });
+        if (getRes.ok) {
+          const meta = await getRes.json();
+          sha = meta.sha;
+        }
+        const contentStr = JSON.stringify(customRoadsFC, null, 2);
+        const contentB64 = btoa(unescape(encodeURIComponent(contentStr)));
+        const putRes = await fetch(apiUrl, {
+          method: 'PUT',
+          headers,
+          body: JSON.stringify({
+            message: `sync: update custom roads & alerts (${customRoadsFC.features.length} items)`,
+            content: contentB64,
+            sha
+          })
+        });
+        if (putRes.ok) {
+          pendingSync = false;
+          showToast('☁️ Đã đồng bộ đường mới lên GitHub');
+        } else if (manual) {
+          showToast('Lỗi đồng bộ GitHub (kiểm tra lại Token)');
+        }
+      } catch (e) {
+        pendingSync = true;
+        if (manual) showToast('Lỗi mạng khi đồng bộ GitHub');
+      }
+    }
+
+    window.addEventListener('online', () => { if (pendingSync) syncCustomRoadsToGitHub(false); });
+
+    // Toggle Road Recorder
+    function toggleRoadRecording() {
+      isRecordingRoad = !isRecordingRoad;
+      document.getElementById('btn-rec-fab').classList.toggle('recording', isRecordingRoad);
+      document.getElementById('btn-rec-chip').classList.toggle('rec-active', isRecordingRoad);
+      document.getElementById('btn-rec-chip').textContent = isRecordingRoad ? '⏹ Dừng ghi' : '🛤️ Ghi đường';
+
+      if (isRecordingRoad) {
+        activeTrackCoords = [[...userPos]];
+        showToast('Đang ghi nét nối đường theo GPS...');
+      } else {
+        if (activeTrackCoords.length >= 2) {
+          customRoadsFC.features.push({
+            type: 'Feature',
+            properties: { id: 'road_' + Date.now(), createdAt: new Date().toISOString() },
+            geometry: { type: 'LineString', coordinates: activeTrackCoords }
+          });
+          saveLocalCustomRoads();
+          renderCustomRoadsOnMap();
+          showToast('Đã vẽ nối đoạn đường mới lên bản đồ');
+          syncCustomRoadsToGitHub(false);
+        } else {
+          showToast('Đoạn đường quá ngắn để lưu');
+        }
+        activeTrackCoords = [];
+        if (map && map.getSource('live-record')) {
+          map.getSource('live-record').setData({ type: 'FeatureCollection', features: [] });
+        }
+      }
+    }
+
+    // Export GPX for OpenStreetMap
+    function exportCustomRoadsGPX() {
+      const lines = customRoadsFC.features.filter(f => f.geometry?.type === 'LineString');
+      if (!lines.length) { showToast('Chưa có đoạn đường nào được ghi'); return; }
+      let gpx = `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="EVCARHUD 3D Map">\n`;
+      lines.forEach((f, idx) => {
+        gpx += `  <trk><name>CustomRoad_${idx + 1}</name><trkseg>\n`;
+        f.geometry.coordinates.forEach(c => { gpx += `    <trkpt lat="${c[1]}" lon="${c[0]}"></trkpt>\n`; });
+        gpx += `  </trkseg></trk>\n`;
+      });
+      gpx += `</gpx>`;
+      const blob = new Blob([gpx], { type: 'application/gpx+xml' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'evcarhud-new-roads.gpx';
+      a.click();
+      showToast('Đã xuất file evcarhud-new-roads.gpx');
+    }
+
+    // ===== OSM SPEED LIMIT HUD =====
+    async function checkOSMSpeedLimit(lngLat) {
+      const now = Date.now();
+      if (now - lastSpeedQueryAt < 20000) return;
+      if (lastSpeedQueryPos && haversineMeters(lastSpeedQueryPos, lngLat) < 180) return;
+      lastSpeedQueryAt = now;
+      lastSpeedQueryPos = [...lngLat];
+
+      try {
+        const q = `[out:json][timeout:6];way(around:35,${lngLat[1]},${lngLat[0]})["maxspeed"];out tags 1;`;
+        const res = await fetch(`https://overpass-api.de/api/interpreter?data=${encodeURIComponent(q)}`);
+        const data = await res.json();
+        const raw = data.elements?.[0]?.tags?.maxspeed;
+        const parsed = raw ? parseInt(String(raw).replace(/\D/g, ''), 10) : null;
+        const signEl = document.getElementById('speed-limit-sign');
+        if (parsed && parsed >= 20 && parsed <= 130) {
+          currentSpeedLimit = parsed;
+          signEl.textContent = parsed;
+          signEl.classList.remove('unknown');
+        } else {
+          currentSpeedLimit = null;
+          signEl.textContent = '--';
+          signEl.classList.add('unknown');
+        }
+      } catch (e) {}
+    }
+
     // ===== BOOT MAP =====
     async function bootMap() {
       try {
@@ -609,8 +861,8 @@
         container: 'map',
         style: getStyleForTheme(currentTheme),
         center: userPos,
-        zoom: 16.5,
-        pitch: 64,
+        zoom: 16.8,
+        pitch: 66,
         bearing: 0,
         antialias: true
       });
@@ -623,7 +875,12 @@
         .addTo(map);
 
       map.on('style.load', () => { ensureCustomLayers(); renderRoutesOnMap(); });
-      map.on('load', () => { ensureCustomLayers(); renderRoutesOnMap(); startRealGPS(); });
+      map.on('load', () => {
+        ensureCustomLayers();
+        renderRoutesOnMap();
+        startRealGPS();
+        pullCustomRoadsFromGitHub();
+      });
 
       map.on('click', 'alt-routes-line', e => {
         if (e.features && e.features.length) {
@@ -632,9 +889,19 @@
         }
       });
 
+      // Auto-resume Follow Mode 6s after manual drag during navigation
       map.on('dragstart', () => {
         followMode = false;
         document.getElementById('btn-follow').classList.remove('active');
+        clearTimeout(autoResumeTimer);
+        if (isNavigating) {
+          autoResumeTimer = setTimeout(() => {
+            if (!isNavigating) return;
+            followMode = true;
+            document.getElementById('btn-follow').classList.add('active');
+            snapToChaseCam();
+          }, 6000);
+        }
       });
 
       let pressTimer = null;
@@ -650,6 +917,18 @@
       map.on('contextmenu', e => {
         const { lng, lat } = e.lngLat;
         setDestination([lng, lat], `Điểm ghim (${lat.toFixed(4)}, ${lng.toFixed(4)})`);
+      });
+    }
+
+    function snapToChaseCam(kmh = 0) {
+      if (!map) return;
+      const dynZoom = isNavigating ? (kmh > 60 ? 17.2 : kmh > 30 ? 17.9 : 18.3) : Math.max(map.getZoom(), 16.5);
+      map.easeTo({
+        center: userPos,
+        bearing: isNavigating ? userHeading : map.getBearing(),
+        pitch: is3D ? (isNavigating ? 72 : 64) : 0,
+        zoom: dynZoom,
+        duration: 600
       });
     }
 
@@ -737,24 +1016,40 @@
       const kmh = speedMs && speedMs > 0 ? Math.round(speedMs * 3.6) : 0;
       document.getElementById('speed-val').textContent = kmh;
 
+      // Overspeed visual + chime check
+      const speedBox = document.getElementById('speed-box');
+      if (currentSpeedLimit && kmh > currentSpeedLimit + 3) {
+        speedBox.classList.add('overspeed');
+        if (Date.now() - lastOverspeedWarnAt > 15000) {
+          lastOverspeedWarnAt = Date.now();
+          playNavChime(920, 620);
+        }
+      } else {
+        speedBox.classList.remove('overspeed');
+      }
+
       if (typeof headingDeg === 'number' && !isNaN(headingDeg) && (kmh > 2 || isSimulating)) {
         userHeading = headingDeg;
         if (carMarker) carMarker.setRotation(headingDeg);
       }
 
-      if (followMode && map) {
-        map.easeTo({
-          center: userPos,
-          bearing: isNavigating ? userHeading : map.getBearing(),
-          pitch: is3D ? (isNavigating ? 68 : 62) : 0,
-          zoom: isNavigating ? 17.8 : Math.max(map.getZoom(), 16),
-          duration: 500
-        });
+      // Append GPS point if recording new road
+      if (isRecordingRoad) {
+        const lastPt = activeTrackCoords[activeTrackCoords.length - 1];
+        if (!lastPt || haversineMeters(lastPt, userPos) >= 8) {
+          activeTrackCoords.push([...userPos]);
+          if (map && map.getSource('live-record') && activeTrackCoords.length >= 2) {
+            map.getSource('live-record').setData({
+              type: 'Feature',
+              geometry: { type: 'LineString', coordinates: activeTrackCoords }
+            });
+          }
+        }
       }
 
-      if (isNavigating && allRoutes[selectedRouteIdx]) {
-        updateLiveNavigation();
-      }
+      if (followMode && map) snapToChaseCam(kmh);
+      if (isNavigating && allRoutes[selectedRouteIdx]) updateLiveNavigation();
+      checkOSMSpeedLimit(userPos);
     }
 
     async function startRealGPS() {
@@ -796,7 +1091,6 @@
       document.getElementById('turn-dist').textContent = distToTurn < 20 && activeStep.maneuver.type === 'arrive' ? 'Đã đến nơi' : formatDist(distToTurn);
       document.getElementById('turn-text').textContent = info.text;
 
-      // Update Live Lane Guidance HUD + Dynamic 3D Lane Ribbon
       renderLaneGuidanceHUD(activeStep, info.laneDir);
 
       const afterStep = steps[Math.min(currentStepIdx + 2, steps.length - 1)];
@@ -840,7 +1134,7 @@
       }
     }
 
-    // ===== HYBRID SEARCH (GOONG API OPTIONAL + NOMINATIM FREE) =====
+    // ===== HYBRID SEARCH =====
     function getRecents() {
       try { return JSON.parse(localStorage.getItem('ev_recents') || '[]'); } catch { return []; }
     }
@@ -897,7 +1191,6 @@
         } catch (e) {}
       }
 
-      // Default free Nominatim fallback
       try {
         let url = `https://nominatim.openstreetmap.org/search?format=json&countrycodes=vn&limit=6&q=${encodeURIComponent(queryText)}`;
         if (nearUser) {
@@ -1040,7 +1333,7 @@
       startNavigationUI();
       const coords = allRoutes[selectedRouteIdx].geometry.coordinates;
       let idx = 0;
-      showToast('Chạy thử v3.0 (50 km/h · Phân làn sống)');
+      showToast('Chạy thử v3.1 (50 km/h · Góc nghiêng 72°)');
       simTimer = setInterval(() => {
         if (idx >= coords.length - 1) { stopSimulation(); return; }
         const p1 = coords[idx];
@@ -1060,6 +1353,7 @@
       if (!allRoutes.length) { showToast('Hãy tìm và chọn điểm đến trước'); return; }
       isNavigating = true;
       followMode = true;
+      clearTimeout(autoResumeTimer);
       document.getElementById('btn-follow').classList.add('active');
       document.getElementById('search-panel').style.display = 'none';
       document.getElementById('nav-hud-wrap').style.display = 'block';
@@ -1067,6 +1361,14 @@
       document.getElementById('btn-start').style.display = 'none';
       document.getElementById('btn-sim').style.display = 'none';
       document.getElementById('btn-stop').style.display = 'inline-block';
+
+      // Set initial heading along route start so camera rotates immediately
+      const coords = allRoutes[selectedRouteIdx]?.geometry?.coordinates;
+      if (coords && coords.length >= 2) {
+        userHeading = calcBearing(coords[0], coords[1]);
+        if (carMarker) carMarker.setRotation(userHeading);
+      }
+      snapToChaseCam(0);
       updateLiveNavigation();
       speakVN(`Bắt đầu dẫn đường đến ${destName}`);
     }
@@ -1074,6 +1376,7 @@
     function stopNavigationUI() {
       stopSimulation();
       isNavigating = false;
+      clearTimeout(autoResumeTimer);
       applyDynamicLaneHighlight('all');
       document.getElementById('search-panel').style.display = 'block';
       document.getElementById('nav-hud-wrap').style.display = 'none';
@@ -1106,19 +1409,38 @@
       fetchRoutes(customOrigin, destPos);
     };
 
-    // Goong Settings Modal
+    // Settings Modal Events
     document.getElementById('btn-settings').onclick = () => {
+      document.getElementById('gh-repo-input').value = getRepoName();
+      document.getElementById('gh-token-input').value = getGhToken();
       document.getElementById('goong-key-input').value = localStorage.getItem('ev_goong_key') || '';
       document.getElementById('settings-modal').style.display = 'flex';
     };
-    document.getElementById('btn-close-modal').onclick = () => {
+    document.getElementById('btn-close-modal').onclick = () => { document.getElementById('settings-modal').style.display = 'none'; };
+    document.getElementById('btn-save-settings').onclick = () => {
+      localStorage.setItem('ev_gh_repo', document.getElementById('gh-repo-input').value.trim() || DEFAULT_REPO);
+      localStorage.setItem('ev_gh_token', document.getElementById('gh-token-input').value.trim());
+      localStorage.setItem('ev_goong_key', document.getElementById('goong-key-input').value.trim());
       document.getElementById('settings-modal').style.display = 'none';
+      showToast('Đã lưu cài đặt thành công');
+      pullCustomRoadsFromGitHub();
     };
-    document.getElementById('btn-save-key').onclick = () => {
-      const val = document.getElementById('goong-key-input').value.trim();
-      localStorage.setItem('ev_goong_key', val);
-      document.getElementById('settings-modal').style.display = 'none';
-      showToast(val ? 'Đã lưu Goong API Key' : 'Đã chuyển về tìm kiếm OSM miễn phí');
+    document.getElementById('btn-sync-now').onclick = () => syncCustomRoadsToGitHub(true);
+    document.getElementById('btn-export-gpx').onclick = exportCustomRoadsGPX;
+
+    // Road Recorder & Personal Alert Pin
+    document.getElementById('btn-rec-chip').onclick = toggleRoadRecording;
+    document.getElementById('btn-rec-fab').onclick = toggleRoadRecording;
+    document.getElementById('btn-pin-alert').onclick = () => {
+      customRoadsFC.features.push({
+        type: 'Feature',
+        properties: { id: 'alert_' + Date.now(), type: 'camera_or_sign', createdAt: new Date().toISOString() },
+        geometry: { type: 'Point', coordinates: [...userPos] }
+      });
+      saveLocalCustomRoads();
+      renderCustomRoadsOnMap();
+      showToast('🚨 Đã ghim điểm Biển báo / Camera tại vị trí này');
+      syncCustomRoadsToGitHub(false);
     };
 
     document.querySelectorAll('.chip[data-poi], .chip[data-saved]').forEach(btn => {
@@ -1161,7 +1483,7 @@
       document.getElementById('alt-list').style.display = 'none';
       document.getElementById('btn-sim').style.display = 'none';
       document.getElementById('eta-main').textContent = 'Sẵn sàng dẫn đường';
-      document.getElementById('eta-sub').textContent = 'v3.0 Đêm 3D · Phân làn thông minh';
+      document.getElementById('eta-sub').textContent = 'v3.1 · Góc nghiêng 72° · Tự nối đường';
     };
 
     document.getElementById('turn-banner').onclick = () => {
@@ -1178,7 +1500,8 @@
     document.getElementById('btn-follow').onclick = e => {
       followMode = !followMode;
       e.target.classList.toggle('active', followMode);
-      if (followMode && map) map.easeTo({ center: userPos, pitch: is3D ? 64 : 0, zoom: 17, duration: 600 });
+      clearTimeout(autoResumeTimer);
+      if (followMode) snapToChaseCam(0);
     };
 
     document.getElementById('btn-layer').onclick = e => {
@@ -1194,7 +1517,7 @@
       is3D = !is3D;
       e.target.textContent = is3D ? '3D' : '2D';
       e.target.classList.toggle('active', is3D);
-      if (map) map.easeTo({ pitch: is3D ? 64 : 0, duration: 500 });
+      if (map) map.easeTo({ pitch: is3D ? (isNavigating ? 72 : 66) : 0, duration: 500 });
     };
 
     document.getElementById('btn-voice').onclick = e => {
