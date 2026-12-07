@@ -377,6 +377,33 @@
     let destName = '';
     let userHeading = 0;
 
+    let prevTrackPos = null;
+    function normalizeHeading(deg) {
+      return ((deg % 360) + 360) % 360;
+    }
+    function applyMapRotation(deg) {
+      const h = normalizeHeading(deg);
+      userHeading = h;
+      if (carMarker) carMarker.setRotation(h);
+      if (map && followMode) {
+        map.easeTo({ bearing: h, duration: 280, easing: t => t });
+      }
+    }
+    window.addEventListener("deviceorientationabsolute", e => {
+      if (!isSimulating && followMode && typeof e.alpha === "number" && !isNaN(e.alpha)) {
+        const compassHeading = normalizeHeading(360 - e.alpha);
+        const kmh = parseInt(document.getElementById("speed-val")?.textContent || "0", 10);
+        if (kmh < 4) applyMapRotation(compassHeading);
+      }
+    }, true);
+    window.addEventListener("deviceorientation", e => {
+      if (!isSimulating && followMode && typeof e.webkitCompassHeading === "number" && !isNaN(e.webkitCompassHeading)) {
+        const kmh = parseInt(document.getElementById("speed-val")?.textContent || "0", 10);
+        if (kmh < 4) applyMapRotation(e.webkitCompassHeading);
+      }
+    }, true);
+
+
     let currentTheme = 'dark'; // 'dark' | 'light' | 'satellite'
     let is3D = true;
     let followMode = true;
@@ -1052,9 +1079,19 @@
         speedBox.classList.remove('overspeed');
       }
 
-      if (typeof headingDeg === 'number' && !isNaN(headingDeg) && (kmh > 2 || isSimulating)) {
-        userHeading = headingDeg;
-        if (carMarker) carMarker.setRotation(headingDeg);
+      let computedDeg = null;
+      if (prevTrackPos && haversineMeters(prevTrackPos, userPos) >= 4) {
+        computedDeg = calcBearing(prevTrackPos, userPos);
+      }
+      if (haversineMeters(prevTrackPos || userPos, userPos) >= 2 || !prevTrackPos) {
+        prevTrackPos = [...userPos];
+      }
+      if (isSimulating && typeof headingDeg === "number" && !isNaN(headingDeg)) {
+        applyMapRotation(headingDeg);
+      } else if (computedDeg !== null && kmh >= 2) {
+        applyMapRotation(computedDeg);
+      } else if (typeof headingDeg === "number" && !isNaN(headingDeg) && kmh >= 2) {
+        applyMapRotation(headingDeg);
       }
 
       // Append GPS point if recording new road
@@ -1379,6 +1416,7 @@
       isNavigating = true;
       followMode = true;
       clearTimeout(autoResumeTimer);
+      if (map) map.setBearing(userHeading);
       document.getElementById('btn-follow').classList.add('active');
       document.getElementById('search-panel').style.display = 'none';
       document.getElementById('nav-hud-wrap').style.display = 'block';
