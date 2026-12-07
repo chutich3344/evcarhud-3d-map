@@ -1,6 +1,6 @@
 {
   "name": "evcarhud-3d-map",
-  "version": "2.5.0",
+  "version": "3.0.0",
   "private": true,
   "dependencies": {
     "@capacitor/android": "^6.0.0",
