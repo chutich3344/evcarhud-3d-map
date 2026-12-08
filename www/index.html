@@ -542,190 +542,49 @@
     }
 
     function startOrResumeSimulation() {
-      const active = uniqueRoutes[selectedRouteIdx];
-      if (!active || !active.coords || active.coords.length < 2) {
-        const q = document.getElementById('dest-input').value.trim() || 'Cầu Ba Son, TP.HCM';
-        document.getElementById('dest-input').value = q;
-        findRouteTo(q).then(() => {
-          if (uniqueRoutes[selectedRouteIdx]) startOrResumeSimulation();
-        });
-        return;
-      }
-
-      if (simTimer) { clearInterval(simTimer); simTimer = null; }
-      isSimulating = true;
-      followCar = true;
-      manualTouchAt = 0;
-      document.getElementById('btn-follow').classList.add('active');
-      document.getElementById('btn-sim').textContent = '⏸ Dừng';
-      updateSelectedRouteStyle();
-
-      const coords = active.coords;
-      if (simIdx >= coords.length - 1) simIdx = 0;
-
-      const initBrg = bearingDeg(coords[simIdx], coords[Math.min(simIdx + 1, coords.length - 1)]);
-      smoothHeading = initBrg;
-      setCarPosition(coords[simIdx], 46, initBrg, true);
-
-      simTimer = setInterval(() => {
-        if (!isSimulating) return;
-        if (simIdx >= coords.length - 1) {
-          stopAndResetSimulation();
-          logMsg('SIM', 'Hoan thanh tuyen mo phong');
-          return;
-        }
-        const a = coords[simIdx];
-        const b = coords[simIdx + 1];
-        const brg = bearingDeg(a, b);
-        setCarPosition(b, 46, brg, false);
-        simIdx += 1;
-      }, 260);
-    }
-
-    function toggleSimulation() {
-      if (isSimulating) {
-        pauseSimulation();
-      } else {
-        startOrResumeSimulation();
-      }
-    }
-
-    function handleGPSFix(pos, src) {
-      if (!pos || !pos.coords || isSimulating) return;
-      const { longitude, latitude, speed, heading, accuracy } = pos.coords;
-      if (typeof longitude !== 'number' || typeof latitude !== 'number') return;
-      const ll = [longitude, latitude];
-      const kmh = typeof speed === 'number' && speed > 0 ? speed * 3.6 : 0;
-      const accTxt = typeof accuracy === 'number' && !isNaN(accuracy) ? Math.round(accuracy) + 'm' : '--';
-      logMsg('GPS', `[${src}] ${latitude.toFixed(6)},${longitude.toFixed(6)} acc=${accTxt}`);
-      setCarPosition(ll, kmh, heading, false);
-    }
-
-    function handleGPSErr(err, src) {
-      const msg = (err && (err.message || err.errorMessage)) || err || 'unknown';
-      logMsg('GPS_ERR', `[${src}] ${msg}`);
-    }
-
-    async function requestPermissionsAndStartGPS() {
-      logMsg('GPS', 'Xin quyen & khoi dong GPS...');
-      const CapGeo = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Geolocation;
-      if (CapGeo && typeof CapGeo.requestPermissions === 'function') {
-        try { await CapGeo.requestPermissions(); } catch (e) { handleGPSErr(e, 'cap-perm'); }
-        try {
-          const p0 = await CapGeo.getCurrentPosition({ enableHighAccuracy: true, maximumAge: 0, timeout: 12000 });
-          handleGPSFix(p0, 'cap-init');
-        } catch (e) { handleGPSErr(e, 'cap-init'); }
-        try {
-          CapGeo.watchPosition({ enableHighAccuracy: true, maximumAge: 0, timeout: 15000 }, (p, err) => {
-            if (err) return handleGPSErr(err, 'cap-watch');
-            if (p) handleGPSFix(p, 'cap-watch');
-          });
-        } catch (e) { handleGPSErr(e, 'cap-watch'); }
-      }
-
-      if (navigator.geolocation) {
-        navigator.geolocation.getCurrentPosition(
-          p => handleGPSFix(p, 'web-init'),
-          err => handleGPSErr(err, 'web-init'),
-          { enableHighAccuracy: true, maximumAge: 0, timeout: 12000 }
-        );
-        navigator.geolocation.watchPosition(
-          p => handleGPSFix(p, 'web-watch'),
-          err => handleGPSErr(err, 'web-watch'),
-          { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 }
-        );
-      }
-    }
-
-    const map = new maplibregl.Map({
-      container: 'map',
-      style: 'https://tiles.openfreemap.org/styles/liberty',
-      center: DEFAULT_POS,
-      zoom: 17,
-      pitch: 55
+  const active = uniqueRoutes[selectedRouteIdx];
+  if (!active || !active.coords || active.coords.length < 2) {
+    const q = (document.getElementById("dest-input").value || "").trim() || "Cầu Ba Son, TP.HCM";
+    document.getElementById("dest-input").value = q;
+    findRouteTo(q).then(() => {
+      if (uniqueRoutes[selectedRouteIdx]) startOrResumeSimulation();
     });
-
-    map.on('touchstart', () => { manualTouchAt = Date.now(); });
-    map.on('mousedown', () => { manualTouchAt = Date.now(); });
-
-    map.on("load", () => {
-
-function applyRich3DTheme() {
-  if (!map || !map.getStyle) return;
-  const st = map.getStyle();
-  if (!st || !Array.isArray(st.layers)) return;
-
-  for (const lyr of st.layers) {
-    try {
-      const id = lyr.id.toLowerCase();
-      if (lyr.type === "background") {
-        map.setPaintProperty(lyr.id, "background-color", "#111c2d");
-      } else if (lyr.type === "fill") {
-        if (id.includes("park") || id.includes("grass") || id.includes("wood") || id.includes("forest") || id.includes("green")) {
-          map.setPaintProperty(lyr.id, "fill-color", "#17382c");
-          map.setPaintProperty(lyr.id, "fill-opacity", 0.85);
-        } else if (id.includes("water") || id.includes("river") || id.includes("lake")) {
-          map.setPaintProperty(lyr.id, "fill-color", "#0d253d");
-          map.setPaintProperty(lyr.id, "fill-opacity", 0.92);
-        } else if (id.includes("building")) {
-          map.setPaintProperty(lyr.id, "fill-color", "#26364f");
-          map.setPaintProperty(lyr.id, "fill-opacity", 0.78);
-        } else {
-          map.setPaintProperty(lyr.id, "fill-color", "#172438");
-          map.setPaintProperty(lyr.id, "fill-opacity", 0.88);
-        }
-      } else if (lyr.type === "line") {
-        if (id.includes("road") || id.includes("street") || id.includes("trunk") || id.includes("primary") || id.includes("secondary") || id.includes("tertiary") || id.includes("minor") || id.includes("path")) {
-          map.setPaintProperty(lyr.id, "line-color", id.includes("minor") || id.includes("path") ? "#1f2e45" : "#283954");
-        }
-      } else if (lyr.type === "fill-extrusion") {
-        map.setPaintProperty(lyr.id, "fill-extrusion-color", "#2e4261");
-        map.setPaintProperty(lyr.id, "fill-extrusion-height", ["min", 15, ["coalesce", ["get", "render_height"], ["get", "height"], 8]]);
-        map.setPaintProperty(lyr.id, "fill-extrusion-opacity", (isNavigating || isSimulating) ? 0.34 : 0.54);
-      }
-    } catch (_) {}
+    return;
   }
 
-  const hasExt = st.layers.some(l => l.type === "fill-extrusion");
-  if (!hasExt && st.sources) {
-    const vecEntry = Object.entries(st.sources).find(([, v]) => v && v.type === "vector");
-    if (vecEntry && !map.getLayer("evcarhud-smooth-extrusion")) {
-      try {
-        map.addLayer({
-          id: "evcarhud-smooth-extrusion",
-          source: vecEntry[0],
-          "source-layer": "building",
-          type: "fill-extrusion",
-          minzoom: 14.5,
-          paint: {
-            "fill-extrusion-color": "#2d405e",
-            "fill-extrusion-height": ["min", 15, ["coalesce", ["get", "render_height"], ["get", "height"], 8]],
-            "fill-extrusion-base": ["coalesce", ["get", "render_min_height"], ["get", "min_height"], 0],
-            "fill-extrusion-opacity": 0.48
-          }
-        });
-      } catch (_) {}
-    }
-  }
+  if (simTimer) { clearInterval(simTimer); simTimer = null; }
+  isSimulating = true;
+  followCar = true;
+  manualTouchAt = 0;
+  const btnFollow = document.getElementById("btn-follow");
+  if (btnFollow) btnFollow.classList.add("active");
+  const btnSim = document.getElementById("btn-sim");
+  if (btnSim) btnSim.textContent = "⏸ Dừng";
+  updateSelectedRouteStyle();
 
-  if (!map.getSource("evcarhud-roadside-trees")) {
-    map.addSource("evcarhud-roadside-trees", {
-      type: "geojson",
-      data: { type: "FeatureCollection", features: [] }
-    });
-    map.addLayer({
-      id: "evcarhud-roadside-trees",
-      type: "circle",
-      source: "evcarhud-roadside-trees",
-      paint: {
-        "circle-radius": ["interpolate", ["linear"], ["zoom"], 15, 2.5, 17.5, 5.5],
-        "circle-color": "#22c55e",
-        "circle-stroke-color": "#14532d",
-        "circle-stroke-width": 1.5,
-        "circle-opacity": 0.82
-      }
-    });
-  }
+  const coords = active.coords;
+  if (simIdx < 0 || simIdx >= coords.length - 1) simIdx = 0;
+
+  const stepSize = Math.max(1, Math.floor(coords.length / 85));
+  const nextIdx = Math.min(coords.length - 1, simIdx + stepSize);
+  const initBrg = bearingDeg(coords[simIdx], coords[nextIdx]);
+  smoothHeading = initBrg;
+  setCarPosition(coords[simIdx], 48, initBrg, true);
+
+  simTimer = setInterval(() => {
+    if (!isSimulating) return;
+    if (simIdx >= coords.length - 1) {
+      stopAndResetSimulation();
+      logMsg("SIM", "Hoan thanh tuyen mo phong");
+      return;
+    }
+    const targetIdx = Math.min(coords.length - 1, simIdx + stepSize);
+    const a = coords[simIdx];
+    const b = coords[targetIdx];
+    const brg = bearingDeg(a, b);
+    setCarPosition(b, 48, brg, false);
+    simIdx = targetIdx;
+  }, 180);
 }
 
 function updateRoadsideTrees(coords) {
@@ -967,8 +826,7 @@ function enhance3DMapStyle() {
       applyCamera(userPos, smoothHeading, Number(document.getElementById('speed-val').textContent) || 0, true);
     };
 
-    document.getElementById('btn-clear-route').onclick = () => {
-      stopAndResetSimulation();
+    document.getElementById("btn-clear-route").onclick = resetAllRouteState;
       isNavigating = false;
       uniqueRoutes = [];
       document.getElementById('btn-nav').textContent = '▲ Bắt đầu';
@@ -1007,6 +865,51 @@ function enhance3DMapStyle() {
       a.click();
       URL.revokeObjectURL(url);
     };
-  </script>
+  
+function resetAllRouteState() {
+  if (typeof stopAndResetSimulation === "function") stopAndResetSimulation();
+  isNavigating = false;
+  uniqueRoutes = [];
+  selectedRouteIdx = 0;
+
+  const destInp = document.getElementById("dest-input");
+  if (destInp) destInp.value = "";
+  const acBox = document.getElementById("ac-list");
+  if (acBox) acBox.style.display = "none";
+
+  const btnNav = document.getElementById("btn-nav");
+  if (btnNav) {
+    btnNav.textContent = "▲ Bắt đầu";
+    btnNav.classList.remove("stop");
+  }
+  const btnSim = document.getElementById("btn-sim");
+  if (btnSim) btnSim.textContent = "▶ Thử";
+  const spd = document.getElementById("speed-val");
+  if (spd) spd.textContent = "0";
+  const cards = document.getElementById("route-cards");
+  if (cards) cards.innerHTML = "";
+  const sum = document.getElementById("route-summary");
+  if (sum) sum.textContent = "Sẵn sàng dẫn đường";
+  const sub = document.getElementById("route-sub");
+  if (sub) sub.textContent = "Tìm tuyến để xem các phương án khác nhau";
+
+  if (typeof map !== "undefined" && map) {
+    for (let i = 0; i < 4; i++) {
+      const srcId = "alt-route-src-" + i;
+      if (map.getSource(srcId)) {
+        map.getSource(srcId).setData({ type: "Feature", geometry: { type: "LineString", coordinates: [] } });
+      }
+      const layerId = "alt-route-layer-" + i;
+      const casingId = layerId + "-casing";
+      if (map.getLayer(layerId)) map.setPaintProperty(layerId, "line-opacity", 0);
+      if (map.getLayer(casingId)) map.setPaintProperty(casingId, "line-opacity", 0);
+    }
+    if (map.getSource("evcarhud-roadside-trees")) {
+      map.getSource("evcarhud-roadside-trees").setData({ type: "FeatureCollection", features: [] });
+    }
+  }
+}
+
+</script>
 </body>
 </html>
