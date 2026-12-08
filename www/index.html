@@ -69,26 +69,26 @@
 
     /* Traffic speed limit sign + Live speed badge */
     .hud-left-stack {
-      position: fixed; left: 14px; bottom: 184px; z-index: 20;
+      position: fixed; left: 14px; bottom: 186px; z-index: 20;
       display: flex; flex-direction: column; align-items: center; gap: 8px;
     }
     .traffic-sign {
-      width: 54px; height: 54px; border-radius: 50%;
+      width: 52px; height: 52px; border-radius: 50%;
       background: #ffffff; border: 5px solid #ef4444;
-      color: #0f172a; font-size: 18px; font-weight: 900;
+      color: #0f172a; font-size: 17px; font-weight: 900;
       display: flex; align-items: center; justify-content: center;
       box-shadow: 0 6px 16px rgba(0, 0, 0, 0.45); cursor: pointer;
     }
     .speed-pill {
-      width: 58px; height: 58px; border-radius: 50%;
+      width: 56px; height: 56px; border-radius: 50%;
       background: rgba(15, 23, 42, 0.94); border: 2px solid #38bdf8;
       display: flex; flex-direction: column; align-items: center; justify-content: center;
       box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
     }
-    .speed-val { font-size: 18px; font-weight: 800; line-height: 1.1; color: #fff; }
+    .speed-val { font-size: 17px; font-weight: 800; line-height: 1.1; color: #fff; }
     .speed-unit { font-size: 10px; color: #94a3b8; }
 
-    /* Bottom sheet with 3 route options */
+    /* Bottom sheet with unique route cards */
     .bottom-sheet {
       position: fixed; left: 12px; right: 12px; bottom: 12px; z-index: 22;
       background: rgba(15, 23, 42, 0.95); backdrop-filter: blur(12px);
@@ -103,15 +103,14 @@
       border-radius: 10px; padding: 6px 11px; font-size: 12px; font-weight: 700; cursor: pointer;
     }
 
-    /* 3 Alternative route cards */
-    .route-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 9px; }
+    .route-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)); gap: 6px; margin-bottom: 9px; }
     .rcard {
       background: rgba(30, 41, 59, 0.9); border: 1.5px solid rgba(148, 163, 184, 0.22);
       border-radius: 12px; padding: 7px 8px; text-align: left; cursor: pointer; color: #cbd5e1;
     }
     .rcard.selected { background: rgba(16, 185, 129, 0.14); color: #fff; }
     .rcard-tag { font-size: 10.5px; font-weight: 800; display: flex; align-items: center; gap: 4px; }
-    .rcard-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+    .rcard-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex-shrink: 0; }
     .rcard-time { font-size: 13px; font-weight: 800; margin-top: 2px; color: #f8fafc; }
     .rcard-km { font-size: 11px; color: #94a3b8; }
 
@@ -126,7 +125,7 @@
     }
     .btn-start.stop { background: #ef4444; color: #fff; }
 
-    /* Gear Drawer (Permissions + Settings + Auto-Log) */
+    /* Gear Drawer */
     .gear-drawer {
       display: none; position: fixed; left: 12px; right: 12px; top: 126px; z-index: 45;
       background: rgba(9, 13, 22, 0.97); border: 1px solid rgba(148, 163, 184, 0.32);
@@ -142,14 +141,13 @@
       background: rgba(15, 23, 42, 0.85); border-radius: 10px; padding: 8px;
     }
 
-    /* 3D-style Car marker */
-    .car-marker {
-      width: 30px; height: 46px; border-radius: 11px;
-      background: linear-gradient(180deg, #34d399 0%, #059669 100%);
-      border: 2.5px solid #ffffff; box-shadow: 0 6px 18px rgba(16, 185, 129, 0.65);
+    /* Clean navigation arrow marker (replaces boxy car model) */
+    .nav-arrow {
+      width: 38px; height: 38px;
       display: flex; align-items: center; justify-content: center;
-      font-size: 12px; font-weight: 900; color: #052e16;
+      filter: drop-shadow(0 4px 10px rgba(16, 185, 129, 0.7));
     }
+    .nav-arrow svg { width: 34px; height: 34px; overflow: visible; }
   </style>
 </head>
 <body>
@@ -175,7 +173,6 @@
 
   <div id="ac-list"></div>
 
-  <!-- Gear Drawer: Permissions + Auto-Log -->
   <div id="gear-drawer" class="gear-drawer">
     <div class="gear-head">
       <span class="gear-title">⚙ CÀI ĐẶT · QUYỀN GPS · AUTO-LOG</span>
@@ -208,28 +205,12 @@
     <div class="sheet-top">
       <div>
         <div id="route-summary" class="sheet-title">Sẵn sàng dẫn đường</div>
-        <div id="route-sub" class="sheet-meta">Chọn tuyến hoặc bấm ▶ Thử để mô phỏng</div>
+        <div id="route-sub" class="sheet-meta">Tìm tuyến để xem các phương án khác nhau</div>
       </div>
       <button id="btn-clear-route" class="btn-close">Đóng</button>
     </div>
 
-    <div class="route-cards" id="route-cards">
-      <button type="button" class="rcard selected" data-idx="0">
-        <div class="rcard-tag"><span class="rcard-dot" style="background:#22c55e;"></span>Tuyến 1 · Chính</div>
-        <div class="rcard-time" id="rc0-time">-- phút</div>
-        <div class="rcard-km" id="rc0-km">-- km</div>
-      </button>
-      <button type="button" class="rcard" data-idx="1">
-        <div class="rcard-tag"><span class="rcard-dot" style="background:#06b6d4;"></span>Tuyến 2 · Ngắn</div>
-        <div class="rcard-time" id="rc1-time">-- phút</div>
-        <div class="rcard-km" id="rc1-km">-- km</div>
-      </button>
-      <button type="button" class="rcard" data-idx="2">
-        <div class="rcard-tag"><span class="rcard-dot" style="background:#818cf8;"></span>Tuyến 3 · Phụ</div>
-        <div class="rcard-time" id="rc2-time">-- phút</div>
-        <div class="rcard-km" id="rc2-km">-- km</div>
-      </button>
-    </div>
+    <div class="route-cards" id="route-cards"></div>
 
     <div class="sheet-actions">
       <button class="btn-sim" id="btn-sim">▶ Thử</button>
@@ -240,10 +221,10 @@
   <script>
     const DEFAULT_POS = [106.706112, 10.781951];
     const ROUTE_COLORS = ['#22c55e', '#06b6d4', '#818cf8'];
-    const ROUTE_LABELS = ['Tuyến 1 · Chính', 'Tuyến 2 · Ngắn', 'Tuyến 3 · Phụ'];
 
     let userPos = [...DEFAULT_POS];
     let currentHeading = 0;
+    let smoothHeading = 0;
     let is3D = true;
     let followCar = true;
     let isNavigating = false;
@@ -252,9 +233,9 @@
     let simIdx = 0;
     let manualTouchAt = 0;
     let logs = [];
-    let carMarker = null;
+    let arrowMarker = null;
 
-    let altRoutes = []; // [{ coords, durationSec, distanceM, label }]
+    let uniqueRoutes = []; // [{ coords, durationSec, distanceM, tag }]
     let selectedRouteIdx = 0;
 
     const SPEED_LIMITS = [50, 60, 80, 40];
@@ -280,13 +261,20 @@
       return ((Math.atan2(y, x) * 180 / Math.PI) + 360) % 360;
     }
 
+    function lerpAngleDeg(fromDeg, toDeg, alpha) {
+      let diff = ((toDeg - fromDeg + 540) % 360) - 180;
+      // Ignore tiny micro-jitter (< 1.5 deg) so arrow never wiggles erratically
+      if (Math.abs(diff) < 1.5) return fromDeg;
+      return ((fromDeg + diff * alpha) + 360) % 360;
+    }
+
     function applyCamera(lngLat, bearing, kmh, immediate = false) {
       if (!map || !followCar) return;
       if (!immediate && Date.now() - manualTouchAt < 6000) return;
 
-      const pitch = is3D ? (isNavigating || isSimulating ? 65 : 56) : 0;
+      const pitch = is3D ? (isNavigating || isSimulating ? 64 : 55) : 0;
       const zoom = is3D
-        ? (isNavigating || isSimulating ? (kmh > 60 ? 17.3 : kmh > 30 ? 17.8 : 18.1) : 17.0)
+        ? (isNavigating || isSimulating ? (kmh > 60 ? 17.3 : kmh > 30 ? 17.8 : 18.0) : 17.0)
         : 16.4;
       const topPad = is3D ? Math.round(window.innerHeight * 0.28) : 0;
       const camOpts = {
@@ -300,7 +288,7 @@
       if (immediate) {
         map.jumpTo(camOpts);
       } else {
-        map.easeTo({ ...camOpts, duration: 220, easing: t => t });
+        map.easeTo({ ...camOpts, duration: 240, easing: t => t });
       }
     }
 
@@ -309,10 +297,73 @@
       if (typeof headingVal === 'number' && !isNaN(headingVal) && headingVal >= 0) {
         currentHeading = headingVal;
       }
+      smoothHeading = immediateCam ? currentHeading : lerpAngleDeg(smoothHeading, currentHeading, 0.55);
+
       const kmh = Math.max(0, Math.round(speedKmh || 0));
       document.getElementById('speed-val').textContent = String(kmh);
-      if (carMarker) carMarker.setLngLat(lngLat);
-      applyCamera(lngLat, currentHeading, kmh, immediateCam);
+      if (arrowMarker) arrowMarker.setLngLat(lngLat);
+      applyCamera(lngLat, smoothHeading, kmh, immediateCam);
+    }
+
+    function isDuplicateRoute(a, b) {
+      if (!a || !b || !a.coords || !b.coords || a.coords.length < 2 || b.coords.length < 2) return true;
+      const durDiff = Math.abs(a.durationSec - b.durationSec) / Math.max(1, Math.min(a.durationSec, b.durationSec));
+      const distDiff = Math.abs(a.distanceM - b.distanceM) / Math.max(1, Math.min(a.distanceM, b.distanceM));
+      if (durDiff < 0.03 && distDiff < 0.04) return true;
+
+      // Sample midpoints to check overlap
+      const samples = [0.25, 0.5, 0.75];
+      let closeCount = 0;
+      for (const s of samples) {
+        const pa = a.coords[Math.floor((a.coords.length - 1) * s)];
+        const pb = b.coords[Math.floor((b.coords.length - 1) * s)];
+        const dLat = (pa[1] - pb[1]) * 111000;
+        const dLng = (pa[0] - pb[0]) * 102000;
+        if (Math.hypot(dLat, dLng) < 45) closeCount += 1;
+      }
+      return closeCount >= 3 && distDiff < 0.08;
+    }
+
+    function computeDetourWaypoint(start, end, sideSign, scale) {
+      const midLng = (start[0] + end[0]) / 2;
+      const midLat = (start[1] + end[1]) / 2;
+      const dx = end[0] - start[0];
+      const dy = end[1] - start[1];
+      // Perpendicular offset (~0.008–0.015 deg ~ 0.9–1.6 km) to explore alternate bridges/corridors
+      const len = Math.hypot(dx, dy) || 0.01;
+      const offset = Math.min(0.016, Math.max(0.007, len * 0.25)) * scale * sideSign;
+      const perpLng = (-dy / len) * offset;
+      const perpLat = (dx / len) * offset;
+      return [midLng + perpLng, midLat + perpLat];
+    }
+
+    async function fetchOsrmRoutes(waypoints) {
+      const coordsStr = waypoints.map(p => `${p[0].toFixed(6)},${p[1].toFixed(6)}`).join(';');
+      const altParam = waypoints.length === 2 ? 'alternatives=3&' : '';
+      const url = `https://router.project-osrm.org/route/v1/driving/${coordsStr}?${altParam}overview=full&geometries=geojson`;
+      const res = await fetch(url);
+      const data = await res.json();
+      return (data && Array.isArray(data.routes)) ? data.routes : [];
+    }
+
+    function buildRouteCards() {
+      const container = document.getElementById('route-cards');
+      container.innerHTML = '';
+      uniqueRoutes.forEach((rt, idx) => {
+        const mins = Math.max(1, Math.round(rt.durationSec / 60));
+        const km = (rt.distanceM / 1000).toFixed(1);
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'rcard' + (idx === selectedRouteIdx ? ' selected' : '');
+        btn.style.borderColor = idx === selectedRouteIdx ? ROUTE_COLORS[idx % ROUTE_COLORS.length] : 'rgba(148, 163, 184, 0.22)';
+        btn.innerHTML = `
+          <div class="rcard-tag"><span class="rcard-dot" style="background:${ROUTE_COLORS[idx % ROUTE_COLORS.length]};"></span>${rt.tag}</div>
+          <div class="rcard-time">${mins} phút</div>
+          <div class="rcard-km">${km} km</div>
+        `;
+        btn.onclick = () => selectRouteOption(idx);
+        container.appendChild(btn);
+      });
     }
 
     function renderAllRoutes() {
@@ -320,9 +371,10 @@
       for (let i = 0; i < 3; i++) {
         const srcId = 'alt-route-src-' + i;
         const layerId = 'alt-route-layer-' + i;
-        const r = altRoutes[i];
+        const r = uniqueRoutes[i];
         const coords = r ? r.coords : [];
         const geojson = { type: 'Feature', geometry: { type: 'LineString', coordinates: coords } };
+        const color = ROUTE_COLORS[i % ROUTE_COLORS.length];
 
         if (!map.getSource(srcId)) {
           map.addSource(srcId, { type: 'geojson', data: geojson });
@@ -332,13 +384,14 @@
             source: srcId,
             layout: { 'line-join': 'round', 'line-cap': 'round' },
             paint: {
-              'line-color': ROUTE_COLORS[i],
+              'line-color': color,
               'line-width': i === selectedRouteIdx ? 8 : 5,
               'line-opacity': i === selectedRouteIdx ? 0.96 : 0.28
             }
           });
         } else {
           map.getSource(srcId).setData(geojson);
+          map.setPaintProperty(layerId, 'line-color', color);
         }
       }
       updateSelectedRouteStyle();
@@ -349,33 +402,33 @@
       for (let i = 0; i < 3; i++) {
         const layerId = 'alt-route-layer-' + i;
         if (map.getLayer(layerId)) {
-          const isSel = i === selectedRouteIdx;
+          const exists = Boolean(uniqueRoutes[i]);
+          const isSel = exists && i === selectedRouteIdx;
           const hideOthers = (isNavigating || isSimulating) && !isSel;
-          map.setPaintProperty(layerId, 'line-opacity', hideOthers ? 0 : (isSel ? 0.96 : 0.30));
+          map.setPaintProperty(layerId, 'line-opacity', !exists || hideOthers ? 0 : (isSel ? 0.96 : 0.30));
           map.setPaintProperty(layerId, 'line-width', isSel ? 8.5 : 5);
         }
       }
-      if (map.getLayer('alt-route-layer-' + selectedRouteIdx)) {
+      if (uniqueRoutes[selectedRouteIdx] && map.getLayer('alt-route-layer-' + selectedRouteIdx)) {
         map.moveLayer('alt-route-layer-' + selectedRouteIdx);
       }
 
-      document.querySelectorAll('.rcard').forEach((card, idx) => {
-        const isSel = idx === selectedRouteIdx;
-        card.classList.toggle('selected', isSel);
-        card.style.borderColor = isSel ? ROUTE_COLORS[idx] : 'rgba(148, 163, 184, 0.22)';
-      });
+      buildRouteCards();
 
-      const active = altRoutes[selectedRouteIdx];
+      const active = uniqueRoutes[selectedRouteIdx];
       if (active) {
         const mins = Math.max(1, Math.round(active.durationSec / 60));
         const km = (active.distanceM / 1000).toFixed(1);
         document.getElementById('route-summary').textContent = `${mins} phút · ${km} km`;
-        document.getElementById('route-sub').textContent = `${ROUTE_LABELS[selectedRouteIdx]} · Bấm ▶ Thử hoặc ▲ Bắt đầu`;
+        document.getElementById('route-sub').textContent = `${active.tag} · ${uniqueRoutes.length} phương án khác nhau`;
+      } else {
+        document.getElementById('route-summary').textContent = 'Sẵn sàng dẫn đường';
+        document.getElementById('route-sub').textContent = 'Tìm tuyến để xem các phương án khác nhau';
       }
     }
 
     function selectRouteOption(idx) {
-      if (!altRoutes[idx]) return;
+      if (!uniqueRoutes[idx]) return;
       const wasRunning = isSimulating;
       if (wasRunning) pauseSimulation();
       selectedRouteIdx = idx;
@@ -397,42 +450,54 @@
           return;
         }
         const dest = [parseFloat(geoList[0].lon), parseFloat(geoList[0].lat)];
-        const osrmUrl = `https://router.project-osrm.org/route/v1/driving/${userPos[0]},${userPos[1]};${dest[0]},${dest[1]}?alternatives=3&overview=full&geometries=geojson`;
-        const rRes = await fetch(osrmUrl);
-        const rData = await rRes.json();
-        if (!rData.routes || !rData.routes.length) return;
 
-        // Sort/build up to 3 distinct route options
-        const raw = rData.routes.slice(0, 3);
-        altRoutes = raw.map((rt, i) => ({
-          coords: rt.geometry.coordinates,
-          durationSec: rt.duration,
-          distanceM: rt.distance,
-          label: ROUTE_LABELS[i] || `Tuyến ${i + 1}`
-        }));
+        // 1. Direct + OSRM alternatives
+        const candidates = [];
+        const baseRoutes = await fetchOsrmRoutes([userPos, dest]);
+        baseRoutes.forEach(rt => {
+          candidates.push({ coords: rt.geometry.coordinates, durationSec: rt.duration, distanceM: rt.distance });
+        });
 
-        // If OSRM returns < 3 routes, clone & label clearly so 3 cards stay consistent
-        while (altRoutes.length < 3 && altRoutes.length > 0) {
-          const base = altRoutes[0];
-          const k = altRoutes.length;
-          altRoutes.push({
-            coords: base.coords,
-            durationSec: Math.round(base.durationSec * (1 + k * 0.08)),
-            distanceM: Math.round(base.distanceM * (1 + k * 0.06)),
-            label: ROUTE_LABELS[k]
+        // 2. Probe side corridors if we have fewer than 3 distinct options
+        const detourSpecs = [
+          [1, 1.0],
+          [-1, 1.0],
+          [1, 1.5],
+          [-1, 1.5]
+        ];
+        for (const [sign, scale] of detourSpecs) {
+          if (candidates.length >= 6) break;
+          const wp = computeDetourWaypoint(userPos, dest, sign, scale);
+          const extra = await fetchOsrmRoutes([userPos, wp, dest]);
+          extra.forEach(rt => {
+            candidates.push({ coords: rt.geometry.coordinates, durationSec: rt.duration, distanceM: rt.distance });
           });
         }
 
-        for (let i = 0; i < 3; i++) {
-          const rt = altRoutes[i];
-          document.getElementById(`rc${i}-time`).textContent = rt ? `${Math.max(1, Math.round(rt.durationSec / 60))} phút` : '-- phút';
-          document.getElementById(`rc${i}-km`).textContent = rt ? `${(rt.distanceM / 1000).toFixed(1)} km` : '-- km';
+        // 3. Deduplicate strictly so identical routes never appear twice
+        const deduped = [];
+        for (const cand of candidates) {
+          if (!deduped.some(existing => isDuplicateRoute(existing, cand))) {
+            deduped.push(cand);
+          }
         }
+
+        // Sort by duration, tag clearly, keep up to 3 distinct routes
+        deduped.sort((a, b) => a.durationSec - b.durationSec);
+        const shortestIdx = deduped.reduce((best, item, i, arr) =>
+          item.distanceM < arr[best].distanceM ? i : best, 0);
+
+        uniqueRoutes = deduped.slice(0, 3).map((rt, idx) => ({
+          ...rt,
+          tag: idx === 0
+            ? 'Nhanh nhất'
+            : (idx === shortestIdx ? 'Ngắn nhất' : `Nhánh ${idx + 1}`)
+        }));
 
         selectedRouteIdx = 0;
         renderAllRoutes();
         map.fitBounds([userPos, dest], { padding: { top: 145, bottom: 235, left: 45, right: 45 }, duration: 550 });
-        logMsg('ROUTE', `Da tai ${raw.length} phuong an tuyen`);
+        logMsg('ROUTE', `Tim thay ${uniqueRoutes.length} tuyen khac nhau`);
       } catch (e) {
         logMsg('ROUTE_ERR', e.message || 'Loi dinh tuyen');
       }
@@ -456,12 +521,12 @@
     }
 
     function startOrResumeSimulation() {
-      const active = altRoutes[selectedRouteIdx];
+      const active = uniqueRoutes[selectedRouteIdx];
       if (!active || !active.coords || active.coords.length < 2) {
         const q = document.getElementById('dest-input').value.trim() || 'Cầu Ba Son, TP.HCM';
         document.getElementById('dest-input').value = q;
         findRouteTo(q).then(() => {
-          if (altRoutes[selectedRouteIdx]) startOrResumeSimulation();
+          if (uniqueRoutes[selectedRouteIdx]) startOrResumeSimulation();
         });
         return;
       }
@@ -477,8 +542,8 @@
       const coords = active.coords;
       if (simIdx >= coords.length - 1) simIdx = 0;
 
-      // Immediately orient & snap camera on first frame so map rotates right away
       const initBrg = bearingDeg(coords[simIdx], coords[Math.min(simIdx + 1, coords.length - 1)]);
+      smoothHeading = initBrg;
       setCarPosition(coords[simIdx], 46, initBrg, true);
 
       simTimer = setInterval(() => {
@@ -556,7 +621,7 @@
       style: 'https://tiles.openfreemap.org/styles/liberty',
       center: DEFAULT_POS,
       zoom: 17,
-      pitch: 56
+      pitch: 55
     });
 
     map.on('touchstart', () => { manualTouchAt = Date.now(); });
@@ -564,10 +629,14 @@
 
     map.on('load', () => {
       const el = document.createElement('div');
-      el.className = 'car-marker';
-      el.textContent = '▲';
-      // Keep car marker aligned to map bearing so when map rotates, car points forward
-      carMarker = new maplibregl.Marker({ element: el, rotationAlignment: 'map', pitchAlignment: 'map' })
+      el.className = 'nav-arrow';
+      el.innerHTML = `
+        <svg viewBox="0 0 40 40">
+          <circle cx="20" cy="20" r="16" fill="rgba(16,185,129,0.22)" />
+          <polygon points="20,4 33,33 20,26 7,33" fill="#10b981" stroke="#ffffff" stroke-width="2.5" stroke-linejoin="round" />
+        </svg>
+      `;
+      arrowMarker = new maplibregl.Marker({ element: el, rotationAlignment: 'map', pitchAlignment: 'map' })
         .setLngLat(DEFAULT_POS)
         .addTo(map);
       requestPermissionsAndStartGPS();
@@ -608,17 +677,12 @@
       });
     })();
 
-    // Route option cards
-    document.querySelectorAll('.rcard').forEach(card => {
-      card.onclick = () => selectRouteOption(Number(card.dataset.idx));
-    });
-
     // Controls
     document.getElementById('btn-follow').onclick = () => {
       followCar = !followCar;
       manualTouchAt = 0;
       document.getElementById('btn-follow').classList.toggle('active', followCar);
-      if (followCar) applyCamera(userPos, currentHeading, Number(document.getElementById('speed-val').textContent) || 0, true);
+      if (followCar) applyCamera(userPos, smoothHeading, Number(document.getElementById('speed-val').textContent) || 0, true);
     };
 
     document.getElementById('btn-3d').onclick = () => {
@@ -626,7 +690,7 @@
       manualTouchAt = 0;
       document.getElementById('btn-3d').classList.toggle('active', is3D);
       document.getElementById('btn-3d').textContent = is3D ? '3D' : '2D';
-      applyCamera(userPos, currentHeading, Number(document.getElementById('speed-val').textContent) || 0, true);
+      applyCamera(userPos, smoothHeading, Number(document.getElementById('speed-val').textContent) || 0, true);
     };
 
     document.getElementById('btn-north').onclick = () => {
@@ -659,20 +723,17 @@
       btn.textContent = isNavigating ? '■ Dừng dẫn' : '▲ Bắt đầu';
       btn.classList.toggle('stop', isNavigating);
       updateSelectedRouteStyle();
-      applyCamera(userPos, currentHeading, Number(document.getElementById('speed-val').textContent) || 0, true);
+      applyCamera(userPos, smoothHeading, Number(document.getElementById('speed-val').textContent) || 0, true);
     };
 
     document.getElementById('btn-clear-route').onclick = () => {
       stopAndResetSimulation();
       isNavigating = false;
-      altRoutes = [];
+      uniqueRoutes = [];
       document.getElementById('btn-nav').textContent = '▲ Bắt đầu';
       document.getElementById('btn-nav').classList.remove('stop');
-      document.getElementById('route-summary').textContent = 'Sẵn sàng dẫn đường';
-      document.getElementById('route-sub').textContent = 'Chọn tuyến hoặc bấm ▶ Thử để mô phỏng';
+      updateSelectedRouteStyle();
       for (let i = 0; i < 3; i++) {
-        document.getElementById(`rc${i}-time`).textContent = '-- phút';
-        document.getElementById(`rc${i}-km`).textContent = '-- km';
         const srcId = 'alt-route-src-' + i;
         if (map.getSource(srcId)) {
           map.getSource(srcId).setData({ type: 'Feature', geometry: { type: 'LineString', coordinates: [] } });
@@ -680,13 +741,11 @@
       }
     };
 
-    // Traffic speed sign click cycle
     document.getElementById('traffic-sign').onclick = () => {
       limitIdx = (limitIdx + 1) % SPEED_LIMITS.length;
       document.getElementById('traffic-sign').textContent = String(SPEED_LIMITS[limitIdx]);
     };
 
-    // Gear drawer (Permissions + Log)
     document.getElementById('btn-gear').onclick = () => {
       document.getElementById('gear-drawer').classList.toggle('show');
     };
