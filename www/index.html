@@ -231,6 +231,7 @@
     let selectedRouteIdx = 0;
     let limitIdx = 1;
     let gpsStarted = false;
+    let hasRealGpsFix = false;
 
     function logMsg(tag, msg) {
       const time = new Date().toLocaleTimeString('vi-VN', { hour12: false });
@@ -775,11 +776,23 @@ function applyCity3DTheme() {
     function handleGPSFix(pos, src) {
       if (!pos || !pos.coords || isSimulating) return;
       const { longitude, latitude, speed, heading, accuracy } = pos.coords;
-      if (typeof longitude !== 'number' || typeof latitude !== 'number') return;
-      const kmh = typeof speed === 'number' && speed > 0 ? speed * 3.6 : 0;
-      const accTxt = typeof accuracy === 'number' && !isNaN(accuracy) ? Math.round(accuracy) + 'm' : '--';
-      logMsg('GPS', '[' + src + '] ' + latitude.toFixed(6) + ',' + longitude.toFixed(6) + ' acc=' + accTxt);
-      setCarPosition([longitude, latitude], kmh, heading, false);
+      if (typeof longitude !== "number" || typeof latitude !== "number") return;
+      const kmh = typeof speed === "number" && speed > 0 ? speed * 3.6 : 0;
+      const accTxt = typeof accuracy === "number" && !isNaN(accuracy) ? Math.round(accuracy) + "m" : "--";
+      const firstRealFix = !hasRealGpsFix;
+      hasRealGpsFix = true;
+      logMsg("GPS", "[" + src + "] " + latitude.toFixed(6) + "," + longitude.toFixed(6) + " acc=" + accTxt);
+      if (firstRealFix) {
+        manualTouchAt = 0;
+        followCar = true;
+        const btnF = document.getElementById("btn-follow");
+        if (btnF) btnF.classList.add("active");
+        const drawer = document.getElementById("gear-drawer");
+        if (drawer) drawer.classList.remove("show");
+        setCarPosition([longitude, latitude], kmh, heading, true);
+      } else {
+        setCarPosition([longitude, latitude], kmh, heading, false);
+      }
     }
 
     function handleGPSErr(err, src) {
@@ -839,9 +852,12 @@ function applyCity3DTheme() {
     map.on("styledata", () => { applyCity3DTheme(); if (map.getSource("here-traffic-src")) setTrafficLayerOpacity(trafficVisible); });
     map.on("moveend", () => refreshLiveTraffic(false));
 
-    window.addEventListener('DOMContentLoaded', () => {
-      setTimeout(() => requestPermissionsAndStartGPS(), 250);
+    window.addEventListener("DOMContentLoaded", () => {
+      setTimeout(() => requestPermissionsAndStartGPS(), 900);
     });
+    document.addEventListener("deviceready", () => {
+      setTimeout(() => requestPermissionsAndStartGPS(), 400);
+    }, false);
 
     (function setupAutocomplete() {
       const inp = document.getElementById('dest-input');
