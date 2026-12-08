@@ -149,6 +149,7 @@
     }
     .nav-arrow svg { width: 34px; height: 34px; overflow: visible; }
   </style>
+  <script src="https://unpkg.com/three@0.160.0/build/three.min.js"></script>
 </head>
 <body>
   <div id="map"></div>
@@ -436,6 +437,7 @@
       buildRouteCards();
 
       const active = uniqueRoutes[selectedRouteIdx];
+      syncThreeTreesAlongRoute(active ? active.coords : null);
       if (active && active.coords) updateRoadsideTrees(active.coords);
       if (active) {
         const mins = Math.max(1, Math.round(active.durationSec / 60));
@@ -904,8 +906,8 @@ function resetAllRouteState() {
       if (map.getLayer(layerId)) map.setPaintProperty(layerId, "line-opacity", 0);
       if (map.getLayer(casingId)) map.setPaintProperty(casingId, "line-opacity", 0);
     }
-    if (map.getSource("evcarhud-roadside-trees")) {
-      map.getSource("evcarhud-roadside-trees").setData({ type: "FeatureCollection", features: [] });
+    if (map.getSource("evcarhud-roadside-trees")) { map.getSource("evcarhud-roadside-trees").setData({ type: "FeatureCollection", features: [] }); }
+    syncThreeTreesAlongRoute(null););
     }
   }
 }
