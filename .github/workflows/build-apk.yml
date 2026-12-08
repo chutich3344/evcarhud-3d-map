@@ -1,9 +1,12 @@
-name: Build Android Debug APK
+name: Build & Release Signed Android APK
 
 on:
   workflow_dispatch:
   push:
     branches: [ "main" ]
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -30,17 +33,61 @@ jobs:
           npx cap add android
           npx cap sync android
 
-      - name: Inject Android GPS & WakeLock Permissions
+      - name: Configure persistent signing & versionCode
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          MANIFEST="android/app/src/main/AndroidManifest.xml"
-          sed -i 's|<application|<uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />\n    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />\n    <uses-permission android:name="android.permission.WAKE_LOCK" />\n    <application|' "$MANIFEST"
+          echo "$KEYSTORE_BASE64" | base64 -d > android/app/release.keystore
+          node -e '
+            const fs = require("fs");
+            let g = fs.readFileSync("android/app/build.gradle", "utf8");
+            g = g.replace(/versionCode\s+\d+/, `versionCode ${process.env.GITHUB_RUN_NUMBER || 100}`);
+            const signBlock = `
+    signingConfigs {
+        release {
+            storeFile file("release.keystore")
+            storePassword "${process.env.STORE_PASSWORD}"
+            keyAlias "${process.env.KEY_ALIAS}"
+            keyPassword "${process.env.KEY_PASSWORD}"
+        }
+    }
+    buildTypes {
+        debug {
+            signingConfig signingConfigs.release
+        }
+        release {
+            signingConfig signingConfigs.release`;
+            g = g.replace(/buildTypes\s*\{\s*release\s*\{/, signBlock);
+            fs.writeFileSync("android/app/build.gradle", g);
+          '
 
-      - name: Build Debug APK
+      - name: Build Signed APK
         working-directory: android
         run: chmod +x gradlew && ./gradlew assembleDebug
+
+      - name: Prepare APK with version tag
+        id: pkg
+        run: |
+          VER=$(node -p "require('./package.json').version || '3.2.1'")
+          TAG="v${VER}-${GITHUB_RUN_NUMBER}"
+          APK_NAME="evcarhud-3d-map-${TAG}.apk"
+          cp android/app/build/outputs/apk/debug/app-debug.apk "${APK_NAME}"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "apk_name=${APK_NAME}" >> "$GITHUB_OUTPUT"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: evcarhud-3d-map-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: ${{ steps.pkg.outputs.apk_name }}
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.pkg.outputs.tag }}
+          name: EVCARHUD 3D Map ${{ steps.pkg.outputs.tag }}
+          files: ${{ steps.pkg.outputs.apk_name }}
+          generate_release_notes: true
