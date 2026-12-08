@@ -1129,6 +1129,17 @@
           navigator.geolocation.watchPosition(onPos, () => {}, { enableHighAccuracy: true });
         }
       } catch (e) {}
+      setInterval(() => {
+        if (isSimulating) return;
+        if (navigator.geolocation) {
+          navigator.geolocation.getCurrentPosition(
+            pos => onPos(pos, "poll-web"),
+            err => appendLog("POLL_ERR", err.message || "no fix"),
+            { enableHighAccuracy: true, maximumAge: 0, timeout: 6000 }
+          );
+        }
+      }, 3000);
+
     }
 
     function updateLiveNavigation() {
