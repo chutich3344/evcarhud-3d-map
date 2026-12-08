@@ -69,7 +69,7 @@
 
     /* Traffic speed limit sign + Live speed badge */
     .hud-left-stack {
-      position: fixed; left: 14px; bottom: 242px; z-index: 20;
+      position: fixed; left: 14px; bottom: 245px; z-index: 20;
       display: flex; flex-direction: column; align-items: center; gap: 8px;
     }
     .traffic-sign {
@@ -649,6 +649,66 @@
 
     map.on("load", () => {
 
+function applyCity3DStyle() {
+  if (!map || !map.getStyle) return;
+  const st = map.getStyle();
+  if (!st || !Array.isArray(st.layers)) return;
+
+  for (const lyr of st.layers) {
+    try {
+      if (lyr.type === "background") {
+        map.setPaintProperty(lyr.id, "background-color", "#142033");
+      } else if (lyr.type === "fill") {
+        const k = lyr.id.toLowerCase();
+        if (k.includes("park") || k.includes("grass") || k.includes("wood") || k.includes("green")) {
+          map.setPaintProperty(lyr.id, "fill-color", "#1b3a2e");
+          map.setPaintProperty(lyr.id, "fill-opacity", 0.72);
+        } else if (k.includes("water")) {
+          map.setPaintProperty(lyr.id, "fill-color", "#0f2942");
+        } else if (k.includes("building")) {
+          map.setPaintProperty(lyr.id, "fill-color", "#2b3d58");
+          map.setPaintProperty(lyr.id, "fill-opacity", 0.7);
+        } else if (k.includes("land") || k.includes("residential") || k.includes("urban")) {
+          map.setPaintProperty(lyr.id, "fill-color", "#1a283e");
+          map.setPaintProperty(lyr.id, "fill-opacity", 0.82);
+        }
+      } else if (lyr.type === "line") {
+        const k = lyr.id.toLowerCase();
+        if (k.includes("road") || k.includes("street") || k.includes("highway") || k.includes("trunk") || k.includes("primary") || k.includes("secondary")) {
+          map.setPaintProperty(lyr.id, "line-color", "#26354d");
+        }
+      } else if (lyr.type === "fill-extrusion") {
+        map.setPaintProperty(lyr.id, "fill-extrusion-color", "#334766");
+        map.setPaintProperty(lyr.id, "fill-extrusion-opacity", (isNavigating || isSimulating) ? 0.35 : 0.56);
+      }
+    } catch (_) {}
+  }
+
+  const hasExt = st.layers.some(l => l.type === "fill-extrusion");
+  if (!hasExt && st.sources) {
+    const vecEntry = Object.entries(st.sources).find(([, v]) => v && v.type === "vector");
+    if (vecEntry && !map.getLayer("evcarhud-city-3d")) {
+      try {
+        map.addLayer({
+          id: "evcarhud-city-3d",
+          source: vecEntry[0],
+          "source-layer": "building",
+          type: "fill-extrusion",
+          minzoom: 14.5,
+          paint: {
+            "fill-extrusion-color": "#314563",
+            "fill-extrusion-height": ["min", 20, ["coalesce", ["get", "render_height"], ["get", "height"], 9]],
+            "fill-extrusion-base": ["coalesce", ["get", "render_min_height"], ["get", "min_height"], 0],
+            "fill-extrusion-opacity": 0.52
+          }
+        });
+      } catch (_) {}
+    }
+  }
+}
+
+  applyCity3DStyle();
+
 function enhance3DMapStyle() {
   if (!map || !map.getStyle) return;
   const style = map.getStyle();
@@ -708,14 +768,17 @@ function enhance3DMapStyle() {
 }
 
   enhance3DMapStyle();
-      const el = document.createElement('div');
-      el.className = 'nav-arrow';
+      
+      const el = document.createElement("div");
+      el.className = "nav-arrow";
+      el.style.width = "44px";
+      el.style.height = "44px";
       el.innerHTML = `
-        <svg viewBox="0 0 40 40">
-          <circle cx="20" cy="20" r="16" fill="rgba(16,185,129,0.22)" />
-          <polygon points="20,4 33,33 20,26 7,33" fill="#10b981" stroke="#ffffff" stroke-width="2.5" stroke-linejoin="round" />
+        <svg viewBox="0 0 44 44" style="width:44px;height:44px;filter:drop-shadow(0 6px 14px rgba(16,185,129,0.75));">
+          <polygon points="22,4 37,36 22,27 7,36" fill="#22c55e" stroke="#ffffff" stroke-width="3" stroke-linejoin="round" />
         </svg>
       `;
+
       arrowMarker = new maplibregl.Marker({ element: el, rotationAlignment: 'map', pitchAlignment: 'map' })
         .setLngLat(DEFAULT_POS)
         .addTo(map);
