@@ -72,6 +72,27 @@ jobs:
             }
             fs.writeFileSync(p, g);
           '
+      - name: Ensure Android GPS permissions in Manifest
+        run: |
+          node -e '
+          const fs = require("fs");
+          const p = "android/app/src/main/AndroidManifest.xml";
+          if (fs.existsSync(p)) {
+            let xml = fs.readFileSync(p, "utf8");
+            const perms = [
+              "<uses-permission android:name=\"android.permission.ACCESS_COARSE_LOCATION\" />",
+              "<uses-permission android:name=\"android.permission.ACCESS_FINE_LOCATION\" />"
+            ];
+            for (const perm of perms) {
+              if (!xml.includes(perm)) {
+                xml = xml.replace(/<manifest[^>]*>/, m => m + "\n    " + perm);
+              }
+            }
+            fs.writeFileSync(p, xml);
+            console.log("Injected GPS permissions into AndroidManifest.xml");
+          }
+          '
+
 
       - name: Build Signed APK
         working-directory: android
