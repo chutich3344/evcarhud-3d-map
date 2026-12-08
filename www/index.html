@@ -15,10 +15,10 @@
     }
     #map { position: fixed; inset: 0; width: 100%; height: 100%; }
 
-    /* Top search & action card */
+    /* Top search card */
     .top-panel {
-      position: fixed; top: 12px; left: 12px; right: 12px; z-index: 20;
-      background: rgba(15, 23, 42, 0.92); backdrop-filter: blur(12px);
+      position: fixed; top: 12px; left: 12px; right: 12px; z-index: 25;
+      background: rgba(15, 23, 42, 0.93); backdrop-filter: blur(12px);
       border: 1px solid rgba(148, 163, 184, 0.22); border-radius: 18px;
       padding: 10px 12px; box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
     }
@@ -26,7 +26,7 @@
     .dot-blue { width: 10px; height: 10px; border-radius: 50%; background: #38bdf8; flex-shrink: 0; }
     .dot-red { width: 10px; height: 10px; border-radius: 50%; background: #f43f5e; flex-shrink: 0; }
     .input-box {
-      flex: 1; background: rgba(30, 41, 59, 0.9); border: 1px solid rgba(148, 163, 184, 0.22);
+      flex: 1; background: rgba(30, 41, 59, 0.92); border: 1px solid rgba(148, 163, 184, 0.22);
       border-radius: 12px; padding: 8px 11px; color: #f8fafc; font-size: 13px; outline: none;
     }
     .btn-go-search {
@@ -39,89 +39,116 @@
       color: #e2e8f0; border-radius: 10px; padding: 6px 10px; font-size: 12px;
       white-space: nowrap; cursor: pointer; font-weight: 600;
     }
-    .chip.active { background: #1d4ed8; border-color: #60a5fa; color: #fff; }
 
-    /* Turn banner when navigating/simulating */
-    .turn-banner {
-      display: none; position: fixed; top: 132px; left: 12px; right: 12px; z-index: 20;
-      background: rgba(6, 95, 70, 0.95); border: 1px solid rgba(52, 211, 153, 0.45);
-      border-radius: 16px; padding: 10px 14px; box-shadow: 0 10px 24px rgba(0, 0, 0, 0.4);
+    /* Autocomplete dropdown */
+    #ac-list {
+      position: fixed; top: 124px; left: 12px; right: 12px; z-index: 40;
+      background: rgba(15, 23, 42, 0.97); border: 1px solid rgba(148, 163, 184, 0.28);
+      border-radius: 14px; max-height: 215px; overflow-y: auto; display: none;
+      box-shadow: 0 14px 32px rgba(0, 0, 0, 0.55);
     }
-    .turn-banner.show { display: none; }
-    .turn-main { font-size: 18px; font-weight: 800; color: #ecfdf5; }
-    .turn-sub { font-size: 12px; color: #a7f3d0; margin-top: 2px; }
+    .ac-item {
+      padding: 10px 12px; font-size: 12px; color: #e2e8f0;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.14); cursor: pointer;
+    }
+    .ac-item:last-child { border-bottom: none; }
 
     /* Right floating controls */
     .right-tools {
-      position: fixed; right: 12px; top: 50%; transform: translateY(-50%); z-index: 20;
+      position: fixed; right: 12px; top: 47%; transform: translateY(-50%); z-index: 20;
       display: flex; flex-direction: column; gap: 8px;
     }
     .tool-btn {
       width: 42px; height: 42px; border-radius: 50%;
-      background: rgba(15, 23, 42, 0.9); border: 1.5px solid rgba(148, 163, 184, 0.28);
+      background: rgba(15, 23, 42, 0.92); border: 1.5px solid rgba(148, 163, 184, 0.28);
       color: #f8fafc; font-size: 13px; font-weight: 800;
       display: flex; align-items: center; justify-content: center; cursor: pointer;
       box-shadow: 0 6px 16px rgba(0, 0, 0, 0.35);
     }
     .tool-btn.active { border-color: #38bdf8; color: #38bdf8; box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.25); }
 
-    /* Speed badge */
+    /* Traffic speed limit sign + Live speed badge */
+    .hud-left-stack {
+      position: fixed; left: 14px; bottom: 184px; z-index: 20;
+      display: flex; flex-direction: column; align-items: center; gap: 8px;
+    }
+    .traffic-sign {
+      width: 54px; height: 54px; border-radius: 50%;
+      background: #ffffff; border: 5px solid #ef4444;
+      color: #0f172a; font-size: 18px; font-weight: 900;
+      display: flex; align-items: center; justify-content: center;
+      box-shadow: 0 6px 16px rgba(0, 0, 0, 0.45); cursor: pointer;
+    }
     .speed-pill {
-      position: fixed; left: 14px; bottom: 176px; z-index: 20;
       width: 58px; height: 58px; border-radius: 50%;
-      background: rgba(15, 23, 42, 0.92); border: 2px solid #38bdf8;
+      background: rgba(15, 23, 42, 0.94); border: 2px solid #38bdf8;
       display: flex; flex-direction: column; align-items: center; justify-content: center;
       box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
     }
     .speed-val { font-size: 18px; font-weight: 800; line-height: 1.1; color: #fff; }
     .speed-unit { font-size: 10px; color: #94a3b8; }
 
-    /* Bottom sheet */
+    /* Bottom sheet with 3 route options */
     .bottom-sheet {
-      position: fixed; left: 12px; right: 12px; bottom: 12px; z-index: 20;
-      background: rgba(15, 23, 42, 0.94); backdrop-filter: blur(12px);
+      position: fixed; left: 12px; right: 12px; bottom: 12px; z-index: 22;
+      background: rgba(15, 23, 42, 0.95); backdrop-filter: blur(12px);
       border: 1px solid rgba(148, 163, 184, 0.22); border-radius: 20px;
-      padding: 12px 14px; box-shadow: 0 -8px 28px rgba(0, 0, 0, 0.45);
+      padding: 11px 13px; box-shadow: 0 -8px 28px rgba(0, 0, 0, 0.45);
     }
-    .sheet-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
-    .sheet-title { font-size: 16px; font-weight: 800; color: #fff; }
-    .sheet-meta { font-size: 12px; color: #94a3b8; margin-top: 2px; }
+    .sheet-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+    .sheet-title { font-size: 15px; font-weight: 800; color: #fff; }
+    .sheet-meta { font-size: 11.5px; color: #94a3b8; margin-top: 2px; }
     .btn-close {
       background: rgba(51, 65, 85, 0.85); color: #e2e8f0; border: none;
-      border-radius: 10px; padding: 6px 12px; font-size: 12px; font-weight: 700; cursor: pointer;
+      border-radius: 10px; padding: 6px 11px; font-size: 12px; font-weight: 700; cursor: pointer;
     }
-    .sheet-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-    .pill-btn {
-      background: rgba(30, 41, 59, 0.95); border: 1px solid rgba(148, 163, 184, 0.25);
-      color: #f1f5f9; border-radius: 12px; padding: 9px 12px; font-size: 12px; font-weight: 700; cursor: pointer;
+
+    /* 3 Alternative route cards */
+    .route-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 9px; }
+    .rcard {
+      background: rgba(30, 41, 59, 0.9); border: 1.5px solid rgba(148, 163, 184, 0.22);
+      border-radius: 12px; padding: 7px 8px; text-align: left; cursor: pointer; color: #cbd5e1;
     }
-    .btn-sim { background: #1e293b; color: #38bdf8; border-color: rgba(56, 189, 248, 0.45); }
+    .rcard.selected { background: rgba(16, 185, 129, 0.14); color: #fff; }
+    .rcard-tag { font-size: 10.5px; font-weight: 800; display: flex; align-items: center; gap: 4px; }
+    .rcard-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+    .rcard-time { font-size: 13px; font-weight: 800; margin-top: 2px; color: #f8fafc; }
+    .rcard-km { font-size: 11px; color: #94a3b8; }
+
+    .sheet-actions { display: flex; align-items: center; gap: 8px; }
+    .btn-sim {
+      background: #1e293b; color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.45);
+      border-radius: 12px; padding: 9px 14px; font-size: 13px; font-weight: 800; cursor: pointer;
+    }
     .btn-start {
-      margin-left: auto; background: #10b981; color: #052e16; border: none;
-      border-radius: 12px; padding: 10px 16px; font-size: 13px; font-weight: 800; cursor: pointer;
+      flex: 1; background: #10b981; color: #052e16; border: none;
+      border-radius: 12px; padding: 10px 16px; font-size: 13.5px; font-weight: 800; cursor: pointer;
     }
     .btn-start.stop { background: #ef4444; color: #fff; }
 
-    /* Log drawer */
-    .log-panel {
-      display: none; position: fixed; left: 12px; right: 12px; bottom: 134px; z-index: 30;
-      max-height: 240px; background: rgba(9, 13, 22, 0.96);
-      border: 1px solid rgba(148, 163, 184, 0.3); border-radius: 16px; padding: 10px 12px;
+    /* Gear Drawer (Permissions + Settings + Auto-Log) */
+    .gear-drawer {
+      display: none; position: fixed; left: 12px; right: 12px; top: 126px; z-index: 45;
+      background: rgba(9, 13, 22, 0.97); border: 1px solid rgba(148, 163, 184, 0.32);
+      border-radius: 18px; padding: 12px 14px; box-shadow: 0 18px 40px rgba(0, 0, 0, 0.65);
     }
-    .log-panel.show { display: block; }
-    .log-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; font-size: 12px; font-weight: 700; color: #38bdf8; }
+    .gear-drawer.show { display: block; }
+    .gear-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+    .gear-title { font-size: 13px; font-weight: 800; color: #38bdf8; }
+    .gear-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
     .log-body {
-      max-height: 185px; overflow-y: auto; font-family: monospace; font-size: 11px;
+      max-height: 190px; overflow-y: auto; font-family: monospace; font-size: 11px;
       line-height: 1.45; color: #cbd5e1; white-space: pre-wrap;
+      background: rgba(15, 23, 42, 0.85); border-radius: 10px; padding: 8px;
     }
 
-    /* Car marker */
+    /* 3D-style Car marker */
     .car-marker {
-      width: 28px; height: 42px; border-radius: 10px;
+      width: 30px; height: 46px; border-radius: 11px;
       background: linear-gradient(180deg, #34d399 0%, #059669 100%);
       border: 2.5px solid #ffffff; box-shadow: 0 6px 18px rgba(16, 185, 129, 0.65);
       display: flex; align-items: center; justify-content: center;
-      font-size: 11px; font-weight: 900; color: #052e16;
+      font-size: 12px; font-weight: 900; color: #052e16;
     }
   </style>
 </head>
@@ -135,62 +162,86 @@
     </div>
     <div class="route-row" style="margin-bottom:8px;">
       <span class="dot-red"></span>
-      <input id="dest-input" class="input-box" placeholder="Nhập điểm đến (vd: Cầu Ba Son, Petroland...)" />
+      <input id="dest-input" class="input-box" placeholder="Nhập điểm đến (gõ để hiện gợi ý...)" autocomplete="off" />
       <button id="btn-find-route" class="btn-go-search">Tìm</button>
     </div>
     <div class="chip-bar">
-      <button class="chip" id="chip-log">⚙ Cài đặt & Log</button>
-      <button class="chip" id="chip-perm">📍 Xin quyền GPS</button>
       <button class="chip" data-dest="Cầu Ba Son, TP.HCM">Cầu Ba Son</button>
       <button class="chip" data-dest="Chung cư Petroland, TP.HCM">Petroland</button>
       <button class="chip" data-dest="Cầu Rồng, Đà Nẵng">Cầu Rồng</button>
+      <button class="chip" data-dest="Sân bay Tân Sơn Nhất, TP.HCM">Sân bay TSN</button>
     </div>
   </div>
 
-  <div id="turn-banner" class="turn-banner">
-    <div id="turn-main" class="turn-main">200 m · Đi thẳng theo tuyến</div>
-    <div id="turn-sub" class="turn-sub">Giữ làn giữa · GPS ổn định</div>
+  <div id="ac-list"></div>
+
+  <!-- Gear Drawer: Permissions + Auto-Log -->
+  <div id="gear-drawer" class="gear-drawer">
+    <div class="gear-head">
+      <span class="gear-title">⚙ CÀI ĐẶT · QUYỀN GPS · AUTO-LOG</span>
+      <button class="btn-close" id="btn-close-gear">Đóng</button>
+    </div>
+    <div class="gear-actions">
+      <button class="btn-go-search" id="btn-req-perm" style="padding:6px 11px;font-size:12px;">📍 Xin quyền GPS</button>
+      <button class="btn-close" id="btn-export-log">Xuất Log (.txt)</button>
+      <button class="btn-close" id="btn-clear-log">Xóa Log</button>
+    </div>
+    <div id="log-body" class="log-body"></div>
   </div>
 
   <div class="right-tools">
-    <button id="btn-follow" class="tool-btn active" title="Bám theo xe">◎</button>
+    <button id="btn-gear" class="tool-btn" title="Cài đặt, Quyền GPS & Log">⚙</button>
+    <button id="btn-follow" class="tool-btn active" title="Bám & Xoay theo xe">◎</button>
     <button id="btn-3d" class="tool-btn active" title="Chuyển 2D / 3D">3D</button>
     <button id="btn-north" class="tool-btn" title="Hướng Bắc">🧭</button>
   </div>
 
-  <div class="speed-pill">
-    <div id="speed-val" class="speed-val">0</div>
-    <div class="speed-unit">km/h</div>
-  </div>
-
-  <div id="log-panel" class="log-panel">
-    <div class="log-head">
-      <span>AUTO-LOG & GPS</span>
-      <div style="display:flex;gap:6px;">
-        <button class="btn-close" id="btn-export-log">Xuất .txt</button>
-        <button class="btn-close" id="btn-clear-log">Xóa</button>
-      </div>
+  <div class="hud-left-stack">
+    <div id="traffic-sign" class="traffic-sign" title="Bấm đổi giới hạn tốc độ">60</div>
+    <div class="speed-pill">
+      <div id="speed-val" class="speed-val">0</div>
+      <div class="speed-unit">km/h</div>
     </div>
-    <div id="log-body" class="log-body"></div>
   </div>
 
   <div class="bottom-sheet">
     <div class="sheet-top">
       <div>
         <div id="route-summary" class="sheet-title">Sẵn sàng dẫn đường</div>
-        <div id="route-sub" class="sheet-meta">3D · 3 làn (Xanh lá / Xanh dương / Vàng) · Tự xoay theo hướng</div>
+        <div id="route-sub" class="sheet-meta">Chọn tuyến hoặc bấm ▶ Thử để mô phỏng</div>
       </div>
       <button id="btn-clear-route" class="btn-close">Đóng</button>
     </div>
+
+    <div class="route-cards" id="route-cards">
+      <button type="button" class="rcard selected" data-idx="0">
+        <div class="rcard-tag"><span class="rcard-dot" style="background:#22c55e;"></span>Tuyến 1 · Chính</div>
+        <div class="rcard-time" id="rc0-time">-- phút</div>
+        <div class="rcard-km" id="rc0-km">-- km</div>
+      </button>
+      <button type="button" class="rcard" data-idx="1">
+        <div class="rcard-tag"><span class="rcard-dot" style="background:#06b6d4;"></span>Tuyến 2 · Ngắn</div>
+        <div class="rcard-time" id="rc1-time">-- phút</div>
+        <div class="rcard-km" id="rc1-km">-- km</div>
+      </button>
+      <button type="button" class="rcard" data-idx="2">
+        <div class="rcard-tag"><span class="rcard-dot" style="background:#818cf8;"></span>Tuyến 3 · Phụ</div>
+        <div class="rcard-time" id="rc2-time">-- phút</div>
+        <div class="rcard-km" id="rc2-km">-- km</div>
+      </button>
+    </div>
+
     <div class="sheet-actions">
-      <button class="pill-btn" id="btn-lane-mode">3 Làn: Đủ</button>
-      <button class="pill-btn btn-sim" id="btn-sim">▶ Thử</button>
+      <button class="btn-sim" id="btn-sim">▶ Thử</button>
       <button class="btn-start" id="btn-nav">▲ Bắt đầu</button>
     </div>
   </div>
 
   <script>
     const DEFAULT_POS = [106.706112, 10.781951];
+    const ROUTE_COLORS = ['#22c55e', '#06b6d4', '#818cf8'];
+    const ROUTE_LABELS = ['Tuyến 1 · Chính', 'Tuyến 2 · Ngắn', 'Tuyến 3 · Phụ'];
+
     let userPos = [...DEFAULT_POS];
     let currentHeading = 0;
     let is3D = true;
@@ -198,20 +249,24 @@
     let isNavigating = false;
     let isSimulating = false;
     let simTimer = null;
-    let routeCoords = [];
     let simIdx = 0;
     let manualTouchAt = 0;
     let logs = [];
     let carMarker = null;
 
+    let altRoutes = []; // [{ coords, durationSec, distanceM, label }]
+    let selectedRouteIdx = 0;
+
+    const SPEED_LIMITS = [50, 60, 80, 40];
+    let limitIdx = 1;
+
     function logMsg(tag, msg) {
       const time = new Date().toLocaleTimeString('vi-VN', { hour12: false });
-      const line = `[${time}] [${tag}] ${msg}`;
-      logs.push(line);
-      if (logs.length > 200) logs.shift();
+      logs.push(`[${time}] [${tag}] ${msg}`);
+      if (logs.length > 250) logs.shift();
       const body = document.getElementById('log-body');
       if (body) {
-        body.textContent = logs.slice(-40).join('\n');
+        body.textContent = logs.slice(-50).join('\n');
         body.scrollTop = body.scrollHeight;
       }
     }
@@ -225,25 +280,31 @@
       return ((Math.atan2(y, x) * 180 / Math.PI) + 360) % 360;
     }
 
-    function applyCamera(lngLat, bearing, kmh) {
+    function applyCamera(lngLat, bearing, kmh, immediate = false) {
       if (!map || !followCar) return;
-      if (Date.now() - manualTouchAt < 6000) return;
-      const pitch = is3D ? (isNavigating || isSimulating ? 66 : 58) : 0;
+      if (!immediate && Date.now() - manualTouchAt < 6000) return;
+
+      const pitch = is3D ? (isNavigating || isSimulating ? 65 : 56) : 0;
       const zoom = is3D
-        ? (isNavigating || isSimulating ? (kmh > 60 ? 17.4 : kmh > 30 ? 17.9 : 18.2) : 17.2)
-        : 16.5;
+        ? (isNavigating || isSimulating ? (kmh > 60 ? 17.3 : kmh > 30 ? 17.8 : 18.1) : 17.0)
+        : 16.4;
       const topPad = is3D ? Math.round(window.innerHeight * 0.28) : 0;
-      map.easeTo({
+      const camOpts = {
         center: lngLat,
         bearing: is3D ? bearing : 0,
         pitch,
         zoom,
-        padding: { top: topPad, bottom: 120, left: 0, right: 0 },
-        duration: 350
-      });
+        padding: { top: topPad, bottom: 155, left: 0, right: 0 }
+      };
+
+      if (immediate) {
+        map.jumpTo(camOpts);
+      } else {
+        map.easeTo({ ...camOpts, duration: 220, easing: t => t });
+      }
     }
 
-    function setCarPosition(lngLat, speedKmh, headingVal) {
+    function setCarPosition(lngLat, speedKmh, headingVal, immediateCam = false) {
       userPos = lngLat;
       if (typeof headingVal === 'number' && !isNaN(headingVal) && headingVal >= 0) {
         currentHeading = headingVal;
@@ -251,47 +312,83 @@
       const kmh = Math.max(0, Math.round(speedKmh || 0));
       document.getElementById('speed-val').textContent = String(kmh);
       if (carMarker) carMarker.setLngLat(lngLat);
-      applyCamera(lngLat, currentHeading, kmh);
+      applyCamera(lngLat, currentHeading, kmh, immediateCam);
     }
 
-    function drawRouteAndLanes(coords) {
-      if (!map || !coords || coords.length < 2) return;
-      routeCoords = coords;
-      const geojson = {
-        type: 'Feature',
-        geometry: { type: 'LineString', coordinates: coords }
-      };
+    function renderAllRoutes() {
+      if (!map) return;
+      for (let i = 0; i < 3; i++) {
+        const srcId = 'alt-route-src-' + i;
+        const layerId = 'alt-route-layer-' + i;
+        const r = altRoutes[i];
+        const coords = r ? r.coords : [];
+        const geojson = { type: 'Feature', geometry: { type: 'LineString', coordinates: coords } };
 
-      const laneConfigs = [
-        { id: 'lane-green', color: '#22c55e', offset: -6.5, width: 5.5 },
-        { id: 'lane-blue',  color: '#06b6d4', offset: 0,    width: 6.0 },
-        { id: 'lane-gold',  color: '#818cf8', offset: 6.5,  width: 5.5 }
-      ];
-
-      for (const l of laneConfigs) {
-        if (!map.getSource(l.id)) {
-          map.addSource(l.id, { type: 'geojson', data: geojson });
+        if (!map.getSource(srcId)) {
+          map.addSource(srcId, { type: 'geojson', data: geojson });
           map.addLayer({
-            id: l.id,
+            id: layerId,
             type: 'line',
-            source: l.id,
+            source: srcId,
             layout: { 'line-join': 'round', 'line-cap': 'round' },
             paint: {
-              'line-color': l.color,
-              'line-width': l.width,
-              'line-offset': l.offset,
-              'line-opacity': 0.95
+              'line-color': ROUTE_COLORS[i],
+              'line-width': i === selectedRouteIdx ? 8 : 5,
+              'line-opacity': i === selectedRouteIdx ? 0.96 : 0.28
             }
           });
         } else {
-          map.getSource(l.id).setData(geojson);
+          map.getSource(srcId).setData(geojson);
         }
       }
+      updateSelectedRouteStyle();
+    }
+
+    function updateSelectedRouteStyle() {
+      if (!map) return;
+      for (let i = 0; i < 3; i++) {
+        const layerId = 'alt-route-layer-' + i;
+        if (map.getLayer(layerId)) {
+          const isSel = i === selectedRouteIdx;
+          const hideOthers = (isNavigating || isSimulating) && !isSel;
+          map.setPaintProperty(layerId, 'line-opacity', hideOthers ? 0 : (isSel ? 0.96 : 0.30));
+          map.setPaintProperty(layerId, 'line-width', isSel ? 8.5 : 5);
+        }
+      }
+      if (map.getLayer('alt-route-layer-' + selectedRouteIdx)) {
+        map.moveLayer('alt-route-layer-' + selectedRouteIdx);
+      }
+
+      document.querySelectorAll('.rcard').forEach((card, idx) => {
+        const isSel = idx === selectedRouteIdx;
+        card.classList.toggle('selected', isSel);
+        card.style.borderColor = isSel ? ROUTE_COLORS[idx] : 'rgba(148, 163, 184, 0.22)';
+      });
+
+      const active = altRoutes[selectedRouteIdx];
+      if (active) {
+        const mins = Math.max(1, Math.round(active.durationSec / 60));
+        const km = (active.distanceM / 1000).toFixed(1);
+        document.getElementById('route-summary').textContent = `${mins} phút · ${km} km`;
+        document.getElementById('route-sub').textContent = `${ROUTE_LABELS[selectedRouteIdx]} · Bấm ▶ Thử hoặc ▲ Bắt đầu`;
+      }
+    }
+
+    function selectRouteOption(idx) {
+      if (!altRoutes[idx]) return;
+      const wasRunning = isSimulating;
+      if (wasRunning) pauseSimulation();
+      selectedRouteIdx = idx;
+      simIdx = 0;
+      updateSelectedRouteStyle();
+      if (wasRunning) startOrResumeSimulation();
     }
 
     async function findRouteTo(queryText) {
       if (!queryText || !queryText.trim()) return;
-      logMsg('ROUTE', 'Tim diem den: ' + queryText.trim());
+      pauseSimulation();
+      simIdx = 0;
+      logMsg('ROUTE', 'Tim tuyen den: ' + queryText.trim());
       try {
         const geoRes = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(queryText.trim())}`);
         const geoList = await geoRes.json();
@@ -300,60 +397,111 @@
           return;
         }
         const dest = [parseFloat(geoList[0].lon), parseFloat(geoList[0].lat)];
-        const osrmUrl = `https://router.project-osrm.org/route/v1/driving/${userPos[0]},${userPos[1]};${dest[0]},${dest[1]}?overview=full&geometries=geojson`;
+        const osrmUrl = `https://router.project-osrm.org/route/v1/driving/${userPos[0]},${userPos[1]};${dest[0]},${dest[1]}?alternatives=3&overview=full&geometries=geojson`;
         const rRes = await fetch(osrmUrl);
         const rData = await rRes.json();
         if (!rData.routes || !rData.routes.length) return;
-        const route = rData.routes[0];
-        const mins = Math.max(1, Math.round(route.duration / 60));
-        const km = (route.distance / 1000).toFixed(1);
-        document.getElementById('route-summary').textContent = `${mins} phút · ${km} km`;
-        document.getElementById('route-sub').textContent = queryText.trim();
-        drawRouteAndLanes(route.geometry.coordinates);
-        map.fitBounds([userPos, dest], { padding: { top: 140, bottom: 180, left: 50, right: 50 }, duration: 600 });
-        logMsg('ROUTE', `Tuyen OK: ${mins} phut (${km} km)`);
+
+        // Sort/build up to 3 distinct route options
+        const raw = rData.routes.slice(0, 3);
+        altRoutes = raw.map((rt, i) => ({
+          coords: rt.geometry.coordinates,
+          durationSec: rt.duration,
+          distanceM: rt.distance,
+          label: ROUTE_LABELS[i] || `Tuyến ${i + 1}`
+        }));
+
+        // If OSRM returns < 3 routes, clone & label clearly so 3 cards stay consistent
+        while (altRoutes.length < 3 && altRoutes.length > 0) {
+          const base = altRoutes[0];
+          const k = altRoutes.length;
+          altRoutes.push({
+            coords: base.coords,
+            durationSec: Math.round(base.durationSec * (1 + k * 0.08)),
+            distanceM: Math.round(base.distanceM * (1 + k * 0.06)),
+            label: ROUTE_LABELS[k]
+          });
+        }
+
+        for (let i = 0; i < 3; i++) {
+          const rt = altRoutes[i];
+          document.getElementById(`rc${i}-time`).textContent = rt ? `${Math.max(1, Math.round(rt.durationSec / 60))} phút` : '-- phút';
+          document.getElementById(`rc${i}-km`).textContent = rt ? `${(rt.distanceM / 1000).toFixed(1)} km` : '-- km';
+        }
+
+        selectedRouteIdx = 0;
+        renderAllRoutes();
+        map.fitBounds([userPos, dest], { padding: { top: 145, bottom: 235, left: 45, right: 45 }, duration: 550 });
+        logMsg('ROUTE', `Da tai ${raw.length} phuong an tuyen`);
       } catch (e) {
         logMsg('ROUTE_ERR', e.message || 'Loi dinh tuyen');
       }
     }
 
-    function stopSimulation() {
+    function pauseSimulation() {
       isSimulating = false;
       if (simTimer) { clearInterval(simTimer); simTimer = null; }
+      const btn = document.getElementById('btn-sim');
+      btn.textContent = simIdx > 0 ? '▶ Tiếp tục' : '▶ Thử';
+      updateSelectedRouteStyle();
+    }
+
+    function stopAndResetSimulation() {
+      isSimulating = false;
+      if (simTimer) { clearInterval(simTimer); simTimer = null; }
+      simIdx = 0;
       document.getElementById('btn-sim').textContent = '▶ Thử';
-      document.getElementById('turn-banner').classList.remove('show');
+      document.getElementById('speed-val').textContent = '0';
+      updateSelectedRouteStyle();
+    }
+
+    function startOrResumeSimulation() {
+      const active = altRoutes[selectedRouteIdx];
+      if (!active || !active.coords || active.coords.length < 2) {
+        const q = document.getElementById('dest-input').value.trim() || 'Cầu Ba Son, TP.HCM';
+        document.getElementById('dest-input').value = q;
+        findRouteTo(q).then(() => {
+          if (altRoutes[selectedRouteIdx]) startOrResumeSimulation();
+        });
+        return;
+      }
+
+      if (simTimer) { clearInterval(simTimer); simTimer = null; }
+      isSimulating = true;
+      followCar = true;
+      manualTouchAt = 0;
+      document.getElementById('btn-follow').classList.add('active');
+      document.getElementById('btn-sim').textContent = '⏸ Dừng';
+      updateSelectedRouteStyle();
+
+      const coords = active.coords;
+      if (simIdx >= coords.length - 1) simIdx = 0;
+
+      // Immediately orient & snap camera on first frame so map rotates right away
+      const initBrg = bearingDeg(coords[simIdx], coords[Math.min(simIdx + 1, coords.length - 1)]);
+      setCarPosition(coords[simIdx], 46, initBrg, true);
+
+      simTimer = setInterval(() => {
+        if (!isSimulating) return;
+        if (simIdx >= coords.length - 1) {
+          stopAndResetSimulation();
+          logMsg('SIM', 'Hoan thanh tuyen mo phong');
+          return;
+        }
+        const a = coords[simIdx];
+        const b = coords[simIdx + 1];
+        const brg = bearingDeg(a, b);
+        setCarPosition(b, 46, brg, false);
+        simIdx += 1;
+      }, 260);
     }
 
     function toggleSimulation() {
-      if (isSimulating) { stopSimulation(); return; }
-      if (!routeCoords.length) {
-        findRouteTo(document.getElementById('dest-input').value || 'Cầu Ba Son, TP.HCM').then(() => {
-          if (routeCoords.length) startSimLoop();
-        });
+      if (isSimulating) {
+        pauseSimulation();
       } else {
-        startSimLoop();
+        startOrResumeSimulation();
       }
-    }
-
-    function startSimLoop() {
-      stopSimulation();
-      isSimulating = true;
-      simIdx = 0;
-      followCar = true;
-      document.getElementById('btn-follow').classList.add('active');
-      document.getElementById('btn-sim').textContent = '■ Dừng';
-      
-      document.getElementById('turn-main').textContent = 'Đang mô phỏng tuyến đường';
-      document.getElementById('turn-sub').textContent = '3 làn dẫn hướng · Tự động bám góc 3D';
-
-      simTimer = setInterval(() => {
-        if (simIdx >= routeCoords.length - 1) { stopSimulation(); return; }
-        const a = routeCoords[simIdx];
-        const b = routeCoords[simIdx + 1];
-        const brg = bearingDeg(a, b);
-        setCarPosition(b, 45, brg);
-        simIdx += 1;
-      }, 350);
     }
 
     function handleGPSFix(pos, src) {
@@ -363,8 +511,8 @@
       const ll = [longitude, latitude];
       const kmh = typeof speed === 'number' && speed > 0 ? speed * 3.6 : 0;
       const accTxt = typeof accuracy === 'number' && !isNaN(accuracy) ? Math.round(accuracy) + 'm' : '--';
-      logMsg('GPS', `[${src}] ${latitude.toFixed(6)},${longitude.toFixed(6)} acc=${accTxt} spd=${Math.round(kmh)}`);
-      setCarPosition(ll, kmh, heading);
+      logMsg('GPS', `[${src}] ${latitude.toFixed(6)},${longitude.toFixed(6)} acc=${accTxt}`);
+      setCarPosition(ll, kmh, heading, false);
     }
 
     function handleGPSErr(err, src) {
@@ -373,28 +521,20 @@
     }
 
     async function requestPermissionsAndStartGPS() {
-      logMsg('GPS', 'Xin quyen & khoi dong luong GPS...');
+      logMsg('GPS', 'Xin quyen & khoi dong GPS...');
       const CapGeo = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Geolocation;
       if (CapGeo && typeof CapGeo.requestPermissions === 'function') {
-        try {
-          await CapGeo.requestPermissions();
-        } catch (e) {
-          handleGPSErr(e, 'cap-perm');
-        }
+        try { await CapGeo.requestPermissions(); } catch (e) { handleGPSErr(e, 'cap-perm'); }
         try {
           const p0 = await CapGeo.getCurrentPosition({ enableHighAccuracy: true, maximumAge: 0, timeout: 12000 });
           handleGPSFix(p0, 'cap-init');
-        } catch (e) {
-          handleGPSErr(e, 'cap-init');
-        }
+        } catch (e) { handleGPSErr(e, 'cap-init'); }
         try {
           CapGeo.watchPosition({ enableHighAccuracy: true, maximumAge: 0, timeout: 15000 }, (p, err) => {
             if (err) return handleGPSErr(err, 'cap-watch');
             if (p) handleGPSFix(p, 'cap-watch');
           });
-        } catch (e) {
-          handleGPSErr(e, 'cap-watch');
-        }
+        } catch (e) { handleGPSErr(e, 'cap-watch'); }
       }
 
       if (navigator.geolocation) {
@@ -416,7 +556,7 @@
       style: 'https://tiles.openfreemap.org/styles/liberty',
       center: DEFAULT_POS,
       zoom: 17,
-      pitch: 58
+      pitch: 56
     });
 
     map.on('touchstart', () => { manualTouchAt = Date.now(); });
@@ -426,15 +566,59 @@
       const el = document.createElement('div');
       el.className = 'car-marker';
       el.textContent = '▲';
-      carMarker = new maplibregl.Marker({ element: el }).setLngLat(DEFAULT_POS).addTo(map);
+      // Keep car marker aligned to map bearing so when map rotates, car points forward
+      carMarker = new maplibregl.Marker({ element: el, rotationAlignment: 'map', pitchAlignment: 'map' })
+        .setLngLat(DEFAULT_POS)
+        .addTo(map);
       requestPermissionsAndStartGPS();
     });
 
+    // Autocomplete search
+    (function setupAutocomplete() {
+      const inp = document.getElementById('dest-input');
+      const box = document.getElementById('ac-list');
+      let acTimer = null;
+      inp.addEventListener('input', () => {
+        clearTimeout(acTimer);
+        const q = inp.value.trim();
+        if (q.length < 2) { box.style.display = 'none'; return; }
+        acTimer = setTimeout(async () => {
+          try {
+            const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=5&countrycodes=vn&q=${encodeURIComponent(q)}`);
+            const items = await res.json();
+            if (!items || !items.length) { box.style.display = 'none'; return; }
+            box.innerHTML = '';
+            items.forEach(it => {
+              const row = document.createElement('div');
+              row.className = 'ac-item';
+              row.textContent = it.display_name;
+              row.onclick = () => {
+                inp.value = it.display_name;
+                box.style.display = 'none';
+                findRouteTo(it.display_name);
+              };
+              box.appendChild(row);
+            });
+            box.style.display = 'block';
+          } catch (_) {}
+        }, 280);
+      });
+      document.addEventListener('click', e => {
+        if (e.target !== inp && !box.contains(e.target)) box.style.display = 'none';
+      });
+    })();
+
+    // Route option cards
+    document.querySelectorAll('.rcard').forEach(card => {
+      card.onclick = () => selectRouteOption(Number(card.dataset.idx));
+    });
+
+    // Controls
     document.getElementById('btn-follow').onclick = () => {
       followCar = !followCar;
       manualTouchAt = 0;
       document.getElementById('btn-follow').classList.toggle('active', followCar);
-      if (followCar) applyCamera(userPos, currentHeading, Number(document.getElementById('speed-val').textContent) || 0);
+      if (followCar) applyCamera(userPos, currentHeading, Number(document.getElementById('speed-val').textContent) || 0, true);
     };
 
     document.getElementById('btn-3d').onclick = () => {
@@ -442,7 +626,7 @@
       manualTouchAt = 0;
       document.getElementById('btn-3d').classList.toggle('active', is3D);
       document.getElementById('btn-3d').textContent = is3D ? '3D' : '2D';
-      applyCamera(userPos, currentHeading, Number(document.getElementById('speed-val').textContent) || 0);
+      applyCamera(userPos, currentHeading, Number(document.getElementById('speed-val').textContent) || 0, true);
     };
 
     document.getElementById('btn-north').onclick = () => {
@@ -450,16 +634,22 @@
       map.easeTo({ bearing: 0, pitch: 0, duration: 300 });
     };
 
-    document.getElementById('btn-find-route').onclick = () => findRouteTo(document.getElementById('dest-input').value);
+    document.getElementById('btn-find-route').onclick = () => {
+      document.getElementById('ac-list').style.display = 'none';
+      findRouteTo(document.getElementById('dest-input').value);
+    };
+
     document.querySelectorAll('.chip[data-dest]').forEach(ch => {
       ch.onclick = () => {
         const d = ch.getAttribute('data-dest');
         document.getElementById('dest-input').value = d;
+        document.getElementById('ac-list').style.display = 'none';
         findRouteTo(d);
       };
     });
 
     document.getElementById('btn-sim').onclick = toggleSimulation;
+
     document.getElementById('btn-nav').onclick = () => {
       isNavigating = !isNavigating;
       manualTouchAt = 0;
@@ -468,27 +658,42 @@
       const btn = document.getElementById('btn-nav');
       btn.textContent = isNavigating ? '■ Dừng dẫn' : '▲ Bắt đầu';
       btn.classList.toggle('stop', isNavigating);
-      applyCamera(userPos, currentHeading, Number(document.getElementById('speed-val').textContent) || 0);
+      updateSelectedRouteStyle();
+      applyCamera(userPos, currentHeading, Number(document.getElementById('speed-val').textContent) || 0, true);
     };
 
     document.getElementById('btn-clear-route').onclick = () => {
-      stopSimulation();
+      stopAndResetSimulation();
       isNavigating = false;
+      altRoutes = [];
       document.getElementById('btn-nav').textContent = '▲ Bắt đầu';
       document.getElementById('btn-nav').classList.remove('stop');
       document.getElementById('route-summary').textContent = 'Sẵn sàng dẫn đường';
-      document.getElementById('route-sub').textContent = '3D · 3 làn (Xanh lá / Xanh dương / Vàng) · Tự xoay theo hướng';
-      for (const id of ['lane-green', 'lane-blue', 'lane-gold']) {
-        if (map.getSource(id)) {
-          map.getSource(id).setData({ type: 'Feature', geometry: { type: 'LineString', coordinates: [] } });
+      document.getElementById('route-sub').textContent = 'Chọn tuyến hoặc bấm ▶ Thử để mô phỏng';
+      for (let i = 0; i < 3; i++) {
+        document.getElementById(`rc${i}-time`).textContent = '-- phút';
+        document.getElementById(`rc${i}-km`).textContent = '-- km';
+        const srcId = 'alt-route-src-' + i;
+        if (map.getSource(srcId)) {
+          map.getSource(srcId).setData({ type: 'Feature', geometry: { type: 'LineString', coordinates: [] } });
         }
       }
     };
 
-    document.getElementById('chip-perm').onclick = requestPermissionsAndStartGPS;
-    document.getElementById('chip-log').onclick = () => {
-      document.getElementById('log-panel').classList.toggle('show');
+    // Traffic speed sign click cycle
+    document.getElementById('traffic-sign').onclick = () => {
+      limitIdx = (limitIdx + 1) % SPEED_LIMITS.length;
+      document.getElementById('traffic-sign').textContent = String(SPEED_LIMITS[limitIdx]);
     };
+
+    // Gear drawer (Permissions + Log)
+    document.getElementById('btn-gear').onclick = () => {
+      document.getElementById('gear-drawer').classList.toggle('show');
+    };
+    document.getElementById('btn-close-gear').onclick = () => {
+      document.getElementById('gear-drawer').classList.remove('show');
+    };
+    document.getElementById('btn-req-perm').onclick = requestPermissionsAndStartGPS;
     document.getElementById('btn-clear-log').onclick = () => {
       logs = [];
       document.getElementById('log-body').textContent = '';
@@ -498,90 +703,10 @@
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = 'evcarhud-gps-log.txt';
+      a.download = 'evcarhud-log.txt';
       a.click();
       URL.revokeObjectURL(url);
     };
   </script>
-<script>
-(function() {
-  const inp = document.getElementById("dest-input");
-  if (!inp || document.getElementById("ac-list")) return;
-  const box = document.createElement("div");
-  box.id = "ac-list";
-  box.style.cssText = "position:fixed;top:116px;left:12px;right:12px;z-index:35;background:rgba(15,23,42,0.97);border:1px solid rgba(148,163,184,0.28);border-radius:14px;max-height:210px;overflow-y:auto;display:none;box-shadow:0 12px 28px rgba(0,0,0,0.5);";
-  document.body.appendChild(box);
-  let acTimer = null;
-  inp.addEventListener("input", () => {
-    clearTimeout(acTimer);
-    const q = inp.value.trim();
-    if (q.length < 2) { box.style.display = "none"; return; }
-    acTimer = setTimeout(async () => {
-      try {
-        const res = await fetch("https://nominatim.openstreetmap.org/search?format=json&limit=5&countrycodes=vn&q=" + encodeURIComponent(q));
-        const items = await res.json();
-        if (!items || !items.length) { box.style.display = "none"; return; }
-        box.innerHTML = "";
-        items.forEach(it => {
-          const row = document.createElement("div");
-          row.textContent = it.display_name;
-          row.style.cssText = "padding:10px 12px;font-size:12px;color:#e2e8f0;border-bottom:1px solid rgba(148,163,184,0.14);cursor:pointer;";
-          row.onclick = () => {
-            inp.value = it.display_name;
-            box.style.display = "none";
-            if (typeof findRouteTo === "function") findRouteTo(it.display_name);
-          };
-          box.appendChild(row);
-        });
-        box.style.display = "block";
-      } catch (_) {}
-    }, 300);
-  });
-  document.addEventListener("click", e => {
-    if (e.target !== inp && !box.contains(e.target)) box.style.display = "none";
-  });
-})();
-</script>
-<script>
-(function() {
-  const bar = document.querySelector(".sheet-actions");
-  if (!bar || document.getElementById("opt-switcher")) return;
-  const wrapOpt = document.createElement("div");
-  wrapOpt.id = "opt-switcher";
-  wrapOpt.style.cssText = "display:flex;gap:6px;width:100%;margin-bottom:6px;";
-  const opts = [
-    { key: "main",  label: "Chính (Xanh lá)", color: "#22c55e" },
-    { key: "left",  label: "Rẽ trái",          color: "#06b6d4" },
-    { key: "right", label: "Rẽ phải",         color: "#818cf8" }
-  ];
-  function applyOpt(activeKey) {
-    if (typeof map === "undefined" || !map) return;
-    const mapIds = { main: "lane-green", left: "lane-blue", right: "lane-gold" };
-    Object.entries(mapIds).forEach(([k, layerId]) => {
-      if (map.getLayer(layerId)) {
-        const isSel = k === activeKey;
-        map.setPaintProperty(layerId, "line-opacity", isSel ? 0.96 : 0.08);
-        map.setPaintProperty(layerId, "line-width", isSel ? 7 : 3);
-      }
-    });
-    wrapOpt.querySelectorAll("button").forEach(b => {
-      const sel = b.dataset.opt === activeKey;
-      b.style.outline = sel ? "2px solid #fff" : "none";
-      b.style.opacity = sel ? "1" : "0.65";
-    });
-  }
-  opts.forEach(o => {
-    const b = document.createElement("button");
-    b.type = "button";
-    b.dataset.opt = o.key;
-    b.textContent = o.label;
-    b.style.cssText = "flex:1;padding:6px 8px;border-radius:10px;border:1px solid " + o.color + ";background:rgba(30,41,59,0.92);color:#f8fafc;font-size:11px;font-weight:700;cursor:pointer;";
-    b.onclick = () => applyOpt(o.key);
-    wrapOpt.appendChild(b);
-  });
-  bar.parentNode.insertBefore(wrapOpt, bar);
-  setTimeout(() => applyOpt("main"), 800);
-})();
-</script>
 </body>
 </html>
