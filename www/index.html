@@ -871,15 +871,13 @@ function enhance3DMapStyle() {
       
       const el = document.createElement("div");
       el.className = "nav-arrow";
-      el.style.width = "44px";
-      el.style.height = "44px";
+      el.style.cssText = "width:46px;height:46px;display:flex;align-items:center;justify-content:center;background:transparent;border:none;box-shadow:none;";
       el.innerHTML = `
-        <svg viewBox="0 0 44 44" style="width:44px;height:44px;filter:drop-shadow(0 6px 14px rgba(16,185,129,0.75));">
-          <polygon points="22,4 37,36 22,27 7,36" fill="#22c55e" stroke="#ffffff" stroke-width="3" stroke-linejoin="round" />
+        <svg viewBox="0 0 48 48" style="width:44px;height:44px;overflow:visible;filter:drop-shadow(0 5px 12px rgba(16,185,129,0.75));">
+          <polygon points="24,4 40,40 24,30 8,40" fill="#22c55e" stroke="#ffffff" stroke-width="3.2" stroke-linejoin="round" />
         </svg>
       `;
-
-      arrowMarker = new maplibregl.Marker({ element: el, rotationAlignment: 'map', pitchAlignment: 'map' })
+      arrowMarker = new maplibregl.Marker({ element: el, rotationAlignment: "map", pitchAlignment: "map" })
         .setLngLat(DEFAULT_POS)
         .addTo(map);
       requestPermissionsAndStartGPS();
