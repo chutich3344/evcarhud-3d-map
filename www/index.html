@@ -436,6 +436,7 @@
       buildRouteCards();
 
       const active = uniqueRoutes[selectedRouteIdx];
+      if (active && active.coords) updateRoadsideTrees(active.coords);
       if (active) {
         const mins = Math.max(1, Math.round(active.durationSec / 60));
         const km = (active.distanceM / 1000).toFixed(1);
@@ -648,6 +649,105 @@
     map.on('mousedown', () => { manualTouchAt = Date.now(); });
 
     map.on("load", () => {
+
+function applyRich3DTheme() {
+  if (!map || !map.getStyle) return;
+  const st = map.getStyle();
+  if (!st || !Array.isArray(st.layers)) return;
+
+  for (const lyr of st.layers) {
+    try {
+      const id = lyr.id.toLowerCase();
+      if (lyr.type === "background") {
+        map.setPaintProperty(lyr.id, "background-color", "#111c2d");
+      } else if (lyr.type === "fill") {
+        if (id.includes("park") || id.includes("grass") || id.includes("wood") || id.includes("forest") || id.includes("green")) {
+          map.setPaintProperty(lyr.id, "fill-color", "#17382c");
+          map.setPaintProperty(lyr.id, "fill-opacity", 0.85);
+        } else if (id.includes("water") || id.includes("river") || id.includes("lake")) {
+          map.setPaintProperty(lyr.id, "fill-color", "#0d253d");
+          map.setPaintProperty(lyr.id, "fill-opacity", 0.92);
+        } else if (id.includes("building")) {
+          map.setPaintProperty(lyr.id, "fill-color", "#26364f");
+          map.setPaintProperty(lyr.id, "fill-opacity", 0.78);
+        } else {
+          map.setPaintProperty(lyr.id, "fill-color", "#172438");
+          map.setPaintProperty(lyr.id, "fill-opacity", 0.88);
+        }
+      } else if (lyr.type === "line") {
+        if (id.includes("road") || id.includes("street") || id.includes("trunk") || id.includes("primary") || id.includes("secondary") || id.includes("tertiary") || id.includes("minor") || id.includes("path")) {
+          map.setPaintProperty(lyr.id, "line-color", id.includes("minor") || id.includes("path") ? "#1f2e45" : "#283954");
+        }
+      } else if (lyr.type === "fill-extrusion") {
+        map.setPaintProperty(lyr.id, "fill-extrusion-color", "#2e4261");
+        map.setPaintProperty(lyr.id, "fill-extrusion-height", ["min", 15, ["coalesce", ["get", "render_height"], ["get", "height"], 8]]);
+        map.setPaintProperty(lyr.id, "fill-extrusion-opacity", (isNavigating || isSimulating) ? 0.34 : 0.54);
+      }
+    } catch (_) {}
+  }
+
+  const hasExt = st.layers.some(l => l.type === "fill-extrusion");
+  if (!hasExt && st.sources) {
+    const vecEntry = Object.entries(st.sources).find(([, v]) => v && v.type === "vector");
+    if (vecEntry && !map.getLayer("evcarhud-smooth-extrusion")) {
+      try {
+        map.addLayer({
+          id: "evcarhud-smooth-extrusion",
+          source: vecEntry[0],
+          "source-layer": "building",
+          type: "fill-extrusion",
+          minzoom: 14.5,
+          paint: {
+            "fill-extrusion-color": "#2d405e",
+            "fill-extrusion-height": ["min", 15, ["coalesce", ["get", "render_height"], ["get", "height"], 8]],
+            "fill-extrusion-base": ["coalesce", ["get", "render_min_height"], ["get", "min_height"], 0],
+            "fill-extrusion-opacity": 0.48
+          }
+        });
+      } catch (_) {}
+    }
+  }
+
+  if (!map.getSource("evcarhud-roadside-trees")) {
+    map.addSource("evcarhud-roadside-trees", {
+      type: "geojson",
+      data: { type: "FeatureCollection", features: [] }
+    });
+    map.addLayer({
+      id: "evcarhud-roadside-trees",
+      type: "circle",
+      source: "evcarhud-roadside-trees",
+      paint: {
+        "circle-radius": ["interpolate", ["linear"], ["zoom"], 15, 2.5, 17.5, 5.5],
+        "circle-color": "#22c55e",
+        "circle-stroke-color": "#14532d",
+        "circle-stroke-width": 1.5,
+        "circle-opacity": 0.82
+      }
+    });
+  }
+}
+
+function updateRoadsideTrees(coords) {
+  if (!map || !map.getSource("evcarhud-roadside-trees") || !Array.isArray(coords) || coords.length < 2) return;
+  const features = [];
+  for (let i = 0; i < coords.length - 1; i += 3) {
+    const a = coords[i];
+    const b = coords[i + 1];
+    const dx = b[0] - a[0];
+    const dy = b[1] - a[1];
+    const len = Math.hypot(dx, dy) || 0.0001;
+    // Offset ~7m laterally on left & right sides
+    const ox = (-dy / len) * 0.000065;
+    const oy = (dx / len) * 0.000065;
+    features.push({ type: "Feature", geometry: { type: "Point", coordinates: [a[0] + ox, a[1] + oy] } });
+    features.push({ type: "Feature", geometry: { type: "Point", coordinates: [a[0] - ox, a[1] - oy] } });
+  }
+  map.getSource("evcarhud-roadside-trees").setData({ type: "FeatureCollection", features });
+}
+
+  applyRich3DTheme();
+  map.on("styledata", () => applyRich3DTheme());
 
 function applyCity3DStyle() {
   if (!map || !map.getStyle) return;
