@@ -378,15 +378,29 @@
 
         if (!map.getSource(srcId)) {
           map.addSource(srcId, { type: 'geojson', data: geojson });
+          const casingId = layerId + "-casing";
+          if (!map.getLayer(casingId)) {
+            map.addLayer({
+              id: casingId,
+              type: "line",
+              source: srcId,
+              layout: { "line-join": "round", "line-cap": "round" },
+              paint: {
+                "line-color": "#07101d",
+                "line-width": 12,
+                "line-opacity": 0.55
+              }
+            });
+          }
           map.addLayer({
             id: layerId,
-            type: 'line',
+            type: "line",
             source: srcId,
-            layout: { 'line-join': 'round', 'line-cap': 'round' },
+            layout: { "line-join": "round", "line-cap": "round" },
             paint: {
-              'line-color': color,
-              'line-width': i === selectedRouteIdx ? 8 : 5,
-              'line-opacity': i === selectedRouteIdx ? 0.96 : 0.28
+              "line-color": color,
+              "line-width": i === selectedRouteIdx ? 8.5 : 5,
+              "line-opacity": i === selectedRouteIdx ? 0.96 : 0.26
             }
           });
         } else {
@@ -405,8 +419,14 @@
           const exists = Boolean(uniqueRoutes[i]);
           const isSel = exists && i === selectedRouteIdx;
           const hideOthers = (isNavigating || isSimulating) && !isSel;
-          map.setPaintProperty(layerId, 'line-opacity', !exists || hideOthers ? 0 : (isSel ? 0.96 : 0.30));
-          map.setPaintProperty(layerId, 'line-width', isSel ? 8.5 : 5);
+          const op = !exists || hideOthers ? 0 : (isSel ? 0.96 : 0.26);
+          map.setPaintProperty(layerId, "line-opacity", op);
+          map.setPaintProperty(layerId, "line-width", isSel ? 8.5 : 5);
+          const casingId = layerId + "-casing";
+          if (map.getLayer(casingId)) {
+            map.setPaintProperty(casingId, "line-opacity", !exists || hideOthers ? 0 : (isSel ? 0.58 : 0.12));
+            map.setPaintProperty(casingId, "line-width", isSel ? 12.5 : 7.5);
+          }
         }
       }
       if (uniqueRoutes[selectedRouteIdx] && map.getLayer('alt-route-layer-' + selectedRouteIdx)) {
@@ -627,7 +647,67 @@
     map.on('touchstart', () => { manualTouchAt = Date.now(); });
     map.on('mousedown', () => { manualTouchAt = Date.now(); });
 
-    map.on('load', () => {
+    map.on("load", () => {
+
+function enhance3DMapStyle() {
+  if (!map || !map.getStyle) return;
+  const style = map.getStyle();
+  if (!style || !Array.isArray(style.layers)) return;
+
+  // 1. Lam diu cac lop nen/dat/nuoc de mat duong va tuyen noi bat
+  for (const lyr of style.layers) {
+    try {
+      if (lyr.type === "background") {
+        map.setPaintProperty(lyr.id, "background-color", "#142033");
+      } else if (lyr.type === "fill") {
+        const idl = lyr.id.toLowerCase();
+        if (idl.includes("park") || idl.includes("grass") || idl.includes("green")) {
+          map.setPaintProperty(lyr.id, "fill-color", "#17332b");
+          map.setPaintProperty(lyr.id, "fill-opacity", 0.65);
+        } else if (idl.includes("water")) {
+          map.setPaintProperty(lyr.id, "fill-color", "#0f2942");
+        } else if (idl.includes("building")) {
+          map.setPaintProperty(lyr.id, "fill-color", "#26364d");
+          map.setPaintProperty(lyr.id, "fill-opacity", 0.65);
+        } else if (idl.includes("land") || idl.includes("residential") || idl.includes("urban")) {
+          map.setPaintProperty(lyr.id, "fill-color", "#19273d");
+          map.setPaintProperty(lyr.id, "fill-opacity", 0.75);
+        }
+      } else if (lyr.type === "fill-extrusion") {
+        map.setPaintProperty(lyr.id, "fill-extrusion-color", "#2b3d59");
+        map.setPaintProperty(lyr.id, "fill-extrusion-opacity", (isNavigating || isSimulating) ? 0.36 : 0.52);
+      }
+    } catch (_) {}
+  }
+
+  // 2. Them lop nha 3D diu mat neu style chua co fill-extrusion
+  const hasExtrusion = style.layers.some(l => l.type === "fill-extrusion");
+  if (!hasExtrusion && style.sources) {
+    const srcEntry = Object.entries(style.sources).find(([k, v]) => v && v.type === "vector");
+    if (srcEntry) {
+      const [srcName] = srcEntry;
+      try {
+        if (!map.getLayer("evcarhud-3d-buildings")) {
+          map.addLayer({
+            id: "evcarhud-3d-buildings",
+            source: srcName,
+            "source-layer": "building",
+            type: "fill-extrusion",
+            minzoom: 14.5,
+            paint: {
+              "fill-extrusion-color": "#2c3f5c",
+              "fill-extrusion-height": ["min", 22, ["coalesce", ["get", "render_height"], ["get", "height"], 10]],
+              "fill-extrusion-base": ["coalesce", ["get", "render_min_height"], ["get", "min_height"], 0],
+              "fill-extrusion-opacity": 0.48
+            }
+          });
+        }
+      } catch (_) {}
+    }
+  }
+}
+
+  enhance3DMapStyle();
       const el = document.createElement('div');
       el.className = 'nav-arrow';
       el.innerHTML = `
