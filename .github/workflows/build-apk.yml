@@ -40,32 +40,36 @@ jobs:
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          echo "$KEYSTORE_BASE64" | base64 -d > android/app/release.keystore
           node -e '
             const fs = require("fs");
+            const path = require("path");
             const p = "android/app/build.gradle";
             let g = fs.readFileSync(p, "utf8");
             const verCode = process.env.GITHUB_RUN_NUMBER || "100";
             g = g.replace(/versionCode\s+\d+/, "versionCode " + verCode);
-            const storePass = (process.env.STORE_PASSWORD || "").replace(/"/g, "\\\"");
-            const keyAlias = (process.env.KEY_ALIAS || "").replace(/"/g, "\\\"");
-            const keyPass = (process.env.KEY_PASSWORD || "").replace(/"/g, "\\\"");
-            const signingSection = [
-              "    signingConfigs {",
-              "        release {",
-              "            storeFile file(\"release.keystore\")",
-              "            storePassword \"" + storePass + "\"",
-              "            keyAlias \"" + keyAlias + "\"",
-              "            keyPassword \"" + keyPass + "\"",
-              "        }",
-              "    }",
-              "    buildTypes {",
-              "        debug {",
-              "            signingConfig signingConfigs.release",
-              "        }",
-              "        release {"
-            ].join("\n");
-            g = g.replace(/buildTypes\s*\{\s*release\s*\{/, signingSection);
+
+            if (process.env.KEYSTORE_BASE64 && process.env.KEYSTORE_BASE64.trim().length > 20) {
+              const ksBuf = Buffer.from(process.env.KEYSTORE_BASE64.replace(/\s+/g, ""), "base64");
+              fs.writeFileSync("android/app/release.keystore", ksBuf);
+              const sp = (process.env.STORE_PASSWORD || "android").replace(/\\/g, "\\\\").replace(/"/g, "\\\"");
+              const ka = (process.env.KEY_ALIAS || "key0").replace(/\\/g, "\\\\").replace(/"/g, "\\\"");
+              const kp = (process.env.KEY_PASSWORD || "android").replace(/\\/g, "\\\\").replace(/"/g, "\\\"");
+              const signCfg = [
+                "signingConfigs {",
+                "        release {",
+                "            storeFile file(\"release.keystore\")",
+                "            storePassword \"" + sp + "\"",
+                "            keyAlias \"" + ka + "\"",
+                "            keyPassword \"" + kp + "\"",
+                "        }",
+                "    }",
+                "    buildTypes {"
+              ].join("\n");
+              if (g.includes("buildTypes {")) {
+                g = g.replace("buildTypes {", signCfg);
+                g = g.replace(/debug\s*\{/, "debug {\n            signingConfig signingConfigs.release");
+              }
+            }
             fs.writeFileSync(p, g);
           '
 
