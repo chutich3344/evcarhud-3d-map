@@ -43,25 +43,30 @@ jobs:
           echo "$KEYSTORE_BASE64" | base64 -d > android/app/release.keystore
           node -e '
             const fs = require("fs");
-            let g = fs.readFileSync("android/app/build.gradle", "utf8");
-            g = g.replace(/versionCode\s+\d+/, `versionCode ${process.env.GITHUB_RUN_NUMBER || 100}`);
-            const signBlock = `
-    signingConfigs {
-        release {
-            storeFile file("release.keystore")
-            storePassword "${process.env.STORE_PASSWORD}"
-            keyAlias "${process.env.KEY_ALIAS}"
-            keyPassword "${process.env.KEY_PASSWORD}"
-        }
-    }
-    buildTypes {
-        debug {
-            signingConfig signingConfigs.release
-        }
-        release {
-            signingConfig signingConfigs.release`;
-            g = g.replace(/buildTypes\s*\{\s*release\s*\{/, signBlock);
-            fs.writeFileSync("android/app/build.gradle", g);
+            const p = "android/app/build.gradle";
+            let g = fs.readFileSync(p, "utf8");
+            const verCode = process.env.GITHUB_RUN_NUMBER || "100";
+            g = g.replace(/versionCode\s+\d+/, "versionCode " + verCode);
+            const storePass = (process.env.STORE_PASSWORD || "").replace(/"/g, "\\\"");
+            const keyAlias = (process.env.KEY_ALIAS || "").replace(/"/g, "\\\"");
+            const keyPass = (process.env.KEY_PASSWORD || "").replace(/"/g, "\\\"");
+            const signingSection = [
+              "    signingConfigs {",
+              "        release {",
+              "            storeFile file(\"release.keystore\")",
+              "            storePassword \"" + storePass + "\"",
+              "            keyAlias \"" + keyAlias + "\"",
+              "            keyPassword \"" + keyPass + "\"",
+              "        }",
+              "    }",
+              "    buildTypes {",
+              "        debug {",
+              "            signingConfig signingConfigs.release",
+              "        }",
+              "        release {"
+            ].join("\n");
+            g = g.replace(/buildTypes\s*\{\s*release\s*\{/, signingSection);
+            fs.writeFileSync(p, g);
           '
 
       - name: Build Signed APK
