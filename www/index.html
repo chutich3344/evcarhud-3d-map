@@ -155,10 +155,10 @@
       <input id="dest-input" class="input-box" placeholder="Nhập điểm đến (gõ để hiện gợi ý...)" autocomplete="off" />
       <button id="btn-find-route" class="btn-go-search">Tìm</button>
     </div>
-    <div class="chip-bar">
-      <button class="chip" data-dest="Cầu Ba Son, TP.HCM">Cầu Ba Son</button>
-      <button class="chip" data-dest="Chung cư Petroland, TP.HCM">Petroland</button>
-      <button class="chip" data-dest="Sân bay Tân Sơn Nhất, TP.HCM">Sân bay TSN</button>
+    <div class="chip-bar" id="saved-places-bar">
+      <button type="button" class="chip" data-dest="Chung cư Imperia An Phú, TP.HCM">🏠 Nhà</button>
+      <button type="button" class="chip" data-dest="Cầu Ba Son, TP.HCM">🏢 Công ty</button>
+      <button type="button" class="chip" data-dest="Sân bay Tân Sơn Nhất, TP.HCM">⭐ Nơi lưu</button>
     </div>
   </div>
 
@@ -179,6 +179,7 @@
 
   <div class="right-tools">
     <button id="btn-gear" class="tool-btn" title="Cài đặt, Quyền GPS & Log">⚙</button>
+    <button type="button" id="btn-traffic" class="tool-btn active" title="Bật/Tắt Live Traffic">🚦</button>
     <button id="btn-follow" class="tool-btn active" title="Bám & Xoay theo xe">◎</button>
     <button id="btn-3d" class="tool-btn active" title="Chuyển 2D / 3D">3D</button>
     <button id="btn-north" class="tool-btn" title="Hướng Bắc">🧭</button>
@@ -296,7 +297,118 @@
       applyCamera(lngLat, smoothHeading, kmh, Boolean(immediateCam));
     }
 
-    function applyCity3DTheme() {
+    
+const HERE_API_KEY = ""; // Nhap API Key HERE neu muon goi live flow theo khung nhin
+let trafficVisible = true;
+let lastTrafficFetchAt = 0;
+
+function jamToColor(jam) {
+  if (typeof jam !== "number" || isNaN(jam)) return "#22c55e";
+  if (jam >= 4.0) return "#ef4444";
+  if (jam >= 1.2) return "#f59e0b";
+  return "#22c55e";
+}
+
+function jamToWidth(jam) {
+  if (typeof jam !== "number" || isNaN(jam)) return 4.2;
+  if (jam >= 4.0) return 7.5;
+  if (jam >= 1.2) return 6.2;
+  return 4.2;
+}
+
+function parseHereFlowToGeoJson(data) {
+  const features = [];
+  if (!data || !Array.isArray(data.results)) return { type: "FeatureCollection", features };
+  for (const item of data.results) {
+    const jam = item && item.currentFlow ? item.currentFlow.jamFactor : 0;
+    const color = jamToColor(jam);
+    const width = jamToWidth(jam);
+    const links = (item && item.location && item.location.shape && item.location.shape.links) || [];
+    for (const lk of links) {
+      if (!Array.isArray(lk.points) || lk.points.length < 2) continue;
+      features.push({
+        type: "Feature",
+        properties: { jamFactor: jam, color: color, width: width },
+        geometry: { type: "LineString", coordinates: lk.points.map(pt => [pt.lng, pt.lat]) }
+      });
+    }
+  }
+  return { type: "FeatureCollection", features };
+}
+
+function applyHereTrafficGeoJson(fc) {
+  try {
+    if (!map || !map.getStyle || !map.getStyle()) return;
+    if (!map.getSource("here-traffic-src")) {
+      map.addSource("here-traffic-src", { type: "geojson", data: fc });
+      const beforeId = map.getLayer("alt-route-layer-0-casing") ? "alt-route-layer-0-casing" : undefined;
+      map.addLayer({
+        id: "here-traffic-casing",
+        type: "line",
+        source: "here-traffic-src",
+        layout: { "line-join": "round", "line-cap": "round" },
+        paint: {
+          "line-color": "#060c16",
+          "line-width": ["+", ["get", "width"], 3],
+          "line-opacity": trafficVisible ? 0.68 : 0
+        }
+      }, beforeId);
+      map.addLayer({
+        id: "here-traffic-line",
+        type: "line",
+        source: "here-traffic-src",
+        layout: { "line-join": "round", "line-cap": "round" },
+        paint: {
+          "line-color": ["get", "color"],
+          "line-width": ["get", "width"],
+          "line-opacity": trafficVisible ? 0.96 : 0
+        }
+      }, beforeId);
+    } else {
+      map.getSource("here-traffic-src").setData(fc);
+    }
+    setTrafficLayerOpacity(trafficVisible);
+  } catch (_) {}
+}
+
+function setTrafficLayerOpacity(show) {
+  try {
+    if (!map) return;
+    if (map.getLayer("here-traffic-line")) map.setPaintProperty("here-traffic-line", "line-opacity", show ? 0.96 : 0);
+    if (map.getLayer("here-traffic-casing")) map.setPaintProperty("here-traffic-casing", "line-opacity", show ? 0.68 : 0);
+  } catch (_) {}
+}
+
+async function refreshLiveTraffic(force) {
+  if (!trafficVisible && !force) return;
+  const now = Date.now();
+  if (!force && now - lastTrafficFetchAt < 25000) return;
+  lastTrafficFetchAt = now;
+
+  try {
+    if (HERE_API_KEY && HERE_API_KEY.trim()) {
+      const b = map.getBounds ? map.getBounds() : null;
+      const bbox = b
+        ? [b.getWest().toFixed(4), b.getSouth().toFixed(4), b.getEast().toFixed(4), b.getNorth().toFixed(4)].join(",")
+        : "106.67,10.76,106.75,10.82";
+      const url = "https://data.traffic.hereapi.com/v7/flow?in=bbox:" + bbox + "&locationReferencing=shape&apiKey=" + encodeURIComponent(HERE_API_KEY.trim());
+      const r = await fetch(url);
+      if (r.ok) {
+        const json = await r.json();
+        applyHereTrafficGeoJson(parseHereFlowToGeoJson(json));
+        return;
+      }
+    }
+    const localRes = await fetch("./flow.json");
+    if (localRes.ok) {
+      const localJson = await localRes.json();
+      applyHereTrafficGeoJson(parseHereFlowToGeoJson(localJson));
+    }
+  } catch (_) {}
+}
+
+
+function applyCity3DTheme() {
       try {
         const st = map.getStyle();
         if (!st || !Array.isArray(st.layers)) return;
@@ -720,10 +832,12 @@
         .setLngLat(DEFAULT_POS)
         .addTo(map);
       applyCity3DTheme();
+      refreshLiveTraffic(true);
       requestPermissionsAndStartGPS();
     });
 
-    map.on('styledata', () => applyCity3DTheme());
+    map.on("styledata", () => { applyCity3DTheme(); if (map.getSource("here-traffic-src")) setTrafficLayerOpacity(trafficVisible); });
+    map.on("moveend", () => refreshLiveTraffic(false));
 
     window.addEventListener('DOMContentLoaded', () => {
       setTimeout(() => requestPermissionsAndStartGPS(), 250);
@@ -821,7 +935,14 @@
       document.getElementById('traffic-sign').textContent = String(SPEED_LIMITS[limitIdx]);
     };
 
-    document.getElementById('btn-gear').onclick = () => document.getElementById('gear-drawer').classList.toggle('show');
+    document.getElementById("btn-traffic").onclick = () => {
+      trafficVisible = !trafficVisible;
+      const btnT = document.getElementById("btn-traffic");
+      if (btnT) btnT.classList.toggle("active", trafficVisible);
+      setTrafficLayerOpacity(trafficVisible);
+      if (trafficVisible) refreshLiveTraffic(true);
+    };
+    document.getElementById("btn-gear").onclick = () => document.getElementById('gear-drawer').classList.toggle('show');
     document.getElementById('btn-close-gear').onclick = () => document.getElementById('gear-drawer').classList.remove('show');
     document.getElementById('btn-req-perm').onclick = requestPermissionsAndStartGPS;
     document.getElementById('btn-clear-log').onclick = () => { logs = []; document.getElementById('log-body').textContent = ''; };
