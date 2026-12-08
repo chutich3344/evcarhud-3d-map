@@ -3,110 +3,505 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>EVCARHUD GPS Raw Test</title>
+  <title>EVCARHUD 3D Map</title>
   <link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet" />
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
   <style>
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    body { background: #09101d; color: #f8fafc; font-family: monospace; overflow: hidden; width: 100vw; height: 100vh; }
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: #070d19; color: #f8fafc;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
     #map { position: fixed; inset: 0; width: 100%; height: 100%; }
-    .hud {
-      position: fixed; top: 14px; left: 12px; right: 12px; z-index: 20;
-      background: rgba(15, 23, 42, 0.92); border: 1px solid rgba(148, 163, 184, 0.35);
-      border-radius: 14px; padding: 12px; font-size: 12px; line-height: 1.5;
+
+    /* Top search & action card */
+    .top-panel {
+      position: fixed; top: 12px; left: 12px; right: 12px; z-index: 20;
+      background: rgba(15, 23, 42, 0.92); backdrop-filter: blur(12px);
+      border: 1px solid rgba(148, 163, 184, 0.22); border-radius: 18px;
+      padding: 10px 12px; box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
     }
-    .hud-title { font-weight: 700; color: #38bdf8; margin-bottom: 4px; }
-    .btn-row { margin-top: 8px; display: flex; gap: 8px; }
-    button {
-      background: #2563eb; color: #fff; border: none; border-radius: 8px;
-      padding: 7px 12px; font-size: 12px; font-weight: 700; cursor: pointer;
+    .route-row { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+    .dot-blue { width: 10px; height: 10px; border-radius: 50%; background: #38bdf8; flex-shrink: 0; }
+    .dot-red { width: 10px; height: 10px; border-radius: 50%; background: #f43f5e; flex-shrink: 0; }
+    .input-box {
+      flex: 1; background: rgba(30, 41, 59, 0.9); border: 1px solid rgba(148, 163, 184, 0.22);
+      border-radius: 12px; padding: 8px 11px; color: #f8fafc; font-size: 13px; outline: none;
     }
-    button.sec { background: #334155; }
+    .btn-go-search {
+      background: #2563eb; color: #fff; border: none; border-radius: 12px;
+      padding: 8px 13px; font-size: 13px; font-weight: 700; cursor: pointer;
+    }
+    .chip-bar { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; }
+    .chip {
+      background: rgba(30, 41, 59, 0.95); border: 1px solid rgba(148, 163, 184, 0.2);
+      color: #e2e8f0; border-radius: 10px; padding: 6px 10px; font-size: 12px;
+      white-space: nowrap; cursor: pointer; font-weight: 600;
+    }
+    .chip.active { background: #1d4ed8; border-color: #60a5fa; color: #fff; }
+
+    /* Turn banner when navigating/simulating */
+    .turn-banner {
+      display: none; position: fixed; top: 132px; left: 12px; right: 12px; z-index: 20;
+      background: rgba(6, 95, 70, 0.95); border: 1px solid rgba(52, 211, 153, 0.45);
+      border-radius: 16px; padding: 10px 14px; box-shadow: 0 10px 24px rgba(0, 0, 0, 0.4);
+    }
+    .turn-banner.show { display: block; }
+    .turn-main { font-size: 18px; font-weight: 800; color: #ecfdf5; }
+    .turn-sub { font-size: 12px; color: #a7f3d0; margin-top: 2px; }
+
+    /* Right floating controls */
+    .right-tools {
+      position: fixed; right: 12px; top: 50%; transform: translateY(-50%); z-index: 20;
+      display: flex; flex-direction: column; gap: 8px;
+    }
+    .tool-btn {
+      width: 42px; height: 42px; border-radius: 50%;
+      background: rgba(15, 23, 42, 0.9); border: 1.5px solid rgba(148, 163, 184, 0.28);
+      color: #f8fafc; font-size: 13px; font-weight: 800;
+      display: flex; align-items: center; justify-content: center; cursor: pointer;
+      box-shadow: 0 6px 16px rgba(0, 0, 0, 0.35);
+    }
+    .tool-btn.active { border-color: #38bdf8; color: #38bdf8; box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.25); }
+
+    /* Speed badge */
+    .speed-pill {
+      position: fixed; left: 14px; bottom: 176px; z-index: 20;
+      width: 58px; height: 58px; border-radius: 50%;
+      background: rgba(15, 23, 42, 0.92); border: 2px solid #38bdf8;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
+    }
+    .speed-val { font-size: 18px; font-weight: 800; line-height: 1.1; color: #fff; }
+    .speed-unit { font-size: 10px; color: #94a3b8; }
+
+    /* Bottom sheet */
+    .bottom-sheet {
+      position: fixed; left: 12px; right: 12px; bottom: 12px; z-index: 20;
+      background: rgba(15, 23, 42, 0.94); backdrop-filter: blur(12px);
+      border: 1px solid rgba(148, 163, 184, 0.22); border-radius: 20px;
+      padding: 12px 14px; box-shadow: 0 -8px 28px rgba(0, 0, 0, 0.45);
+    }
+    .sheet-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+    .sheet-title { font-size: 16px; font-weight: 800; color: #fff; }
+    .sheet-meta { font-size: 12px; color: #94a3b8; margin-top: 2px; }
+    .btn-close {
+      background: rgba(51, 65, 85, 0.85); color: #e2e8f0; border: none;
+      border-radius: 10px; padding: 6px 12px; font-size: 12px; font-weight: 700; cursor: pointer;
+    }
+    .sheet-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .pill-btn {
+      background: rgba(30, 41, 59, 0.95); border: 1px solid rgba(148, 163, 184, 0.25);
+      color: #f1f5f9; border-radius: 12px; padding: 9px 12px; font-size: 12px; font-weight: 700; cursor: pointer;
+    }
+    .btn-sim { background: #1e293b; color: #38bdf8; border-color: rgba(56, 189, 248, 0.45); }
+    .btn-start {
+      margin-left: auto; background: #10b981; color: #052e16; border: none;
+      border-radius: 12px; padding: 10px 16px; font-size: 13px; font-weight: 800; cursor: pointer;
+    }
+    .btn-start.stop { background: #ef4444; color: #fff; }
+
+    /* Log drawer */
+    .log-panel {
+      display: none; position: fixed; left: 12px; right: 12px; bottom: 134px; z-index: 30;
+      max-height: 240px; background: rgba(9, 13, 22, 0.96);
+      border: 1px solid rgba(148, 163, 184, 0.3); border-radius: 16px; padding: 10px 12px;
+    }
+    .log-panel.show { display: block; }
+    .log-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; font-size: 12px; font-weight: 700; color: #38bdf8; }
+    .log-body {
+      max-height: 185px; overflow-y: auto; font-family: monospace; font-size: 11px;
+      line-height: 1.45; color: #cbd5e1; white-space: pre-wrap;
+    }
+
+    /* Car marker */
+    .car-marker {
+      width: 28px; height: 42px; border-radius: 10px;
+      background: linear-gradient(180deg, #34d399 0%, #059669 100%);
+      border: 2.5px solid #ffffff; box-shadow: 0 6px 18px rgba(16, 185, 129, 0.65);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 11px; font-weight: 900; color: #052e16;
+    }
   </style>
 </head>
 <body>
   <div id="map"></div>
-  <div class="hud">
-    <div class="hud-title">GPS RAW TEST (KHONG BO LOC - KHONG POLL)</div>
-    <div id="gps-status">Dang xin quyen va doc GPS...</div>
-    <div id="gps-coords">lat: -- | lng: -- | acc: --</div>
-    <div id="gps-meta">updates: 0 | src: --</div>
-    <div class="btn-row">
-      <button id="btn-center">Can ve GPS (Xanh)</button>
-      <button class="sec" id="btn-once">Lay 1 lan ngay</button>
+
+  <div class="top-panel">
+    <div class="route-row">
+      <span class="dot-blue"></span>
+      <input id="origin-input" class="input-box" value="Vị trí hiện tại" readonly />
+    </div>
+    <div class="route-row" style="margin-bottom:8px;">
+      <span class="dot-red"></span>
+      <input id="dest-input" class="input-box" placeholder="Nhập điểm đến (vd: Cầu Ba Son, Petroland...)" />
+      <button id="btn-find-route" class="btn-go-search">Tìm</button>
+    </div>
+    <div class="chip-bar">
+      <button class="chip" id="chip-log">⚙ Cài đặt & Log</button>
+      <button class="chip" id="chip-perm">📍 Xin quyền GPS</button>
+      <button class="chip" data-dest="Cầu Ba Son, TP.HCM">Cầu Ba Son</button>
+      <button class="chip" data-dest="Chung cư Petroland, TP.HCM">Petroland</button>
+      <button class="chip" data-dest="Cầu Rồng, Đà Nẵng">Cầu Rồng</button>
+    </div>
+  </div>
+
+  <div id="turn-banner" class="turn-banner">
+    <div id="turn-main" class="turn-main">200 m · Đi thẳng theo tuyến</div>
+    <div id="turn-sub" class="turn-sub">Giữ làn giữa · GPS ổn định</div>
+  </div>
+
+  <div class="right-tools">
+    <button id="btn-follow" class="tool-btn active" title="Bám theo xe">◎</button>
+    <button id="btn-3d" class="tool-btn active" title="Chuyển 2D / 3D">3D</button>
+    <button id="btn-north" class="tool-btn" title="Hướng Bắc">🧭</button>
+  </div>
+
+  <div class="speed-pill">
+    <div id="speed-val" class="speed-val">0</div>
+    <div class="speed-unit">km/h</div>
+  </div>
+
+  <div id="log-panel" class="log-panel">
+    <div class="log-head">
+      <span>AUTO-LOG & GPS</span>
+      <div style="display:flex;gap:6px;">
+        <button class="btn-close" id="btn-export-log">Xuất .txt</button>
+        <button class="btn-close" id="btn-clear-log">Xóa</button>
+      </div>
+    </div>
+    <div id="log-body" class="log-body"></div>
+  </div>
+
+  <div class="bottom-sheet">
+    <div class="sheet-top">
+      <div>
+        <div id="route-summary" class="sheet-title">Sẵn sàng dẫn đường</div>
+        <div id="route-sub" class="sheet-meta">3D · 3 làn (Xanh lá / Xanh dương / Vàng) · Tự xoay theo hướng</div>
+      </div>
+      <button id="btn-clear-route" class="btn-close">Đóng</button>
+    </div>
+    <div class="sheet-actions">
+      <button class="pill-btn" id="btn-lane-mode">3 Làn: Đủ</button>
+      <button class="pill-btn btn-sim" id="btn-sim">▶ Thử</button>
+      <button class="btn-start" id="btn-nav">▲ Bắt đầu</button>
     </div>
   </div>
 
   <script>
-    const FALLBACK = [106.7068, 10.7818];
-    let currentLngLat = [...FALLBACK];
-    let count = 0;
-    let map = null;
-    let liveMarker = null;
+    const DEFAULT_POS = [106.706112, 10.781951];
+    let userPos = [...DEFAULT_POS];
+    let currentHeading = 0;
+    let is3D = true;
+    let followCar = true;
+    let isNavigating = false;
+    let isSimulating = false;
+    let simTimer = null;
+    let routeCoords = [];
+    let simIdx = 0;
+    let manualTouchAt = 0;
+    let logs = [];
+    let carMarker = null;
 
-    function updateUI(lngLat, acc, src, statusText) {
-      currentLngLat = lngLat;
-      count += 1;
-      document.getElementById('gps-status').textContent = statusText || 'Dang nhan tin hieu';
-      document.getElementById('gps-coords').textContent =
-        `lat: ${lngLat[1].toFixed(6)} | lng: ${lngLat[0].toFixed(6)} | acc: ${acc != null ? Math.round(acc) + 'm' : '--'}`;
-      document.getElementById('gps-meta').textContent = `updates: ${count} | src: ${src}`;
-
-      if (liveMarker) liveMarker.setLngLat(lngLat);
-      if (map) map.easeTo({ center: lngLat, duration: 300 });
-    }
-
-    function onSuccess(src) {
-      return pos => {
-        if (!pos || !pos.coords) return;
-        const { longitude, latitude, accuracy } = pos.coords;
-        updateUI([longitude, latitude], accuracy, src, 'Nhan GPS thanh cong');
-      };
-    }
-
-    function onError(src) {
-      return err => {
-        document.getElementById('gps-status').textContent = `Loi [${src}]: ${err.message || err.code || 'unknown'}`;
-      };
-    }
-
-    function triggerOnce() {
-      if (!navigator.geolocation) {
-        document.getElementById('gps-status').textContent = 'Thiet bi khong ho tro navigator.geolocation';
-        return;
+    function logMsg(tag, msg) {
+      const time = new Date().toLocaleTimeString('vi-VN', { hour12: false });
+      const line = `[${time}] [${tag}] ${msg}`;
+      logs.push(line);
+      if (logs.length > 200) logs.shift();
+      const body = document.getElementById('log-body');
+      if (body) {
+        body.textContent = logs.slice(-40).join('\n');
+        body.scrollTop = body.scrollHeight;
       }
-      document.getElementById('gps-status').textContent = 'Dang goi getCurrentPosition...';
-      navigator.geolocation.getCurrentPosition(
-        onSuccess('getCurrentPosition'),
-        onError('getCurrentPosition'),
-        { enableHighAccuracy: true, maximumAge: 0, timeout: 12000 }
-      );
     }
 
-    map = new maplibregl.Map({
-      container: 'map',
-      style: 'https://tiles.openfreemap.org/styles/liberty',
-      center: FALLBACK,
-      zoom: 16.5,
-      pitch: 0
-    });
+    function bearingDeg(a, b) {
+      const toRad = d => d * Math.PI / 180;
+      const lat1 = toRad(a[1]), lat2 = toRad(b[1]);
+      const dLon = toRad(b[0] - a[0]);
+      const y = Math.sin(dLon) * Math.cos(lat2);
+      const x = Math.cos(lat1) * Math.sin(lat2) - Math.sin(lat1) * Math.cos(lat2) * Math.cos(dLon);
+      return ((Math.atan2(y, x) * 180 / Math.PI) + 360) % 360;
+    }
 
-    map.on('load', () => {
-      liveMarker = new maplibregl.Marker({ color: '#22c55e' }).setLngLat(FALLBACK).addTo(map);
-      triggerOnce();
+    function applyCamera(lngLat, bearing, kmh) {
+      if (!map || !followCar) return;
+      if (Date.now() - manualTouchAt < 6000) return;
+      const pitch = is3D ? (isNavigating || isSimulating ? 66 : 58) : 0;
+      const zoom = is3D
+        ? (isNavigating || isSimulating ? (kmh > 60 ? 17.4 : kmh > 30 ? 17.9 : 18.2) : 17.2)
+        : 16.5;
+      const topPad = is3D ? Math.round(window.innerHeight * 0.28) : 0;
+      map.easeTo({
+        center: lngLat,
+        bearing: is3D ? bearing : 0,
+        pitch,
+        zoom,
+        padding: { top: topPad, bottom: 120, left: 0, right: 0 },
+        duration: 350
+      });
+    }
+
+    function setCarPosition(lngLat, speedKmh, headingVal) {
+      userPos = lngLat;
+      if (typeof headingVal === 'number' && !isNaN(headingVal) && headingVal >= 0) {
+        currentHeading = headingVal;
+      }
+      const kmh = Math.max(0, Math.round(speedKmh || 0));
+      document.getElementById('speed-val').textContent = String(kmh);
+      if (carMarker) carMarker.setLngLat(lngLat);
+      applyCamera(lngLat, currentHeading, kmh);
+    }
+
+    function drawRouteAndLanes(coords) {
+      if (!map || !coords || coords.length < 2) return;
+      routeCoords = coords;
+      const geojson = {
+        type: 'Feature',
+        geometry: { type: 'LineString', coordinates: coords }
+      };
+
+      const laneConfigs = [
+        { id: 'lane-green', color: '#22c55e', offset: -6.5, width: 5.5 },
+        { id: 'lane-blue',  color: '#3b82f6', offset: 0,    width: 6.0 },
+        { id: 'lane-gold',  color: '#eab308', offset: 6.5,  width: 5.5 }
+      ];
+
+      for (const l of laneConfigs) {
+        if (!map.getSource(l.id)) {
+          map.addSource(l.id, { type: 'geojson', data: geojson });
+          map.addLayer({
+            id: l.id,
+            type: 'line',
+            source: l.id,
+            layout: { 'line-join': 'round', 'line-cap': 'round' },
+            paint: {
+              'line-color': l.color,
+              'line-width': l.width,
+              'line-offset': l.offset,
+              'line-opacity': 0.95
+            }
+          });
+        } else {
+          map.getSource(l.id).setData(geojson);
+        }
+      }
+    }
+
+    async function findRouteTo(queryText) {
+      if (!queryText || !queryText.trim()) return;
+      logMsg('ROUTE', 'Tim diem den: ' + queryText.trim());
+      try {
+        const geoRes = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(queryText.trim())}`);
+        const geoList = await geoRes.json();
+        if (!geoList.length) {
+          document.getElementById('route-summary').textContent = 'Không tìm thấy địa điểm';
+          return;
+        }
+        const dest = [parseFloat(geoList[0].lon), parseFloat(geoList[0].lat)];
+        const osrmUrl = `https://router.project-osrm.org/route/v1/driving/${userPos[0]},${userPos[1]};${dest[0]},${dest[1]}?overview=full&geometries=geojson`;
+        const rRes = await fetch(osrmUrl);
+        const rData = await rRes.json();
+        if (!rData.routes || !rData.routes.length) return;
+        const route = rData.routes[0];
+        const mins = Math.max(1, Math.round(route.duration / 60));
+        const km = (route.distance / 1000).toFixed(1);
+        document.getElementById('route-summary').textContent = `${mins} phút · ${km} km`;
+        document.getElementById('route-sub').textContent = queryText.trim();
+        drawRouteAndLanes(route.geometry.coordinates);
+        map.fitBounds([userPos, dest], { padding: { top: 140, bottom: 180, left: 50, right: 50 }, duration: 600 });
+        logMsg('ROUTE', `Tuyen OK: ${mins} phut (${km} km)`);
+      } catch (e) {
+        logMsg('ROUTE_ERR', e.message || 'Loi dinh tuyen');
+      }
+    }
+
+    function stopSimulation() {
+      isSimulating = false;
+      if (simTimer) { clearInterval(simTimer); simTimer = null; }
+      document.getElementById('btn-sim').textContent = '▶ Thử';
+      document.getElementById('turn-banner').classList.remove('show');
+    }
+
+    function toggleSimulation() {
+      if (isSimulating) { stopSimulation(); return; }
+      if (!routeCoords.length) {
+        findRouteTo(document.getElementById('dest-input').value || 'Cầu Ba Son, TP.HCM').then(() => {
+          if (routeCoords.length) startSimLoop();
+        });
+      } else {
+        startSimLoop();
+      }
+    }
+
+    function startSimLoop() {
+      stopSimulation();
+      isSimulating = true;
+      simIdx = 0;
+      followCar = true;
+      document.getElementById('btn-follow').classList.add('active');
+      document.getElementById('btn-sim').textContent = '■ Dừng';
+      document.getElementById('turn-banner').classList.add('show');
+      document.getElementById('turn-main').textContent = 'Đang mô phỏng tuyến đường';
+      document.getElementById('turn-sub').textContent = '3 làn dẫn hướng · Tự động bám góc 3D';
+
+      simTimer = setInterval(() => {
+        if (simIdx >= routeCoords.length - 1) { stopSimulation(); return; }
+        const a = routeCoords[simIdx];
+        const b = routeCoords[simIdx + 1];
+        const brg = bearingDeg(a, b);
+        setCarPosition(b, 45, brg);
+        simIdx += 1;
+      }, 350);
+    }
+
+    function handleGPSFix(pos, src) {
+      if (!pos || !pos.coords || isSimulating) return;
+      const { longitude, latitude, speed, heading, accuracy } = pos.coords;
+      if (typeof longitude !== 'number' || typeof latitude !== 'number') return;
+      const ll = [longitude, latitude];
+      const kmh = typeof speed === 'number' && speed > 0 ? speed * 3.6 : 0;
+      const accTxt = typeof accuracy === 'number' && !isNaN(accuracy) ? Math.round(accuracy) + 'm' : '--';
+      logMsg('GPS', `[${src}] ${latitude.toFixed(6)},${longitude.toFixed(6)} acc=${accTxt} spd=${Math.round(kmh)}`);
+      setCarPosition(ll, kmh, heading);
+    }
+
+    function handleGPSErr(err, src) {
+      const msg = (err && (err.message || err.errorMessage)) || err || 'unknown';
+      logMsg('GPS_ERR', `[${src}] ${msg}`);
+    }
+
+    async function requestPermissionsAndStartGPS() {
+      logMsg('GPS', 'Xin quyen & khoi dong luong GPS...');
+      const CapGeo = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Geolocation;
+      if (CapGeo && typeof CapGeo.requestPermissions === 'function') {
+        try {
+          await CapGeo.requestPermissions();
+        } catch (e) {
+          handleGPSErr(e, 'cap-perm');
+        }
+        try {
+          const p0 = await CapGeo.getCurrentPosition({ enableHighAccuracy: true, maximumAge: 0, timeout: 12000 });
+          handleGPSFix(p0, 'cap-init');
+        } catch (e) {
+          handleGPSErr(e, 'cap-init');
+        }
+        try {
+          CapGeo.watchPosition({ enableHighAccuracy: true, maximumAge: 0, timeout: 15000 }, (p, err) => {
+            if (err) return handleGPSErr(err, 'cap-watch');
+            if (p) handleGPSFix(p, 'cap-watch');
+          });
+        } catch (e) {
+          handleGPSErr(e, 'cap-watch');
+        }
+      }
+
       if (navigator.geolocation) {
+        navigator.geolocation.getCurrentPosition(
+          p => handleGPSFix(p, 'web-init'),
+          err => handleGPSErr(err, 'web-init'),
+          { enableHighAccuracy: true, maximumAge: 0, timeout: 12000 }
+        );
         navigator.geolocation.watchPosition(
-          onSuccess('watchPosition'),
-          onError('watchPosition'),
+          p => handleGPSFix(p, 'web-watch'),
+          err => handleGPSErr(err, 'web-watch'),
           { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 }
         );
       }
+    }
+
+    const map = new maplibregl.Map({
+      container: 'map',
+      style: 'https://tiles.openfreemap.org/styles/liberty',
+      center: DEFAULT_POS,
+      zoom: 17,
+      pitch: 58
     });
 
-    document.getElementById('btn-center').onclick = () => {
-      if (map) map.easeTo({ center: currentLngLat, zoom: 17, duration: 350 });
+    map.on('touchstart', () => { manualTouchAt = Date.now(); });
+    map.on('mousedown', () => { manualTouchAt = Date.now(); });
+
+    map.on('load', () => {
+      const el = document.createElement('div');
+      el.className = 'car-marker';
+      el.textContent = '▲';
+      carMarker = new maplibregl.Marker({ element: el }).setLngLat(DEFAULT_POS).addTo(map);
+      requestPermissionsAndStartGPS();
+    });
+
+    document.getElementById('btn-follow').onclick = () => {
+      followCar = !followCar;
+      manualTouchAt = 0;
+      document.getElementById('btn-follow').classList.toggle('active', followCar);
+      if (followCar) applyCamera(userPos, currentHeading, Number(document.getElementById('speed-val').textContent) || 0);
     };
-    document.getElementById('btn-once').onclick = triggerOnce;
+
+    document.getElementById('btn-3d').onclick = () => {
+      is3D = !is3D;
+      manualTouchAt = 0;
+      document.getElementById('btn-3d').classList.toggle('active', is3D);
+      document.getElementById('btn-3d').textContent = is3D ? '3D' : '2D';
+      applyCamera(userPos, currentHeading, Number(document.getElementById('speed-val').textContent) || 0);
+    };
+
+    document.getElementById('btn-north').onclick = () => {
+      manualTouchAt = Date.now();
+      map.easeTo({ bearing: 0, pitch: 0, duration: 300 });
+    };
+
+    document.getElementById('btn-find-route').onclick = () => findRouteTo(document.getElementById('dest-input').value);
+    document.querySelectorAll('.chip[data-dest]').forEach(ch => {
+      ch.onclick = () => {
+        const d = ch.getAttribute('data-dest');
+        document.getElementById('dest-input').value = d;
+        findRouteTo(d);
+      };
+    });
+
+    document.getElementById('btn-sim').onclick = toggleSimulation;
+    document.getElementById('btn-nav').onclick = () => {
+      isNavigating = !isNavigating;
+      manualTouchAt = 0;
+      followCar = true;
+      document.getElementById('btn-follow').classList.add('active');
+      const btn = document.getElementById('btn-nav');
+      btn.textContent = isNavigating ? '■ Dừng dẫn' : '▲ Bắt đầu';
+      btn.classList.toggle('stop', isNavigating);
+      applyCamera(userPos, currentHeading, Number(document.getElementById('speed-val').textContent) || 0);
+    };
+
+    document.getElementById('btn-clear-route').onclick = () => {
+      stopSimulation();
+      isNavigating = false;
+      document.getElementById('btn-nav').textContent = '▲ Bắt đầu';
+      document.getElementById('btn-nav').classList.remove('stop');
+      document.getElementById('route-summary').textContent = 'Sẵn sàng dẫn đường';
+      document.getElementById('route-sub').textContent = '3D · 3 làn (Xanh lá / Xanh dương / Vàng) · Tự xoay theo hướng';
+      for (const id of ['lane-green', 'lane-blue', 'lane-gold']) {
+        if (map.getSource(id)) {
+          map.getSource(id).setData({ type: 'Feature', geometry: { type: 'LineString', coordinates: [] } });
+        }
+      }
+    };
+
+    document.getElementById('chip-perm').onclick = requestPermissionsAndStartGPS;
+    document.getElementById('chip-log').onclick = () => {
+      document.getElementById('log-panel').classList.toggle('show');
+    };
+    document.getElementById('btn-clear-log').onclick = () => {
+      logs = [];
+      document.getElementById('log-body').textContent = '';
+    };
+    document.getElementById('btn-export-log').onclick = () => {
+      const blob = new Blob([logs.join('\n')], { type: 'text/plain;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'evcarhud-gps-log.txt';
+      a.click();
+      URL.revokeObjectURL(url);
+    };
   </script>
 </body>
 </html>
