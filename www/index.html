@@ -47,7 +47,7 @@
       background: rgba(6, 95, 70, 0.95); border: 1px solid rgba(52, 211, 153, 0.45);
       border-radius: 16px; padding: 10px 14px; box-shadow: 0 10px 24px rgba(0, 0, 0, 0.4);
     }
-    .turn-banner.show { display: block; }
+    .turn-banner.show { display: none; }
     .turn-main { font-size: 18px; font-weight: 800; color: #ecfdf5; }
     .turn-sub { font-size: 12px; color: #a7f3d0; margin-top: 2px; }
 
@@ -264,8 +264,8 @@
 
       const laneConfigs = [
         { id: 'lane-green', color: '#22c55e', offset: -6.5, width: 5.5 },
-        { id: 'lane-blue',  color: '#3b82f6', offset: 0,    width: 6.0 },
-        { id: 'lane-gold',  color: '#eab308', offset: 6.5,  width: 5.5 }
+        { id: 'lane-blue',  color: '#06b6d4', offset: 0,    width: 6.0 },
+        { id: 'lane-gold',  color: '#818cf8', offset: 6.5,  width: 5.5 }
       ];
 
       for (const l of laneConfigs) {
@@ -342,7 +342,7 @@
       followCar = true;
       document.getElementById('btn-follow').classList.add('active');
       document.getElementById('btn-sim').textContent = '■ Dừng';
-      document.getElementById('turn-banner').classList.add('show');
+      
       document.getElementById('turn-main').textContent = 'Đang mô phỏng tuyến đường';
       document.getElementById('turn-sub').textContent = '3 làn dẫn hướng · Tự động bám góc 3D';
 
@@ -503,5 +503,85 @@
       URL.revokeObjectURL(url);
     };
   </script>
+<script>
+(function() {
+  const inp = document.getElementById("dest-input");
+  if (!inp || document.getElementById("ac-list")) return;
+  const box = document.createElement("div");
+  box.id = "ac-list";
+  box.style.cssText = "position:fixed;top:116px;left:12px;right:12px;z-index:35;background:rgba(15,23,42,0.97);border:1px solid rgba(148,163,184,0.28);border-radius:14px;max-height:210px;overflow-y:auto;display:none;box-shadow:0 12px 28px rgba(0,0,0,0.5);";
+  document.body.appendChild(box);
+  let acTimer = null;
+  inp.addEventListener("input", () => {
+    clearTimeout(acTimer);
+    const q = inp.value.trim();
+    if (q.length < 2) { box.style.display = "none"; return; }
+    acTimer = setTimeout(async () => {
+      try {
+        const res = await fetch("https://nominatim.openstreetmap.org/search?format=json&limit=5&countrycodes=vn&q=" + encodeURIComponent(q));
+        const items = await res.json();
+        if (!items || !items.length) { box.style.display = "none"; return; }
+        box.innerHTML = "";
+        items.forEach(it => {
+          const row = document.createElement("div");
+          row.textContent = it.display_name;
+          row.style.cssText = "padding:10px 12px;font-size:12px;color:#e2e8f0;border-bottom:1px solid rgba(148,163,184,0.14);cursor:pointer;";
+          row.onclick = () => {
+            inp.value = it.display_name;
+            box.style.display = "none";
+            if (typeof findRouteTo === "function") findRouteTo(it.display_name);
+          };
+          box.appendChild(row);
+        });
+        box.style.display = "block";
+      } catch (_) {}
+    }, 300);
+  });
+  document.addEventListener("click", e => {
+    if (e.target !== inp && !box.contains(e.target)) box.style.display = "none";
+  });
+})();
+</script>
+<script>
+(function() {
+  const bar = document.querySelector(".sheet-actions");
+  if (!bar || document.getElementById("opt-switcher")) return;
+  const wrapOpt = document.createElement("div");
+  wrapOpt.id = "opt-switcher";
+  wrapOpt.style.cssText = "display:flex;gap:6px;width:100%;margin-bottom:6px;";
+  const opts = [
+    { key: "main",  label: "Chính (Xanh lá)", color: "#22c55e" },
+    { key: "left",  label: "Rẽ trái",          color: "#06b6d4" },
+    { key: "right", label: "Rẽ phải",         color: "#818cf8" }
+  ];
+  function applyOpt(activeKey) {
+    if (typeof map === "undefined" || !map) return;
+    const mapIds = { main: "lane-green", left: "lane-blue", right: "lane-gold" };
+    Object.entries(mapIds).forEach(([k, layerId]) => {
+      if (map.getLayer(layerId)) {
+        const isSel = k === activeKey;
+        map.setPaintProperty(layerId, "line-opacity", isSel ? 0.96 : 0.08);
+        map.setPaintProperty(layerId, "line-width", isSel ? 7 : 3);
+      }
+    });
+    wrapOpt.querySelectorAll("button").forEach(b => {
+      const sel = b.dataset.opt === activeKey;
+      b.style.outline = sel ? "2px solid #fff" : "none";
+      b.style.opacity = sel ? "1" : "0.65";
+    });
+  }
+  opts.forEach(o => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.dataset.opt = o.key;
+    b.textContent = o.label;
+    b.style.cssText = "flex:1;padding:6px 8px;border-radius:10px;border:1px solid " + o.color + ";background:rgba(30,41,59,0.92);color:#f8fafc;font-size:11px;font-weight:700;cursor:pointer;";
+    b.onclick = () => applyOpt(o.key);
+    wrapOpt.appendChild(b);
+  });
+  bar.parentNode.insertBefore(wrapOpt, bar);
+  setTimeout(() => applyOpt("main"), 800);
+})();
+</script>
 </body>
 </html>
