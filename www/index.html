@@ -919,7 +919,7 @@
         style: getStyleForTheme(currentTheme),
         center: userPos,
         zoom: 16.8,
-        pitch: 67,
+        pitch: 66,
         maxPitch: 85,
         bearing: 0,
         antialias: true
@@ -977,8 +977,8 @@
 
     function snapToChaseCam(kmh = 0) {
       if (!map) return;
-      const dynZoom = isNavigating ? (kmh > 60 ? 17.4 : kmh > 30 ? 17.8 : 18.1) : Math.max(map.getZoom(), 17.2);
-      const topPad = isNavigating ? Math.round(window.innerHeight * 0.34) : Math.round(window.innerHeight * 0.14);
+      const dynZoom = isNavigating ? (kmh > 60 ? 17.3 : kmh > 30 ? 17.8 : 18.2) : Math.max(map.getZoom(), 16.5);
+      const topPad = isNavigating ? Math.round(window.innerHeight * 0.28) : 0;
       const botPad = isNavigating ? 120 : 0;
       map.easeTo({
         center: userPos,
