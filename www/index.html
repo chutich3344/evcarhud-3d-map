@@ -437,154 +437,170 @@
 }
 
     function setCarPosition(coords, kmh, heading, jumpNow) {
-      currentCarPos = coords.slice();
-      if (typeof heading === "number" && !isNaN(heading) && heading >= 0) currentHeading = heading;
-      const spdEl = document.getElementById("speed-val");
-      if (spdEl) spdEl.textContent = String(Math.max(0, Math.round(kmh || 0)));
-      if (!map) return;
+  if (!Array.isArray(coords) || coords.length < 2) return;
+  currentCarPos = [Number(coords[0]), Number(coords[1])];
+  if (typeof heading === "number" && !isNaN(heading) && heading >= 0) currentHeading = heading;
+  const spdEl = document.getElementById("speed-val");
+  if (spdEl) spdEl.textContent = String(Math.max(0, Math.round(kmh || 0)));
+  if (!map) return;
+  try {
+    const driveMode = Boolean(isNavigating || isSimulating);
+    if (followCar && (Date.now() - manualTouchAt > 3500 || jumpNow || driveMode)) {
+      const camOpts = {
+        center: currentCarPos,
+        zoom: driveMode ? Math.max(map.getZoom(), 16.5) : Math.max(map.getZoom(), 16),
+        pitch: is3D ? 55 : 0,
+        bearing: driveMode ? currentHeading : map.getBearing(),
+        duration: jumpNow ? 0 : 220
+      };
+      if (jumpNow) map.jumpTo(camOpts); else map.easeTo(camOpts);
+    }
+    map.triggerRepaint();
+  } catch (_) {}
+}
+
+function handleGPSFix(pos, src) {
+  if (!pos || !pos.coords || isSimulating) return;
+  const { longitude, latitude, speed, heading, accuracy } = pos.coords;
+  if (typeof longitude !== "number" || typeof latitude !== "number" || isNaN(longitude) || isNaN(latitude)) return;
+  const kmh = typeof speed === "number" && speed > 0 ? speed * 3.6 : 0;
+  const accTxt = typeof accuracy === "number" && !isNaN(accuracy) ? Math.round(accuracy) + "m" : "--";
+  const firstRealFix = !hasRealGpsFix;
+  hasRealGpsFix = true;
+  if (typeof logMsg === "function") {
+    logMsg("GPS", "[" + src + "] " + latitude.toFixed(6) + "," + longitude.toFixed(6) + " acc=" + accTxt);
+  }
+  const drawer = document.getElementById("gear-drawer");
+  if (drawer && firstRealFix) drawer.classList.remove("show");
+  manualTouchAt = 0;
+  followCar = true;
+  const btnF = document.getElementById("btn-follow");
+  if (btnF) btnF.classList.add("active");
+  setCarPosition([longitude, latitude], kmh, heading, firstRealFix);
+  if (isNavigating && typeof updateRoadNameByCoord === "function") {
+    updateRoadNameByCoord(longitude, latitude);
+  }
+}
+
+function startBrowserGPS() {
+  if (!navigator.geolocation) return;
+  try {
+    navigator.geolocation.getCurrentPosition(
+      p => handleGPSFix(p, "web-init"),
+      e => { if (typeof logMsg === "function") logMsg("GPS_ERR", "[web-init] " + (e && e.message ? e.message : "timeout")); },
+      { enableHighAccuracy: true, maximumAge: 0, timeout: 12000 }
+    );
+    navigator.geolocation.watchPosition(
+      p => handleGPSFix(p, "web-watch"),
+      e => { if (typeof logMsg === "function") logMsg("GPS_ERR", "[web-watch] " + (e && e.message ? e.message : "err")); },
+      { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 }
+    );
+  } catch (_) {}
+}
+
+async function requestPermissionsAndStartGPS() {
+  const capGeo = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Geolocation;
+  if (capGeo) {
+    try {
+      if (typeof logMsg === "function") logMsg("GPS", "Kiem tra/xin quyen vi tri...");
+      if (typeof capGeo.requestPermissions === "function") {
+        const perm = await capGeo.requestPermissions();
+        if (typeof logMsg === "function") logMsg("GPS_PERM", JSON.stringify(perm));
+      }
+      if (typeof capGeo.getCurrentPosition === "function") {
+        const cur = await capGeo.getCurrentPosition({ enableHighAccuracy: true, maximumAge: 0, timeout: 12000 });
+        handleGPSFix(cur, "cap-init");
+      }
+      if (typeof capGeo.watchPosition === "function") {
+        capGeo.watchPosition({ enableHighAccuracy: true, maximumAge: 0, timeout: 15000 }, (pos, err) => {
+          if (pos) handleGPSFix(pos, "cap-watch");
+          else if (err && typeof logMsg === "function") logMsg("GPS_ERR", "[cap-watch] " + (err.message || err));
+        });
+      }
+      return;
+    } catch (err) {
+      if (typeof logMsg === "function") logMsg("GPS_ERR", "[cap] " + (err && err.message ? err.message : String(err)));
+    }
+  }
+  startBrowserGPS();
+}
+
+        function clearRouteLayers() {
+  if (!map) return;
+  for (let i = 0; i < 6; i++) {
+    for (const prefix of ["alt-route-layer-", "alt-route-layer-casing-"]) {
+      const lid = prefix + i;
+      try { if (map.getLayer(lid)) map.removeLayer(lid); } catch (_) {}
+    }
+    try { if (map.getSource("alt-route-src-" + i)) map.removeSource("alt-route-src-" + i); } catch (_) {}
+  }
+}
+
+function ensureRouteLayersOnTop() {
+  if (!map) return;
+  const arrowId = map.getLayer("evcarhud-3d-arrow-layer") ? "evcarhud-3d-arrow-layer" : undefined;
+  for (let i = 0; i < 6; i++) {
+    for (const prefix of ["alt-route-layer-casing-", "alt-route-layer-"]) {
+      const lid = prefix + i;
       try {
-        const driveMode = isNavigating || isSimulating;
-        if (followCar && (Date.now() - manualTouchAt > 3500 || jumpNow || driveMode)) {
-          const camOpts = {
-            center: currentCarPos,
-            zoom: driveMode ? Math.max(map.getZoom(), 16.2) : map.getZoom(),
-            pitch: is3D ? 55 : 0,
-            bearing: driveMode ? currentHeading : map.getBearing(),
-            duration: jumpNow ? 0 : 220
-          };
-          if (jumpNow) map.jumpTo(camOpts); else map.easeTo(camOpts);
-        }
-        map.triggerRepaint();
+        if (map.getLayer(lid)) map.moveLayer(lid, arrowId);
       } catch (_) {}
     }
+  }
+}
 
-    function handleGPSFix(pos, src) {
-      if (!pos || !pos.coords || isSimulating) return;
-      const { longitude, latitude, speed, heading, accuracy } = pos.coords;
-      if (typeof longitude !== "number" || typeof latitude !== "number") return;
-      const kmh = typeof speed === "number" && speed > 0 ? speed * 3.6 : 0;
-      const accTxt = typeof accuracy === "number" && !isNaN(accuracy) ? Math.round(accuracy) + "m" : "--";
-      const firstRealFix = !hasRealGpsFix;
-      hasRealGpsFix = true;
-      logMsg("GPS", "[" + src + "] " + latitude.toFixed(6) + "," + longitude.toFixed(6) + " acc=" + accTxt);
-      if (firstRealFix) {
-        manualTouchAt = 0; followCar = true;
-        const btnF = document.getElementById("btn-follow");
-        if (btnF) btnF.classList.add("active");
-        const drawer = document.getElementById("gear-drawer");
-        if (drawer) drawer.classList.remove("show");
-        setCarPosition([longitude, latitude], kmh, heading, true);
-      } else {
-        setCarPosition([longitude, latitude], kmh, heading, false);
-      }
-      if (isNavigating) updateRoadNameByCoord(longitude, latitude);
-    }
+function renderRoutesOnMap() {
+  clearRouteLayers();
+  if (!map || !Array.isArray(routesData) || !routesData.length) return;
+  const palette = ["#22c55e", "#06b6d4", "#818cf8"];
+  const arrowBefore = map.getLayer("evcarhud-3d-arrow-layer") ? "evcarhud-3d-arrow-layer" : undefined;
 
-    function startBrowserGPS() {
-      if (!navigator.geolocation) return;
-      try {
-        navigator.geolocation.getCurrentPosition(
-          p => handleGPSFix(p, "web-init"),
-          e => logMsg("GPS_ERR", "[web-init] " + (e && e.message ? e.message : "timeout")),
-          { enableHighAccuracy: true, timeout: 10000, maximumAge: 5000 }
-        );
-        navigator.geolocation.watchPosition(
-          p => handleGPSFix(p, "web-watch"),
-          () => {},
-          { enableHighAccuracy: true, timeout: 15000, maximumAge: 2000 }
-        );
-      } catch (_) {}
-    }
+  for (let idx = routesData.length - 1; idx >= 0; idx--) {
+    if (idx === selectedRouteIdx) continue;
+    const r = routesData[idx];
+    if (!r || !Array.isArray(r.coords) || r.coords.length < 2) continue;
+    try {
+      map.addSource("alt-route-src-" + idx, {
+        type: "geojson",
+        data: { type: "Feature", geometry: { type: "LineString", coordinates: r.coords } }
+      });
+      map.addLayer({
+        id: "alt-route-layer-" + idx,
+        type: "line",
+        source: "alt-route-src-" + idx,
+        layout: { "line-join": "round", "line-cap": "round" },
+        paint: { "line-color": palette[idx % palette.length], "line-width": 5.5, "line-opacity": 0.55 }
+      }, arrowBefore);
+    } catch (_) {}
+  }
 
-    async function requestPermissionsAndStartGPS() {
-      const capGeo = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Geolocation;
-      if (capGeo && typeof capGeo.requestPermissions === "function") {
-        try {
-          logMsg("GPS", "Yeu cau quyen vi tri & bat dau GPS...");
-          const perm = await capGeo.requestPermissions();
-          logMsg("GPS_PERM", JSON.stringify(perm));
-          const cur = await capGeo.getCurrentPosition({ enableHighAccuracy: true, timeout: 10000 });
-          handleGPSFix(cur, "cap-init");
-          capGeo.watchPosition({ enableHighAccuracy: true, timeout: 15000 }, (pos, err) => {
-            if (pos) handleGPSFix(pos, "cap-watch");
-            else if (err) logMsg("GPS_ERR", "[cap-watch] " + (err.message || err));
-          });
-          return;
-        } catch (err) {
-          logMsg("GPS_ERR", "[cap-init] " + (err && err.message ? err.message : String(err)));
-        }
-      }
-      startBrowserGPS();
-    }
+  const mainR = routesData[selectedRouteIdx];
+  if (mainR && Array.isArray(mainR.coords) && mainR.coords.length >= 2) {
+    try {
+      map.addSource("alt-route-src-0", {
+        type: "geojson",
+        data: { type: "Feature", geometry: { type: "LineString", coordinates: mainR.coords } }
+      });
+      map.addLayer({
+        id: "alt-route-layer-casing-0",
+        type: "line",
+        source: "alt-route-src-0",
+        layout: { "line-join": "round", "line-cap": "round" },
+        paint: { "line-color": "#052e16", "line-width": 13, "line-opacity": 0.95 }
+      }, arrowBefore);
+      map.addLayer({
+        id: "alt-route-layer-0",
+        type: "line",
+        source: "alt-route-src-0",
+        layout: { "line-join": "round", "line-cap": "round" },
+        paint: { "line-color": "#22c55e", "line-width": 9, "line-opacity": 1 }
+      }, arrowBefore);
+    } catch (_) {}
+  }
+  ensureRouteLayersOnTop();
+}
 
-    function clearRouteLayers() {
-      if (!map) return;
-      for (let i = 0; i < 6; i++) {
-        for (const prefix of ["alt-route-layer-", "alt-route-layer-casing-"]) {
-          const lid = prefix + i;
-          try { if (map.getLayer(lid)) map.removeLayer(lid); } catch (_) {}
-        }
-        try { if (map.getSource("alt-route-src-" + i)) map.removeSource("alt-route-src-" + i); } catch (_) {}
-      }
-    }
-
-    function ensureRouteLayersOnTop() {
-      if (!map) return;
-      const arrowId = map.getLayer("evcarhud-3d-arrow-layer") ? "evcarhud-3d-arrow-layer" : undefined;
-      for (let i = 0; i < 6; i++) {
-        for (const prefix of ["alt-route-layer-casing-", "alt-route-layer-"]) {
-          const lid = prefix + i;
-          try {
-            if (map.getLayer(lid)) map.moveLayer(lid, arrowId);
-          } catch (_) {}
-        }
-      }
-    }
-
-    function renderRoutesOnMap() {
-      clearRouteLayers();
-      if (!map || !routesData.length) return;
-      const palette = ["#22c55e", "#06b6d4", "#818cf8"];
-      const arrowBefore = map.getLayer("evcarhud-3d-arrow-layer") ? "evcarhud-3d-arrow-layer" : undefined;
-
-      for (let idx = routesData.length - 1; idx >= 0; idx--) {
-        if (idx === selectedRouteIdx) continue;
-        const r = routesData[idx];
-        try {
-          map.addSource("alt-route-src-" + idx, {
-            type: "geojson",
-            data: { type: "Feature", geometry: { type: "LineString", coordinates: r.coords } }
-          });
-          map.addLayer({
-            id: "alt-route-layer-" + idx, type: "line", source: "alt-route-src-" + idx,
-            layout: { "line-join": "round", "line-cap": "round" },
-            paint: { "line-color": palette[idx % palette.length], "line-width": 5.5, "line-opacity": 0.58 }
-          }, arrowBefore);
-        } catch (_) {}
-      }
-
-      const mainR = routesData[selectedRouteIdx];
-      if (mainR) {
-        try {
-          map.addSource("alt-route-src-0", {
-            type: "geojson",
-            data: { type: "Feature", geometry: { type: "LineString", coordinates: mainR.coords } }
-          });
-          map.addLayer({
-            id: "alt-route-layer-casing-0", type: "line", source: "alt-route-src-0",
-            layout: { "line-join": "round", "line-cap": "round" },
-            paint: { "line-color": "#052e16", "line-width": 12, "line-opacity": 0.92 }
-          }, arrowBefore);
-          map.addLayer({
-            id: "alt-route-layer-0", type: "line", source: "alt-route-src-0",
-            layout: { "line-join": "round", "line-cap": "round" },
-            paint: { "line-color": "#22c55e", "line-width": 8.5, "line-opacity": 1 }
-          }, arrowBefore);
-        } catch (_) {}
-      }
-    }
-
-    function renderRouteCards() {
+        function renderRouteCards() {
       const container = document.getElementById("route-cards");
       if (!container) return;
       container.innerHTML = "";
