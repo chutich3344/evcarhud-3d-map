@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>EVCARHUD 3D Map</title>
+  <title>EVCARHUD 3D Map v3.4.0</title>
   <link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet" />
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
   <script src="https://unpkg.com/three@0.160.0/build/three.min.js"></script>
@@ -13,6 +13,12 @@
       width: 100%; height: 100%; overflow: hidden;
       background: #0f172a; color: #f8fafc;
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    .ver-badge {
+      position: fixed; left: 14px; top: calc(128px + env(safe-area-inset-top)); z-index: 21;
+      background: rgba(15, 23, 42, 0.88); border: 1px solid rgba(56, 189, 248, 0.45);
+      color: #7dd3fc; border-radius: 9px; padding: 3px 8px;
+      font-size: 10.5px; font-weight: 800; letter-spacing: 0.2px; pointer-events: none;
     }
     .top-panel {
       position: fixed; top: calc(10px + env(safe-area-inset-top)); left: 12px; right: 12px; z-index: 25;
@@ -51,7 +57,7 @@
     .suggest-item:last-child { border-bottom: none; }
     .road-banner {
       display: none; position: fixed; top: calc(130px + env(safe-area-inset-top)); left: 50%;
-      transform: translateX(-50%); z-index: 22; max-width: 80vw;
+      transform: translateX(-50%); z-index: 22; max-width: 78vw;
       background: rgba(15, 23, 42, 0.95); border: 1.5px solid rgba(74, 222, 128, 0.65);
       color: #dcfce7; border-radius: 14px; padding: 7px 16px; font-size: 13px; font-weight: 800;
       white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
@@ -164,6 +170,7 @@
 </head>
 <body>
   <div id="map"></div>
+  <div class="ver-badge">v3.4.0</div>
 
   <div class="top-panel">
     <div class="search-row">
@@ -188,7 +195,7 @@
 
   <div id="gear-drawer" class="gear-drawer">
     <div class="drawer-head">
-      <strong style="font-size:13px;">⚙ CÀI ĐẶT · QUYỀN GPS · AUTO-LOG</strong>
+      <strong style="font-size:13px;">⚙ CÀI ĐẶT · QUYỀN GPS · AUTO-LOG (v3.4.0)</strong>
       <button type="button" id="btn-drawer-close" class="btn-close">Đóng</button>
     </div>
     <div class="drawer-actions">
@@ -233,6 +240,7 @@
   </div>
 
   <script>
+    const APP_VERSION = "v3.4.0";
     const DEFAULT_POS = [106.7061, 10.7819];
     const HERE_API_KEY = "dO94H-dgF_Kj_7p6eLK6tHy0Ej7LpQe7DEmduOeUfTU";
     const logs = [];
@@ -438,7 +446,7 @@
             } else if (id.includes("water") || id.includes("river") || id.includes("lake")) {
               map.setPaintProperty(lyr.id, "fill-color", "#112a44"); map.setPaintProperty(lyr.id, "fill-opacity", 0.92);
             } else if (id.includes("building")) {
-              map.setPaintProperty(lyr.id, "fill-color", "#23354f"); map.setPaintProperty(lyr.id, "fill-opacity", compact3D ? 0.24 : 0.44);
+              map.setPaintProperty(lyr.id, "fill-color", "#23354f"); map.setPaintProperty(lyr.id, "fill-opacity", compact3D ? 0.2 : 0.38);
             } else {
               map.setPaintProperty(lyr.id, "fill-color", "#19273d"); map.setPaintProperty(lyr.id, "fill-opacity", 0.8);
             }
@@ -454,10 +462,10 @@
               0, "#243652", 12, "#2c4263", 30, "#344e75", 70, "#3d5b87"
             ]);
             map.setPaintProperty(lyr.id, "fill-extrusion-height", compact3D
-              ? ["min", 11, ["*", ["coalesce", ["get", "render_height"], ["get", "height"], 6], 0.24]]
-              : ["min", 16, ["*", ["coalesce", ["get", "render_height"], ["get", "height"], 7], 0.34]]
+              ? ["min", 9, ["*", ["coalesce", ["get", "render_height"], ["get", "height"], 6], 0.2]]
+              : ["min", 14, ["*", ["coalesce", ["get", "render_height"], ["get", "height"], 7], 0.3]]
             );
-            map.setPaintProperty(lyr.id, "fill-extrusion-opacity", compact3D ? 0.26 : 0.52);
+            map.setPaintProperty(lyr.id, "fill-extrusion-opacity", compact3D ? 0.22 : 0.45);
           } else if (lyr.type === "symbol") {
             map.setPaintProperty(lyr.id, "text-halo-color", "rgba(12, 20, 33, 0.9)");
             map.setPaintProperty(lyr.id, "text-halo-width", 1.2);
