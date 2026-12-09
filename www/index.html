@@ -376,49 +376,65 @@
     }
 
     function applyCity3DTheme() {
-      if (!map || !map.getStyle || !map.getStyle()) return;
-      try { map.setLight({ anchor: "viewport", position: [1.35, 215, 68], intensity: 0.42, color: "#e2eeff" }); } catch (_) {}
-      const st = map.getStyle();
-      if (!st || !Array.isArray(st.layers)) return;
-      for (const lyr of st.layers) {
-        const id = String(lyr.id || "").toLowerCase();
-        try {
-          if (lyr.type === "background") map.setPaintProperty(lyr.id, "background-color", "#152236");
-          else if (lyr.type === "fill") {
-            if (id.includes("park") || id.includes("grass") || id.includes("wood") || id.includes("forest") || id.includes("green") || id.includes("landcover")) {
-              map.setPaintProperty(lyr.id, "fill-color", "#1d4637"); map.setPaintProperty(lyr.id, "fill-opacity", 0.72);
-            } else if (id.includes("water") || id.includes("river") || id.includes("lake")) {
-              map.setPaintProperty(lyr.id, "fill-color", "#122b45"); map.setPaintProperty(lyr.id, "fill-opacity", 0.9);
-            } else if (id.includes("building")) {
-              map.setPaintProperty(lyr.id, "fill-color", "#283a54"); map.setPaintProperty(lyr.id, "fill-opacity", 0.55);
-            } else {
-              map.setPaintProperty(lyr.id, "fill-color", "#1c2b42"); map.setPaintProperty(lyr.id, "fill-opacity", 0.78);
-            }
-          } else if (lyr.type === "line") {
-            if (id.includes("road") || id.includes("street") || id.includes("highway") || id.includes("path") || id.includes("link") || id.includes("bridge") || id.includes("tunnel")) {
-              const isMinor = id.includes("minor") || id.includes("service") || id.includes("residential");
-              map.setPaintProperty(lyr.id, "line-color", isMinor ? "#2b3d59" : "#3a5070");
-              map.setPaintProperty(lyr.id, "line-opacity", isMinor ? 0.82 : 0.95);
-              if (id.includes("hatch") || id.includes("stripe") || id.includes("pattern") || id.includes("marking")) {
-                map.setPaintProperty(lyr.id, "line-opacity", 0.25);
-              }
-            }
-          } else if (lyr.type === "fill-extrusion") {
-            map.setPaintProperty(lyr.id, "fill-extrusion-color", [
-              "interpolate", ["linear"], ["coalesce", ["get", "render_height"], ["get", "height"], 12],
-              0, "#2b3f5c", 15, "#344c6e", 40, "#3e5980", 90, "#486691"
-            ]);
-            map.setPaintProperty(lyr.id, "fill-extrusion-height", [
-              "min", 26, ["*", ["coalesce", ["get", "render_height"], ["get", "height"], 10], 0.52]
-            ]);
-            map.setPaintProperty(lyr.id, "fill-extrusion-opacity", 0.82);
-          } else if (lyr.type === "symbol") {
-            map.setPaintProperty(lyr.id, "text-halo-color", "rgba(13, 21, 34, 0.88)");
-            map.setPaintProperty(lyr.id, "text-halo-width", 1.2);
-          }
-        } catch (_) {}
+  if (!map || !map.getStyle || !map.getStyle()) return;
+  try {
+    map.setLight({
+      anchor: "viewport",
+      position: [1.2, 200, 75],
+      intensity: 0.48,
+      color: "#dbeafe"
+    });
+  } catch (_) {}
+
+  const st = map.getStyle();
+  if (!st || !Array.isArray(st.layers)) return;
+  const navigatingOrSim = Boolean(isNavigating || isSimulating);
+
+  for (const lyr of st.layers) {
+    const id = String(lyr.id || "").toLowerCase();
+    try {
+      if (lyr.type === "background") {
+        map.setPaintProperty(lyr.id, "background-color", "#142033");
+      } else if (lyr.type === "fill") {
+        if (id.includes("park") || id.includes("grass") || id.includes("wood") || id.includes("forest") || id.includes("green") || id.includes("landcover")) {
+          map.setPaintProperty(lyr.id, "fill-color", "#1f513b");
+          map.setPaintProperty(lyr.id, "fill-opacity", 0.78);
+        } else if (id.includes("water") || id.includes("river") || id.includes("lake")) {
+          map.setPaintProperty(lyr.id, "fill-color", "#122b45");
+          map.setPaintProperty(lyr.id, "fill-opacity", 0.92);
+        } else if (id.includes("building")) {
+          map.setPaintProperty(lyr.id, "fill-color", "#25364f");
+          map.setPaintProperty(lyr.id, "fill-opacity", navigatingOrSim ? 0.35 : 0.62);
+        } else {
+          map.setPaintProperty(lyr.id, "fill-color", "#1a283e");
+          map.setPaintProperty(lyr.id, "fill-opacity", 0.82);
+        }
+      } else if (lyr.type === "line") {
+        if (id.includes("road") || id.includes("street") || id.includes("highway") || id.includes("path") || id.includes("link") || id.includes("bridge") || id.includes("tunnel")) {
+          const isMinor = id.includes("minor") || id.includes("service") || id.includes("residential");
+          map.setPaintProperty(lyr.id, "line-color", isMinor ? "#2a3c58" : "#3a5275");
+          map.setPaintProperty(lyr.id, "line-opacity", isMinor ? 0.85 : 0.96);
+        }
+      } else if (lyr.type === "fill-extrusion") {
+        map.setPaintProperty(lyr.id, "fill-extrusion-color", [
+          "interpolate", ["linear"], ["coalesce", ["get", "render_height"], ["get", "height"], 10],
+          0, "#293c57",
+          12, "#324969",
+          28, "#3c577d",
+          60, "#466591"
+        ]);
+        map.setPaintProperty(lyr.id, "fill-extrusion-height", navigatingOrSim
+          ? ["min", 15, ["*", ["coalesce", ["get", "render_height"], ["get", "height"], 8], 0.35]]
+          : ["min", 22, ["*", ["coalesce", ["get", "render_height"], ["get", "height"], 9], 0.44]]
+        );
+        map.setPaintProperty(lyr.id, "fill-extrusion-opacity", navigatingOrSim ? 0.42 : 0.76);
+      } else if (lyr.type === "symbol") {
+        map.setPaintProperty(lyr.id, "text-halo-color", "rgba(12, 20, 33, 0.9)");
+        map.setPaintProperty(lyr.id, "text-halo-width", 1.25);
       }
-    }
+    } catch (_) {}
+  }
+}
 
     function setCarPosition(coords, kmh, heading, jumpNow) {
       currentCarPos = coords.slice();
