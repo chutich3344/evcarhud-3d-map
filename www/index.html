@@ -40,7 +40,7 @@
     }
     .chip.active { border-color: #22c55e; color: #4ade80; }
     .suggest-box {
-      display: none; margin-top: 8px; max-height: 132px; overflow-y: auto;
+      display: none; margin-top: 8px; max-height: 126px; overflow-y: auto;
       background: rgba(15, 23, 42, 0.98); border: 1px solid rgba(148, 163, 184, 0.28);
       border-radius: 12px; position: relative; z-index: 26;
     }
@@ -50,9 +50,9 @@
     }
     .suggest-item:last-child { border-bottom: none; }
     .road-banner {
-      display: none; position: fixed; top: calc(122px + env(safe-area-inset-top)); left: 50%;
+      display: none; position: fixed; top: calc(124px + env(safe-area-inset-top)); left: 50%;
       transform: translateX(-50%); z-index: 18; max-width: 72vw;
-      background: rgba(15, 23, 42, 0.9); border: 1px solid rgba(56, 189, 248, 0.35);
+      background: rgba(15, 23, 42, 0.92); border: 1px solid rgba(56, 189, 248, 0.35);
       color: #e0f2fe; border-radius: 12px; padding: 5px 12px; font-size: 12px; font-weight: 700;
       white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
     }
@@ -461,13 +461,22 @@
       } else {
         setCarPosition([longitude, latitude], kmh, heading, false);
       }
+      if (isNavigating) updateRoadNameByCoord(longitude, latitude);
     }
 
     function startBrowserGPS() {
       if (!navigator.geolocation) return;
       try {
-        navigator.geolocation.getCurrentPosition(p => handleGPSFix(p, "web-init"), e => logMsg("GPS_ERR", "[web-init] " + (e && e.message ? e.message : "timeout")), { enableHighAccuracy: true, timeout: 10000, maximumAge: 5000 });
-        navigator.geolocation.watchPosition(p => handleGPSFix(p, "web-watch"), () => {}, { enableHighAccuracy: true, timeout: 15000, maximumAge: 2000 });
+        navigator.geolocation.getCurrentPosition(
+          p => handleGPSFix(p, "web-init"),
+          e => logMsg("GPS_ERR", "[web-init] " + (e && e.message ? e.message : "timeout")),
+          { enableHighAccuracy: true, timeout: 10000, maximumAge: 5000 }
+        );
+        navigator.geolocation.watchPosition(
+          p => handleGPSFix(p, "web-watch"),
+          () => {},
+          { enableHighAccuracy: true, timeout: 15000, maximumAge: 2000 }
+        );
       } catch (_) {}
     }
 
@@ -645,9 +654,9 @@
       if (btnTry) btnTry.textContent = simIndex > 0 && !resetPos ? "▶ Tiếp tục" : "▶ Thử";
       if (resetPos) {
         simIndex = 0;
-        setRoadBanner("");
+        if (!isNavigating) setRoadBanner("");
       }
-      setCarPosition(currentCarPos, 0, currentHeading, false);
+      setCarPosition(currentCarPos, isNavigating ? 35 : 0, currentHeading, false);
     }
 
     function toggleSimulation() {
@@ -688,7 +697,10 @@
     map.on("load", () => {
       applyCity3DTheme(); refreshLiveTraffic(true);
       try { if (!map.getLayer("evcarhud-3d-arrow-layer")) map.addLayer(initThreeLayer()); } catch (_) {}
-      if (!gpsStarted) { gpsStarted = true; requestPermissionsAndStartGPS(); }
+      if (!gpsStarted) {
+        gpsStarted = true;
+        setTimeout(() => requestPermissionsAndStartGPS(), 500);
+      }
     });
     map.on("styledata", () => {
       applyCity3DTheme();
@@ -739,7 +751,13 @@
       isNavigating = !isNavigating; followCar = true; manualTouchAt = 0;
       document.getElementById("btn-follow").classList.add("active");
       document.getElementById("btn-start").textContent = isNavigating ? "■ Kết thúc" : "▲ Bắt đầu";
-      setCarPosition(currentCarPos, isNavigating ? 35 : 0, currentHeading, true);
+      if (isNavigating) {
+        updateRoadNameByCoord(currentCarPos[0], currentCarPos[1]);
+        setCarPosition(currentCarPos, 35, currentHeading, true);
+      } else {
+        if (!isSimulating) setRoadBanner("");
+        setCarPosition(currentCarPos, 0, currentHeading, false);
+      }
     };
     document.getElementById("btn-close-route").onclick = closeAllRouteState;
     document.getElementById("btn-traffic").onclick = () => {
@@ -770,8 +788,10 @@
       a.href = url; a.download = "evcarhud-gps-log.txt"; a.click();
       URL.revokeObjectURL(url);
     };
-    window.addEventListener("DOMContentLoaded", () => setTimeout(() => requestPermissionsAndStartGPS(), 900));
-    document.addEventListener("deviceready", () => setTimeout(() => requestPermissionsAndStartGPS(), 400), false);
+    document.addEventListener("deviceready", () => {
+      if (!gpsStarted) gpsStarted = true;
+      setTimeout(() => requestPermissionsAndStartGPS(), 450);
+    }, false);
   </script>
 </body>
 </html>
