@@ -606,65 +606,50 @@
       }
     }
 
+    let routeRenderPending = false;
     function renderRoutesOnMap() {
-      clearRouteLayers();
-      if (!map || !Array.isArray(routesData) || !routesData.length) return;
+      if (!map) return;
+      if (!map.isStyleLoaded()) {
+        if (!routeRenderPending) {
+          routeRenderPending = true;
+          map.once("idle", () => { routeRenderPending = false; renderRoutesOnMap(); });
+        }
+        return;
+      }
       const palette = ["#22c55e", "#06b6d4", "#818cf8"];
-      const arrowBefore = map.getLayer("evcarhud-3d-arrow-layer") ? "evcarhud-3d-arrow-layer" : undefined;
-
-      for (let idx = routesData.length - 1; idx >= 0; idx--) {
-        if (idx === selectedRouteIdx) continue;
-        const sourceIdx = idx + 1;
-        const r = routesData[idx];
-        if (!r || !Array.isArray(r.coords) || r.coords.length < 2) continue;
-        try {
-          map.addSource("alt-route-src-" + sourceIdx, {
-            type: "geojson",
-            data: { type: "Feature", geometry: { type: "LineString", coordinates: r.coords } }
-          });
-          map.addLayer({
-            id: "alt-route-layer-" + sourceIdx, type: "line", source: "alt-route-src-" + sourceIdx,
-            layout: { "line-join": "round", "line-cap": "round" },
-            paint: { "line-color": palette[idx % palette.length], "line-width": 6, "line-opacity": 0.62 }
-          }, arrowBefore);
-        } catch (_) {}
+      const r = routesData[selectedRouteIdx];
+      const line = (coords) => ({type:"Feature",properties:{},geometry:{type:"LineString",coordinates:coords}});
+      const empty = {type:"FeatureCollection",features:[]};
+      try {
+        for (let i=0;i<3;i++) {
+          const id="alt-route-src-"+i;
+          const alt=routesData[i];
+          const data=alt && i!==selectedRouteIdx && alt.coords.length>=2 ? line(alt.coords) : empty;
+          if (!map.getSource(id)) map.addSource(id,{type:"geojson",data});
+          else map.getSource(id).setData(data);
+          const lid="alt-route-layer-"+i;
+          if (!map.getLayer(lid)) map.addLayer({id:lid,type:"line",source:id,layout:{"line-cap":"round","line-join":"round"},paint:{"line-color":palette[i],"line-width":6,"line-opacity":0.65}});
+        }
+        const id="selected-route-src";
+        const data=r && r.coords.length>=2 ? line(r.coords) : empty;
+        if (!map.getSource(id)) map.addSource(id,{type:"geojson",data});
+        else map.getSource(id).setData(data);
+        const specs=[
+          ["selected-route-casing","#052e16",18,0],
+          ["selected-route-main","#22c55e",12,0],
+          ["selected-route-left","#38bdf8",2.5,-4],
+          ["selected-route-right","#facc15",2.5,4]
+        ];
+        for (const [lid,color,width,offset] of specs) {
+          if (!map.getLayer(lid)) map.addLayer({id:lid,type:"line",source:id,layout:{"line-cap":"round","line-join":"round"},paint:{"line-color":color,"line-width":width,"line-offset":offset,"line-opacity":1}});
+          map.moveLayer(lid);
+        }
+        map.triggerRepaint();
+        logMsg("ROUTE","Rendered "+(r?r.coords.length:0)+" points");
+      } catch (err) {
+        logMsg("ROUTE_ERR",String(err));
+        document.getElementById("sheet-sub").textContent="Lỗi vẽ tuyến: "+(err.message||err);
       }
-
-      const mainR = routesData[selectedRouteIdx];
-      if (mainR && Array.isArray(mainR.coords) && mainR.coords.length >= 2) {
-        try {
-          map.addSource("alt-route-src-0", {
-            type: "geojson",
-            data: { type: "Feature", geometry: { type: "LineString", coordinates: mainR.coords } }
-          });
-          map.addLayer({
-            id: "alt-route-layer-casing-0", type: "line", source: "alt-route-src-0",
-            layout: { "line-join": "round", "line-cap": "round" },
-            paint: { "line-color": "#041c10", "line-width": 16, "line-opacity": 0.96 }
-          }, arrowBefore);
-          map.addLayer({
-            id: "route-lane-left-0", type: "line", source: "alt-route-src-0",
-            layout: { "line-join": "round", "line-cap": "round" },
-            paint: { "line-color": "#38bdf8", "line-width": 3, "line-offset": -4.2, "line-opacity": 0.95 }
-          }, arrowBefore);
-          map.addLayer({
-            id: "alt-route-layer-0", type: "line", source: "alt-route-src-0",
-            layout: { "line-join": "round", "line-cap": "round" },
-            paint: { "line-color": "#22c55e", "line-width": 6.5, "line-opacity": 1 }
-          }, arrowBefore);
-          map.addLayer({
-            id: "route-lane-right-0", type: "line", source: "alt-route-src-0",
-            layout: { "line-join": "round", "line-cap": "round" },
-            paint: { "line-color": "#facc15", "line-width": 3, "line-offset": 4.2, "line-opacity": 0.95 }
-          }, arrowBefore);
-          map.addLayer({
-            id: "route-lane-center-0", type: "line", source: "alt-route-src-0",
-            layout: { "line-join": "round", "line-cap": "round" },
-            paint: { "line-color": "#dcfce7", "line-width": 2, "line-dasharray": [2.2, 2.2], "line-opacity": 0.95 }
-          }, arrowBefore);
-        } catch (_) {}
-      }
-      ensureRouteLayersOnTop();
     }
 
     function renderRouteCards() {
@@ -756,7 +741,9 @@
           return { coords: rt.geometry.coordinates, distance: rt.distance, duration: rt.duration, steps };
         });
         selectedRouteIdx = 0;
-        renderRouteCards(); renderRoutesOnMap(); updateSheetSummary();
+        renderRouteCards(); updateSheetSummary(); renderRoutesOnMap();
+        followCar = false;
+        document.getElementById("btn-follow").classList.remove("active");
         const bounds = new maplibregl.LngLatBounds();
         routesData[0].coords.forEach(c => bounds.extend(c));
         map.fitBounds(bounds, { padding: { top: 165, bottom: 270, left: 48, right: 64 }, duration: 600 });
@@ -822,7 +809,7 @@
     function closeAllRouteState() {
       ++routeRequestId;
       stopSimulation(true); isNavigating = false; routesData = []; selectedRouteIdx = 0;
-      clearRouteLayers();
+      renderRoutesOnMap();
       setRoadBanner("");
       document.getElementById("route-cards").innerHTML = "";
       document.getElementById("to-input").value = "";
