@@ -230,7 +230,7 @@
         <div id="sheet-title" class="sheet-title">Sẵn sàng dẫn đường</div>
         <div id="sheet-sub" class="sheet-sub">Chọn điểm đến để xem 3 phương án tuyến & lane dẫn đường</div>
       </div>
-      <button type="button" id="btn-close-route" class="btn-close">Đóng</button>
+      <button type="button" id="btn-close-route" class="btn-close">Hủy</button>
     </div>
     <div id="route-cards" class="route-cards"></div>
     <div class="action-row">
@@ -240,7 +240,7 @@
   </div>
 
   <script>
-    const APP_VERSION = "v3.5.1";
+    const APP_VERSION = "v3.5.2";
     const DEFAULT_POS = [106.7061, 10.7819];
     const HERE_API_KEY = "dO94H-dgF_Kj_7p6eLK6tHy0Ej7LpQe7DEmduOeUfTU";
     const logs = [];
@@ -305,35 +305,16 @@
     // Automotive low-poly SUV. Local axes: x right, y forward (north after
     // Mercator Y reflection), z up. Geometry is allocated once per style.
     let automotiveReady = false;
-    function createAutomotiveCar() {
-      const g = new THREE.Group();
-      const material = (color, extra={}) => new THREE.MeshStandardMaterial({color, roughness:0.72, ...extra});
-      const body=material(0xdce5ef), glass=material(0x263e55), black=material(0x111827),
-            red=material(0xff3030,{emissive:0xff1515,emissiveIntensity:0.55}),
-            white=material(0xdff7ff,{emissive:0x9edfff,emissiveIntensity:0.35});
-      const box=(w,l,h,x,y,z,m)=>{const mesh=new THREE.Mesh(new THREE.BoxGeometry(w,l,h),m);mesh.position.set(x,y,z);g.add(mesh);return mesh;};
-      const shell=(rings,m)=>{
-        const vertices=[], indices=[];
-        for(const [y,w,z0,z1] of rings) vertices.push(-w,y,z0,w,y,z0,w*0.94,y,z1,-w*0.94,y,z1);
-        for(let i=0;i<rings.length-1;i++)for(let j=0;j<4;j++){const a=i*4+j,b=i*4+(j+1)%4,c=b+4,d=a+4;indices.push(a,b,c,a,c,d);}
-        indices.push(0,2,1,0,3,2);const k=(rings.length-1)*4;indices.push(k,k+1,k+2,k,k+2,k+3);
-        const geo=new THREE.BufferGeometry();geo.setAttribute("position",new THREE.Float32BufferAttribute(vertices,3));geo.setIndex(indices);geo.computeVertexNormals();
-        const mesh=new THREE.Mesh(geo,m);g.add(mesh);return mesh;
-      };
-      body.side=THREE.DoubleSide;glass.side=THREE.DoubleSide;
-      shell([[-2.3,.76,.45,.93],[-1.95,.96,.40,1.04],[1.70,.96,.40,1.04],[2.3,.76,.46,.83]],body);
-      shell([[-1.65,.83,1.0,1.05],[-.95,.75,1.04,1.73],[.65,.75,1.04,1.73],[1.45,.83,1.0,1.04]],glass);
-      shell([[-1.0,.72,1.69,1.77],[.67,.72,1.69,1.77]],body);
-      box(1.86,0.22,0.28,0,-2.29,0.51,black);
-      box(1.86,0.22,0.28,0,2.29,0.51,black);
-      for(const x of [-0.73,0.73]) {
-        box(0.42,0.09,0.15,x,-2.37,1.0,red);
-        box(0.42,0.09,0.15,x,2.37,1.0,white);
-      }
-      for(const x of [-0.92,0.92]) for(const y of [-1.48,1.48]){
-        const wheel=new THREE.Mesh(new THREE.CylinderGeometry(0.37,0.37,0.26,12),black);
-        wheel.rotation.z=Math.PI/2; wheel.position.set(x,y,0.42); g.add(wheel);
-      }
+    function createNavigationArrow() {
+      const g=new THREE.Group();
+      const shape=new THREE.Shape();
+      shape.moveTo(0,2.6);shape.lineTo(-1.65,-1.8);shape.lineTo(0,-0.92);shape.lineTo(1.65,-1.8);shape.closePath();
+      const geo=new THREE.ExtrudeGeometry(shape,{depth:0.40,bevelEnabled:true,bevelThickness:0.14,bevelSize:0.13,bevelSegments:2,steps:1});
+      const top=new THREE.MeshStandardMaterial({color:0xeffbff,emissive:0x2563eb,emissiveIntensity:0.22,roughness:0.42,side:THREE.DoubleSide});
+      const side=new THREE.MeshStandardMaterial({color:0x1688ef,emissive:0x064ca0,emissiveIntensity:0.3,roughness:0.55,side:THREE.DoubleSide});
+      const arrow=new THREE.Mesh(geo,[top,side]);arrow.position.z=0.85;g.add(arrow);
+      const shadow=new THREE.Mesh(new THREE.ShapeGeometry(shape),new THREE.MeshBasicMaterial({color:0x061323,transparent:true,opacity:0.55,depthWrite:false,side:THREE.DoubleSide}));
+      shadow.scale.set(1.13,1.13,1);shadow.position.set(0,-0.18,0.03);g.add(shadow);
       return g;
     }
 
@@ -344,7 +325,7 @@
           threeScene=new THREE.Scene(); threeCamera=new THREE.Camera();
           threeScene.add(new THREE.AmbientLight(0xffffff,1.45));
           const light=new THREE.DirectionalLight(0xe0f2fe,1.5); light.position.set(-5,-8,15);threeScene.add(light);
-          carArrowMesh=createAutomotiveCar();threeScene.add(carArrowMesh);
+          carArrowMesh=createNavigationArrow();threeScene.add(carArrowMesh);
           threeRenderer=new THREE.WebGLRenderer({canvas:m.getCanvas(),context:gl,antialias:false});
           threeRenderer.autoClear=false; automotiveReady=true;ensureGpsMarker();
         },
@@ -532,22 +513,27 @@
 
     function smoothBearing(a,b,k){return a+(((b-a+540)%360)-180)*k;}
     function routeBearing(a,b){return (Math.atan2((b[0]-a[0])*Math.cos(a[1]*Math.PI/180),b[1]-a[1])*180/Math.PI+360)%360;}
-    let lastGpsTime = 0, lastRealSpeed = 0, gpsStarting = false, gpsWatchActive = false;
+    let lastGpsTime = 0, lastRealSpeed = 0, lastRealPos=null, lastRealHeading=0, gpsStarting = false, gpsWatchActive = false;
     function handleGPSFix(pos, src) {
-      if (!pos || !pos.coords || isSimulating) return;
+      if (!pos || !pos.coords || (isSimulating && src==="sim-gps")) return;
       const { longitude, latitude, speed, heading, accuracy } = pos.coords;
       if (typeof longitude !== "number" || typeof latitude !== "number" || isNaN(longitude) || isNaN(latitude)) return;
       if (!Number.isFinite(longitude) || !Number.isFinite(latitude) || Math.abs(latitude)>90 || Math.abs(longitude)>180 || !Number.isFinite(accuracy) || accuracy > 60 || accuracy < 0) return;
+      const firstRealFix = !hasRealGpsFix && src!=="sim-gps";
       const ts = Number(pos.timestamp) || Date.now();
       if (src !== "sim-gps") { if (Date.now()-ts > 15000 || ts <= lastGpsTime) return; lastGpsTime = ts; }
       const kmh = typeof speed === "number" && speed > 0 ? speed * 3.6 : 0;
-      if (src !== "sim-gps") lastRealSpeed = kmh;
+      if (src !== "sim-gps") {
+        lastRealSpeed=kmh;lastRealPos=[longitude,latitude];
+        if(kmh>=5&&Number.isFinite(heading)&&heading>=0)lastRealHeading=heading;
+        hasRealGpsFix=true;
+        if(isSimulating)return;
+      }
       const raw=[longitude,latitude];
       const match=nearestRouteSegment(raw);
       const stableHeading = kmh >= 5 && Number.isFinite(heading) && heading>=0 ? heading : (isNavigating && match && match.distance<40 ? match.heading : currentHeading);
       const accTxt = typeof accuracy === "number" && !isNaN(accuracy) ? Math.round(accuracy) + "m" : "--";
-      const firstRealFix = !hasRealGpsFix;
-      if (src !== "sim-gps") hasRealGpsFix = true;
+      
 
       logMsg("GPS", "[" + src + "] " + latitude.toFixed(6) + "," + longitude.toFixed(6) + " acc=" + accTxt);
       const fromInp = document.getElementById("from-input");
@@ -851,7 +837,8 @@
         simIndex = 0; simSegmentM = 0; simRouteRef = null;
         if (!isNavigating) setRoadBanner("");
       }
-      setCarPosition(currentCarPos, isNavigating ? lastRealSpeed : 0, currentHeading, false);
+      if(resetPos&&lastRealPos) setCarPosition(lastRealPos,lastRealSpeed,lastRealHeading,false);
+      else setCarPosition(currentCarPos, isNavigating ? lastRealSpeed : 0, currentHeading, false);
       applyCity3DTheme();
     }
 
@@ -902,6 +889,7 @@
 
     function closeAllRouteState() {
       ++routeRequestId;
+      isNavigating=false;followCar=true;manualTouchAt=0;
       stopSimulation(true); isNavigating = false; activeDestination=null;offRouteCount=0; routesData = []; selectedRouteIdx = 0;
       renderRoutesOnMap();
       setRoadBanner("");
@@ -910,6 +898,15 @@
       document.getElementById("suggest-box").style.display = "none";
       document.getElementById("btn-start").textContent = "▲ Bắt đầu";
       updateSheetSummary();
+      document.getElementById("btn-follow").classList.add("active");
+      if(lastRealPos){
+        setCarPosition(lastRealPos,lastRealSpeed,lastRealHeading,true);
+        map.jumpTo({center:lastRealPos,zoom:16.5,pitch:is3D?55:0,bearing:0,padding:{top:0,bottom:0,left:0,right:0}});
+        document.getElementById("from-input").value="Vị trí hiện tại ("+lastRealPos[1].toFixed(4)+", "+lastRealPos[0].toFixed(4)+")";
+      }else{
+        document.getElementById("sheet-sub").textContent="Đang chờ vị trí GPS thực…";
+        requestPermissionsAndStartGPS();
+      }
     }
 
     map = new maplibregl.Map({
@@ -987,12 +984,12 @@
       document.getElementById("btn-start").textContent = isNavigating ? "■ Kết thúc" : "▲ Bắt đầu";
       applyCity3DTheme();
       if (isNavigating) {
+        if(lastRealPos){currentCarPos=lastRealPos.slice();currentHeading=lastRealHeading;}
         updateRoadNameByCoord(currentCarPos[0], currentCarPos[1]);
         const match=nearestRouteSegment(currentCarPos);
         setCarPosition(currentCarPos, lastRealSpeed, lastRealSpeed<5&&match&&match.distance<70?match.heading:currentHeading, true);
       } else {
-        if (!isSimulating) setRoadBanner("");
-        setCarPosition(currentCarPos, 0, currentHeading, false);
+        closeAllRouteState();
       }
     };
     document.getElementById("btn-close-route").onclick = closeAllRouteState;
