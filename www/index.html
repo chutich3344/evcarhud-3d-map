@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>EVCARHUD 3D Map v4.0.0</title>
+  <title>EVCARHUD 3D Map v4.0.1</title>
   <link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet" />
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
   <script src="https://unpkg.com/three@0.160.0/build/three.min.js"></script>
@@ -252,7 +252,7 @@
   </div>
 
   <script>
-    const APP_VERSION = "v4.0.0";
+    const APP_VERSION = "v4.0.1";
     const DEFAULT_POS = [106.7061, 10.7819];
     const HERE_API_KEY = "dO94H-dgF_Kj_7p6eLK6tHy0Ej7LpQe7DEmduOeUfTU";
     const logs = [];
@@ -350,8 +350,8 @@
             carArrowMesh.position.set(mc.x,mc.y,mc.z);
             carArrowMesh.scale.set(sc,-sc,sc);
             carArrowMesh.rotation.z=currentHeading*Math.PI/180;
-            carArrowMesh.visible=is3D && !(followCar&&(isNavigating||isSimulating));
-            if(facadeMesh)facadeMesh.visible=is3D&&map.getZoom()>=16.5;
+            carArrowMesh.visible=is3D && !(followCar&&driveCameraActive());
+            if(facadeMesh)facadeMesh.visible=EXPERIMENTAL_FACADES&&is3D&&map.getZoom()>=16.5;
             threeCamera.projectionMatrix.fromArray(matrix);
             threeRenderer.resetState();threeRenderer.render(threeScene,threeCamera);
           } catch(err) { if(automotiveReady){automotiveReady=false;ensureGpsMarker();logMsg("3D_ERR",String(err));} }
@@ -372,7 +372,7 @@
         fixedArrow.innerHTML='<svg viewBox="0 0 54 64"><path d="M27 8 L5 53 L27 44 L49 53 L27 8Z" fill="#0866c4" stroke="#073c75" stroke-width="2" stroke-linejoin="round"/><path d="M27 3 L5 45 L27 37 L49 45 Z" fill="#f1faff" stroke="#53b9ff" stroke-width="2" stroke-linejoin="round"/><path d="M27 3 L27 37 L49 45Z" fill="#b9dcf5"/></svg>';
         map.getContainer().appendChild(fixedArrow);
       }
-      const active=followCar&&(isNavigating||isSimulating);
+      const active=followCar&&driveCameraActive();
       fixedArrow.style.display=active?"block":"none";
       fixedArrow.style.top="66%";
       return active;
@@ -496,9 +496,10 @@
     setInterval(()=>{if(trafficVisible)refreshLiveTraffic(false);},2000);
 
     let dayScene=false;
+    const EXPERIMENTAL_FACADES=false;
     let cityDetailIds=[],facadeSourceLayer=null,facadeSource=null,facadeMesh=null,facadeTimer=0,facadeAnchor=null,facadeSignature="";
     function scheduleFacadeRefresh(force=false){
-      if(!map||!facadeSource||!is3D||!threeScene)return;
+      if(!EXPERIMENTAL_FACADES||!map||!facadeSource||!is3D||!threeScene)return;
       const c=map.getCenter();
       if(!force&&facadeAnchor&&simDistance(facadeAnchor,[c.lng,c.lat])<100)return;
       clearTimeout(facadeTimer);facadeTimer=setTimeout(refreshFacadeMesh,180);
@@ -590,11 +591,11 @@
       try { map.setLight({ anchor: "viewport", position: [1.35, 215, 68], intensity: 0.42, color: "#e2eeff" }); } catch (_) {}
       const st = map.getStyle();
       if (!st || !Array.isArray(st.layers)) return;
-      const compact3D = Boolean(isNavigating || isSimulating);
+      const compact3D = driveCameraActive();
       document.body.classList.toggle("driving",compact3D);
       document.body.classList.toggle("day",dayScene);
       for (const lyr of st.layers) {
-        if(lyr.id.startsWith("evcity-"))continue;
+        if(lyr.id.startsWith("evcity-")){if(!EXPERIMENTAL_FACADES)map.setLayoutProperty(lyr.id,"visibility","none");continue;}
         const id = String(lyr.id || "").toLowerCase();
         try {
           if (lyr.type === "background") map.setPaintProperty(lyr.id, "background-color", dayScene?"#d7e0e5":"#172735");
@@ -626,7 +627,7 @@
             );
             map.setPaintProperty(lyr.id, "fill-extrusion-opacity", 1);
             map.setPaintProperty(lyr.id,"fill-extrusion-vertical-gradient",true);
-            addCityRoofDetail(lyr,compact3D);
+            if(EXPERIMENTAL_FACADES)addCityRoofDetail(lyr,compact3D);
           } else if (lyr.type === "symbol") {
             if(!originalPaint.has(lyr.id))originalPaint.set(lyr.id,map.getLayoutProperty(lyr.id,"visibility")||"visible");
             const clutter=/poi|amenity|shop|transit|station|airport/.test(id);
@@ -661,11 +662,13 @@
         }catch(e){logMsg("CITY_DETAIL",String(e));}
       }
     }
+    let freeDrive=false,freeDriveFastFixes=0,freeDriveSlowSince=0;
+    function driveCameraActive(){return isNavigating||isSimulating||freeDrive;}
     let cameraFrame=0, cameraTarget=null, cameraTick=0;
     function stopCameraFollow(){cameraTarget=null;if(cameraFrame)cancelAnimationFrame(cameraFrame);cameraFrame=0;cameraTick=0;}
     function animateFollow(t){
       cameraFrame=0;
-      if(!cameraTarget||!followCar||!(isNavigating||isSimulating))return;
+      if(!cameraTarget||!followCar||!driveCameraActive()){cameraTick=0;return;}
       if(cameraTick&&t-cameraTick<32){cameraFrame=requestAnimationFrame(animateFollow);return;}
       const dt=cameraTick?Math.min(.12,(t-cameraTick)/1000):.033;cameraTick=t;
       const q=cameraTarget, center=map.getCenter(),k=1-Math.exp(-dt*5);
@@ -683,7 +686,7 @@
       ensureGpsMarker();
       if (!map) return;
       try {
-        const driveMode = Boolean(isNavigating || isSimulating);
+        const driveMode = driveCameraActive();
         if (followCar && (Date.now() - manualTouchAt > 3500 || jumpNow || driveMode)) {
           const camOpts = {
             center: currentCarPos,
@@ -711,15 +714,22 @@
       const ts = Number(pos.timestamp) || Date.now();
       if (src !== "sim-gps") { if (Date.now()-ts > 15000 || ts <= lastGpsTime) return; lastGpsTime = ts; }
       const kmh = typeof speed === "number" && speed > 0 ? speed * 3.6 : 0;
+      const previousRealPos=lastRealPos;
+      const rawHeading=Number.isFinite(heading)&&heading>=0?heading:(previousRealPos&&accuracy<=25&&simDistance(previousRealPos,[longitude,latitude])>=Math.max(8,accuracy)?routeBearing(previousRealPos,[longitude,latitude]):null);
       if (src !== "sim-gps") {
         lastRealSpeed=kmh;lastRealPos=[longitude,latitude];
-        if(kmh>=5&&Number.isFinite(heading)&&heading>=0)lastRealHeading=heading;
+        if(kmh>=5&&rawHeading!==null)lastRealHeading=rawHeading;
         hasRealGpsFix=true;
         if(isSimulating)return;
+        const was=freeDrive;
+        if(kmh>=7&&accuracy<=35){freeDriveFastFixes++;freeDriveSlowSince=0;if(freeDriveFastFixes>=2)freeDrive=true;}
+        else if(kmh<3){freeDriveFastFixes=0;if(!freeDriveSlowSince)freeDriveSlowSince=ts;if(ts-freeDriveSlowSince>=20000)freeDrive=false;}
+        else{freeDriveFastFixes=0;freeDriveSlowSince=0;}
+        if(was!==freeDrive)applyCity3DTheme();
       }
       const raw=[longitude,latitude];
       const match=nearestRouteSegment(raw);
-      const gpsHeading=Number.isFinite(heading)&&heading>=0?heading:null;
+      const gpsHeading=rawHeading;
       const headingError=match&&gpsHeading!==null?Math.abs(((match.heading-gpsHeading+540)%360)-180):0;
       const snap=isNavigating&&accuracy<=25&&match&&match.distance<=Math.min(18,Math.max(8,accuracy))&&(kmh<5||headingError<45);
       const displayPos=snap?match.point:raw;
@@ -1119,7 +1129,7 @@
       document.getElementById("btn-follow").classList.add("active");
       if(lastRealPos){
         setCarPosition(lastRealPos,lastRealSpeed,lastRealHeading,true);
-        map.jumpTo({center:lastRealPos,zoom:16.5,pitch:is3D?55:0,bearing:0,padding:{top:0,bottom:0,left:0,right:0}});
+        if(!freeDrive)map.jumpTo({center:lastRealPos,zoom:16.5,pitch:is3D?50:0,bearing:0,padding:{top:0,bottom:0,left:0,right:0}});
         document.getElementById("from-input").value="Vị trí hiện tại ("+lastRealPos[1].toFixed(4)+", "+lastRealPos[0].toFixed(4)+")";
       }else{
         document.getElementById("sheet-sub").textContent="Đang chờ vị trí GPS thực…";
@@ -1149,7 +1159,7 @@
       if (map.getSource("here-traffic-src")) setTrafficLayerOpacity(trafficVisible);
       renderRoutesOnMap();
     });
-    map.on("moveend", () => { if (trafficVisible && !(isNavigating||isSimulating)) refreshLiveTraffic(false); });
+    map.on("moveend", () => { if (trafficVisible && !driveCameraActive()) refreshLiveTraffic(false); });
     map.on("idle",()=>scheduleFacadeRefresh(false));
     setInterval(()=>{if(is3D)scheduleFacadeRefresh(false);},2500);
     map.on("touchstart", () => { manualTouchAt = Date.now(); });
