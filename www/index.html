@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>EVCARHUD 3D Map v3.7.0</title>
+  <title>EVCARHUD 3D Map v3.7.1</title>
   <link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet" />
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
   <script src="https://unpkg.com/three@0.160.0/build/three.min.js"></script>
@@ -252,7 +252,7 @@
   </div>
 
   <script>
-    const APP_VERSION = "v3.7.0";
+    const APP_VERSION = "v3.7.1";
     const DEFAULT_POS = [106.7061, 10.7819];
     const HERE_API_KEY = "dO94H-dgF_Kj_7p6eLK6tHy0Ej7LpQe7DEmduOeUfTU";
     const logs = [];
@@ -339,7 +339,7 @@
           const light=new THREE.DirectionalLight(0xe0f2fe,1.5); light.position.set(-5,-8,15);threeScene.add(light);
           carArrowMesh=createNavigationArrow();threeScene.add(carArrowMesh);
           threeRenderer=new THREE.WebGLRenderer({canvas:m.getCanvas(),context:gl,antialias:false});
-          threeRenderer.autoClear=false; automotiveReady=true;ensureGpsMarker();
+          threeRenderer.autoClear=false; automotiveReady=true;ensureGpsMarker();scheduleFacadeRefresh(true);
         },
         render(gl,matrix) {
           if(!threeRenderer||!carArrowMesh||!threeScene||!threeCamera)return;
@@ -351,12 +351,14 @@
             carArrowMesh.scale.set(sc,-sc,sc);
             carArrowMesh.rotation.z=currentHeading*Math.PI/180;
             carArrowMesh.visible=is3D && !(followCar&&(isNavigating||isSimulating));
+            if(facadeMesh)facadeMesh.visible=is3D&&map.getZoom()>=16.5;
             threeCamera.projectionMatrix.fromArray(matrix);
             threeRenderer.resetState();threeRenderer.render(threeScene,threeCamera);
           } catch(err) { if(automotiveReady){automotiveReady=false;ensureGpsMarker();logMsg("3D_ERR",String(err));} }
         },
         onRemove() {
           if(carArrowMesh)carArrowMesh.traverse(o=>{if(o.geometry)o.geometry.dispose();if(o.material)o.material.dispose();});
+          if(facadeMesh){facadeMesh.geometry.dispose();facadeMesh.material.dispose();facadeMesh=null;}facadeAnchor=null;clearTimeout(facadeTimer);
           if(threeRenderer)threeRenderer.dispose();
           threeRenderer=null;threeScene=null;threeCamera=null;carArrowMesh=null;automotiveReady=false;ensureGpsMarker();
         }
@@ -448,26 +450,113 @@
         setTrafficLayerOpacity(trafficVisible);
       } catch (_) {}
     }
-    async function refreshLiveTraffic(force) {
-      if (!trafficVisible && !force) return;
-      const now = Date.now();
-      if (!force && now - lastTrafficFetchAt < 25000) return;
-      lastTrafficFetchAt = now;
-      try {
-        if (HERE_API_KEY && HERE_API_KEY.trim()) {
-          const b = map && map.getBounds ? map.getBounds() : null;
-          const bbox = b ? [b.getWest().toFixed(4), b.getSouth().toFixed(4), b.getEast().toFixed(4), b.getNorth().toFixed(4)].join(",") : "106.67,10.76,106.75,10.82";
-          const url = "https://data.traffic.hereapi.com/v7/flow?in=bbox:" + bbox + "&locationReferencing=shape&apiKey=" + encodeURIComponent(HERE_API_KEY.trim());
-          const r = await fetch(url);
-          if (r.ok) { applyHereTrafficGeoJson(parseHereFlowToGeoJson(await r.json())); return; }
+    const TRAFFIC_RADIUS_M=3000;
+    let trafficRaw=null,trafficCenter=null,trafficBusy=false,trafficEpoch=0,trafficLastClip=0;
+    // Clip line segments to the actual GPS-centered disk, including crossings.
+    function clipTraffic(fc,center){
+      const features=[],sx=111320*Math.cos(center[1]*Math.PI/180),sy=110574;
+      for(const f of fc.features||[]){
+        const pts=f.geometry.coordinates;
+        let run=[];
+        function flush(){if(run.length>=2)features.push({...f,geometry:{type:"LineString",coordinates:run}});run=[];}
+        for(let i=1;i<pts.length;i++){
+          const a=pts[i-1],b=pts[i],x=(a[0]-center[0])*sx,y=(a[1]-center[1])*sy,dx=(b[0]-a[0])*sx,dy=(b[1]-a[1])*sy;
+          const A=dx*dx+dy*dy,B=2*(x*dx+y*dy),C=x*x+y*y-TRAFFIC_RADIUS_M**2,D=B*B-4*A*C;
+          if(A<1e-8)continue;
+          if(D<0){flush();continue;}
+          const lo=Math.max(0,(-B-Math.sqrt(D))/(2*A)),hi=Math.min(1,(-B+Math.sqrt(D))/(2*A));
+          if(lo>=hi){flush();continue;}
+          const p=[a[0]+(b[0]-a[0])*lo,a[1]+(b[1]-a[1])*lo],q=[a[0]+(b[0]-a[0])*hi,a[1]+(b[1]-a[1])*hi];
+          if(lo>0||!run.length){flush();run=[p];}
+          run.push(q);if(hi<1)flush();
         }
-        const localRes = await fetch("./flow.json");
-        if (localRes.ok) applyHereTrafficGeoJson(parseHereFlowToGeoJson(await localRes.json()));
-      } catch (_) {}
+        flush();
+      }
+      return {type:"FeatureCollection",features};
     }
+    async function refreshLiveTraffic(force=false){
+      if(!trafficVisible||!lastRealPos||!map||!map.isStyleLoaded())return;
+      const now=Date.now(),center=lastRealPos.slice();
+      if(trafficRaw&&now-trafficLastClip>=1500){trafficLastClip=now;applyHereTrafficGeoJson(clipTraffic(trafficRaw,center));}
+      if(trafficBusy||(!force&&now-lastTrafficFetchAt<25000))return;
+      if(!force&&trafficCenter&&simDistance(trafficCenter,center)<250&&now-lastTrafficFetchAt<60000)return;
+      trafficBusy=true;lastTrafficFetchAt=now;const epoch=trafficEpoch;
+      try{
+        const url="https://data.traffic.hereapi.com/v7/flow?in=circle:"+center[1]+","+center[0]+";r=3000&locationReferencing=shape&apiKey="+encodeURIComponent(HERE_API_KEY.trim());
+        const r=await fetch(url,{signal:AbortSignal.timeout(10000)});
+        if(!r.ok)throw Error("HTTP "+r.status);
+        const fc=parseHereFlowToGeoJson(await r.json());
+        if(epoch!==trafficEpoch||!trafficVisible)return;
+        trafficRaw=fc;trafficCenter=center;
+        applyHereTrafficGeoJson(clipTraffic(fc,lastRealPos||center));
+        logMsg("TRAFFIC","Live 3km • "+fc.features.length+" links");
+      }catch(e){logMsg("TRAFFIC_ERR",String(e));if(epoch===trafficEpoch){trafficRaw=null;applyHereTrafficGeoJson({type:"FeatureCollection",features:[]});}}
+      finally{trafficBusy=false;}
+    }
+    setInterval(()=>{if(trafficVisible)refreshLiveTraffic(false);},2000);
 
     let dayScene=false;
-    let cityDetailIds=[];
+    let cityDetailIds=[],facadeSourceLayer=null,facadeSource=null,facadeMesh=null,facadeTimer=0,facadeAnchor=null,facadeSignature="";
+    function scheduleFacadeRefresh(force=false){
+      if(!map||!facadeSource||!is3D||!threeScene)return;
+      const c=map.getCenter();
+      if(!force&&facadeAnchor&&simDistance(facadeAnchor,[c.lng,c.lat])<100)return;
+      clearTimeout(facadeTimer);facadeTimer=setTimeout(refreshFacadeMesh,180);
+    }
+    function refreshFacadeMesh(){
+      if(!map||!threeScene||!facadeSource||!is3D||map.getZoom()<16.5){if(facadeMesh)facadeMesh.visible=false;return;}
+      const center=map.getCenter(),anchor=[center.lng,center.lat],mc=maplibregl.MercatorCoordinate.fromLngLat(anchor),scale=mc.meterInMercatorCoordinateUnits();
+      let fs;try{fs=map.querySourceFeatures(facadeSource,{sourceLayer:facadeSourceLayer});}catch(e){return;}
+      const compact=isNavigating||isSimulating,seen=new Set(),v=[],colors=[],idx=[];
+      let count=0;
+      function quad(a,b,z0,z1,color){
+        const n=v.length/3;v.push(a[0],a[1],z0,b[0],b[1],z0,b[0],b[1],z1,a[0],a[1],z1);
+        idx.push(n,n+1,n+2,n,n+2,n+3);for(let i=0;i<4;i++)colors.push(...color);
+      }
+      function local(p){const q=maplibregl.MercatorCoordinate.fromLngLat(p);return [(q.x-mc.x)/scale,(q.y-mc.y)/scale];}
+      const candidates=[];
+      for(const f of fs){
+        const g=f.geometry,p=f.properties||{};if(!g||!["Polygon","MultiPolygon"].includes(g.type))continue;
+        const h=Math.min(compact?38:65,Number(p.render_height??p.height??7)*(compact?.8:.85));
+        if(!Number.isFinite(h)||h<6)continue;
+        const polys=g.type==="Polygon"?[g.coordinates]:g.coordinates;
+        for(const poly of polys){
+          const ring=poly[0];if(!ring||ring.length<4)continue;
+          const key=JSON.stringify(ring);if(seen.has(key))continue;seen.add(key);
+          const points=ring.map(local),distance=Math.min(...points.map(q=>Math.hypot(...q)));
+          if(distance<420)candidates.push({points,h,distance,base:Number(p.render_min_height??p.min_height??0)||0});
+        }
+      }
+      candidates.sort((a,b)=>a.distance-b.distance);
+      for(const {points,h,base} of candidates.slice(0,90)){
+        let area=0;for(let i=1;i<points.length;i++)area+=points[i-1][0]*points[i][1]-points[i][0]*points[i-1][1];
+        const side=area>0?1:-1;
+        for(let i=1;i<points.length;i++){
+          const a=points[i-1],b=points[i],dx=b[0]-a[0],dy=b[1]-a[1],len=Math.hypot(dx,dy);if(len<3||len>150)continue;
+          const nx=side*dy/len*.22,ny=-side*dx/len*.22;
+          const at=t=>[a[0]+dx*t+nx,a[1]+dy*t+ny];
+          const cols=Math.min(24,Math.max(1,Math.floor(len/3.2))),floors=Math.min(20,Math.floor((h-base)/3.2));
+          for(let row=0;row<floors;row++){
+            const z=base+row*3.2+0.9;if(z+1.55>h-.5)break;
+            for(let col=0;col<cols;col++){
+              const color=dayScene?[.36,.53,.65]:((row+col+i)%7===0?[.56,.65,.69]:[.10,.25,.36]);
+              quad(at((col+.16)/cols),at((col+.84)/cols),z,z+1.55,color);
+              if(idx.length>120000)break;
+            }
+            if(idx.length>120000)break;
+          }
+          if(idx.length>120000)break;
+        }
+        if(idx.length>120000)break;count++;
+      }
+      if(facadeMesh){threeScene.remove(facadeMesh);facadeMesh.geometry.dispose();facadeMesh.material.dispose();facadeMesh=null;}
+      if(v.length){
+        const geo=new THREE.BufferGeometry();geo.setAttribute("position",new THREE.Float32BufferAttribute(v,3));geo.setAttribute("color",new THREE.Float32BufferAttribute(colors,3));geo.setIndex(idx);
+        const mat=new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.DoubleSide,depthWrite:true,polygonOffset:true,polygonOffsetFactor:-1});
+        facadeMesh=new THREE.Mesh(geo,mat);facadeMesh.position.set(mc.x,mc.y,0);facadeMesh.scale.setScalar(scale);facadeMesh.frustumCulled=false;threeScene.add(facadeMesh);
+      }
+      facadeAnchor=anchor;map.triggerRepaint();logMsg("CITY","Facade buildings "+count+" / windows "+idx.length/6);
+    }
     const originalPaint=new Map();
     function applyCity3DTheme() {
       if (!map || !map.getStyle || !map.getStyle()) return;
@@ -526,6 +615,7 @@
     // No invented footprints; decorative height bands are stylized, not survey data.
     function addCityRoofDetail(lyr,compact){
       if(!lyr.source||!lyr["source-layer"])return;
+      facadeSource=lyr.source;facadeSourceLayer=lyr["source-layer"];scheduleFacadeRefresh(true);
       const h=["min",compact?38:65,["*",["coalesce",["get","render_height"],["get","height"],7],compact?.8:.85]];
       const detail=[
         ["roof",0.35,0,dayScene?"#d6e0e5":"#728ca0"]
@@ -1033,6 +1123,8 @@
       renderRoutesOnMap();
     });
     map.on("moveend", () => { if (trafficVisible && !(isNavigating||isSimulating)) refreshLiveTraffic(false); });
+    map.on("idle",()=>scheduleFacadeRefresh(false));
+    setInterval(()=>{if(is3D)scheduleFacadeRefresh(false);},2500);
     map.on("touchstart", () => { manualTouchAt = Date.now(); });
     map.on("mousedown", () => { manualTouchAt = Date.now(); });
 
@@ -1076,10 +1168,10 @@
     };
     document.getElementById("btn-close-route").onclick = closeAllRouteState;
     document.getElementById("btn-traffic").onclick = () => {
-      trafficVisible = !trafficVisible;
+      trafficVisible = !trafficVisible;trafficEpoch++;
       document.getElementById("btn-traffic").classList.toggle("active", trafficVisible);
       setTrafficLayerOpacity(trafficVisible);
-      if (trafficVisible) refreshLiveTraffic(true);
+      if (trafficVisible) refreshLiveTraffic(true);else{trafficRaw=null;trafficCenter=null;applyHereTrafficGeoJson({type:"FeatureCollection",features:[]});}
     };
     document.getElementById("btn-follow").onclick = () => {
       followCar = !followCar; manualTouchAt = 0;
