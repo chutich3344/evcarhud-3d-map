@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>EVCARHUD 3D Map v4.2.1</title>
+  <title>EVCARHUD 3D Map v4.3.0</title>
   <link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet" />
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
   <script src="https://unpkg.com/three@0.160.0/build/three.min.js"></script>
@@ -264,7 +264,7 @@
   </div>
 
   <script>
-    const APP_VERSION = "v4.2.1";
+    const APP_VERSION = "v4.3.0";
     const DEFAULT_POS = [106.7061, 10.7819];
     const HERE_API_KEY = "dO94H-dgF_Kj_7p6eLK6tHy0Ej7LpQe7DEmduOeUfTU";
     const logs = [];
@@ -521,9 +521,9 @@
     const EXPERIMENTAL_FACADES=true;
     let facadeOrigin=null;
     let cityDetailIds=[],facadeSourceLayer=null,facadeSource=null,facadeMesh=null,facadeTimer=0,facadeAnchor=null,facadeSignature="";
-    let qualityTier=3, qualityPenalty=0, qualityLastChange=0, qualityFrameCount=0, qualityWindow=0, qualityMode="auto", renderCount=0, renderFPS=null, renderWindow=performance.now(), cityTriangles=0;
+    let qualityTier=3, qualityPenalty=0, qualityLastChange=0, qualityFrameCount=0, qualityWindow=0, qualityMode="auto", renderCount=0, renderFPS=null, renderWindow=performance.now(), cityTriangles=0, cityTrees=0;
     try{const saved=localStorage.getItem("evcarhud.cityQuality");if(["auto","0","1","2","3"].includes(saved))qualityMode=saved;}catch(e){}
-    function updateQualityStats(){const el=document.getElementById("city-quality-stats");if(el)el.textContent="Đang dùng: "+["Lite","Automotive","High","Premium"][qualityTier]+" • Render: "+(renderFPS===null?"--":renderFPS.toFixed(1))+" FPS • Tam giác chi tiết: "+cityTriangles.toLocaleString("vi-VN");}
+    function updateQualityStats(){const el=document.getElementById("city-quality-stats");if(el)el.textContent="Đang dùng: "+["Lite","Automotive","High","Premium"][qualityTier]+" • Render: "+(renderFPS===null?"--":renderFPS.toFixed(1))+" FPS • Tam giác chi tiết: "+cityTriangles.toLocaleString("vi-VN")+" • Cây: "+cityTrees;}
     setInterval(()=>{const now=performance.now();renderFPS=renderCount*1000/Math.max(1,now-renderWindow);renderWindow=now;renderCount=0;updateQualityStats();},2000);
     function updateCityQuality(){
       const speed=isSimulating?50:lastRealSpeed;
@@ -563,6 +563,7 @@
       let count=0,facadeCount=0;
       const premium=qualityTier>=2;
       const budget=[0,24000,54000,90000][qualityTier];
+      cityTrees=0;
       if(!budget){cityTriangles=0;updateQualityStats();if(facadeMesh){threeScene.remove(facadeMesh);facadeMesh.geometry.dispose();facadeMesh.material.dispose();facadeMesh=null;}facadeAnchor=anchor;map.triggerRepaint();return;}
       function quad(a,b,z0,z1,color){
         const n=v.length/3;v.push(a[0],a[1],z0,b[0],b[1],z0,b[0],b[1],z1,a[0],a[1],z1);
@@ -629,13 +630,56 @@
         }
         if(idx.length>budget)break;count++;
       }
+      // Trees are placed only at mapped tree points or inside mapped park/wood polygons.
+      // Decorative park placement is approximate, never presented as surveyed tree locations.
+      if(qualityTier>=1){
+        const treeLimit=[0,30,70,120][qualityTier], treeSeen=new Set(), treePts=[];
+        function inRing(p,ring){let inside=false;for(let i=0,j=ring.length-1;i<ring.length;j=i++){const a=ring[i],b=ring[j];if(((a[1]>p[1])!==(b[1]>p[1]))&&p[0]<(b[0]-a[0])*(p[1]-a[1])/(b[1]-a[1])+a[0])inside=!inside;}return inside;}
+        function addTree(p){if(!p.every(Number.isFinite)||Math.hypot(...p)>360)return;const k=Math.round(p[0]/5)+","+Math.round(p[1]/5);if(treeSeen.has(k))return;if(candidates.some(c=>inRing(p,c.points)))return;treeSeen.add(k);treePts.push(p);}
+        const layers=(map.getStyle()?.layers||[]).filter(l=>l.source&&l["source-layer"]&&/park|wood|forest|tree|landcover|landuse/i.test(l.id)&&!l.id.startsWith("evcity-"));
+        const sources=new Set();
+        for(const l of layers){
+          const k=l.source+"/"+l["source-layer"];if(sources.has(k))continue;sources.add(k);
+          let features=[];try{features=map.querySourceFeatures(l.source,{sourceLayer:l["source-layer"]});}catch(e){continue;}
+          for(const f of features){
+            const p=f.properties||{},g=f.geometry;if(!g)continue;
+            const cls=[p.class,p.subclass,p.natural,p.leisure,p.landuse,p.type].join(" ").toLowerCase();
+            if(g.type==="Point"&&/\btree\b/.test(cls)){addTree(local(g.coordinates));continue;}
+            if(!/\b(park|wood|forest|garden|recreation_ground)\b/.test(cls))continue;
+            const polys=g.type==="Polygon"?[g.coordinates]:g.type==="MultiPolygon"?g.coordinates:[];
+            for(const poly of polys){
+              if(!poly[0]||poly[0].length<4)continue;
+              const rings=poly.map(r=>r.map(local)),outer=rings[0];
+              const minX=Math.max(-360,Math.min(...outer.map(p=>p[0]))),maxX=Math.min(360,Math.max(...outer.map(p=>p[0]))),minY=Math.max(-360,Math.min(...outer.map(p=>p[1]))),maxY=Math.min(360,Math.max(...outer.map(p=>p[1])));
+              const step=qualityTier===3?18:26;
+              for(let x=Math.ceil(minX/step)*step;x<=maxX;x+=step)for(let y=Math.ceil(minY/step)*step;y<=maxY;y+=step){
+                const pt=[x+Math.sin(x*7+y)*3,y+Math.cos(y*5+x)*3];
+                if(inRing(pt,outer)&&!rings.slice(1).some(r=>inRing(pt,r)))addTree(pt);
+              }
+            }
+          }
+        }
+        treePts.sort((a,b)=>Math.hypot(...a)-Math.hypot(...b));
+        function tri(a,b,c,color){const n=v.length/3;v.push(...a,...b,...c);idx.push(n,n+1,n+2);for(let i=0;i<3;i++)colors.push(...color);}
+        function cone(x,y,z,r,h,shade){const sides=qualityTier>=2?7:5;for(let i=0;i<sides;i++){const a=i*2*Math.PI/sides,b=(i+1)*2*Math.PI/sides;tri([x+Math.cos(a)*r,y+Math.sin(a)*r,z],[x+Math.cos(b)*r,y+Math.sin(b)*r,z],[x,y,z+h],shade.map(c=>c*(.72+.28*(i%3)/2)));}}
+        for(const [x,y] of treePts.slice(0,treeLimit)){
+          if(idx.length>budget+treeLimit*150)break;
+          const h=3.8+Math.abs(Math.sin(x*13+y))*2.2;
+          const bark=dayScene?[.30,.23,.15]:[.19,.15,.11];
+          for(let i=0;i<5;i++){const a=i*2*Math.PI/5,b=(i+1)*2*Math.PI/5;quad([x+.16*Math.cos(a),y+.16*Math.sin(a)],[x+.16*Math.cos(b),y+.16*Math.sin(b)],0,h*.58,bark);}
+          const green=dayScene?[.20,.48,.26]:[.10,.31,.20];
+          cone(x,y,h*.30,h*.40,h*.65,green);
+          if(qualityTier>=2)cone(x,y,h*.58,h*.29,h*.50,green.map(c=>c*1.16));
+          cityTrees++;
+        }
+      }
       if(facadeMesh){threeScene.remove(facadeMesh);facadeMesh.geometry.dispose();facadeMesh.material.dispose();facadeMesh=null;}
       if(v.length){
         const geo=new THREE.BufferGeometry();geo.setAttribute("position",new THREE.Float32BufferAttribute(v,3));geo.setAttribute("color",new THREE.Float32BufferAttribute(colors,3));geo.setIndex(idx);
         const mat=new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.DoubleSide,depthWrite:true,polygonOffset:false});
         facadeMesh=new THREE.Mesh(geo,mat);facadeOrigin={x:mc.x,y:mc.y,scale};facadeMesh.position.set(0,0,0);facadeMesh.scale.setScalar(1);facadeMesh.frustumCulled=false;threeScene.add(facadeMesh);
       }
-      cityTriangles=idx.length/3;updateQualityStats();facadeAnchor=count?anchor:null;map.triggerRepaint();logMsg("CITY","V4 "+(premium?"Premium":"Automotive")+" buildings "+count+" / windows "+facadeCount+" / triangles "+idx.length/3);
+      cityTriangles=idx.length/3;updateQualityStats();facadeAnchor=(count||cityTrees)?anchor:null;map.triggerRepaint();logMsg("CITY","V4 "+(premium?"Premium":"Automotive")+" buildings "+count+" / windows "+facadeCount+" / triangles "+idx.length/3);
     }
     const originalPaint=new Map();
     function applyCity3DTheme() {
