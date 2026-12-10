@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>EVCARHUD 3D Map v4.1.0</title>
+  <title>EVCARHUD 3D Map v4.1.1</title>
   <link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet" />
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
   <script src="https://unpkg.com/three@0.160.0/build/three.min.js"></script>
@@ -252,7 +252,7 @@
   </div>
 
   <script>
-    const APP_VERSION = "v4.1.0";
+    const APP_VERSION = "v4.1.1";
     const DEFAULT_POS = [106.7061, 10.7819];
     const HERE_API_KEY = "dO94H-dgF_Kj_7p6eLK6tHy0Ej7LpQe7DEmduOeUfTU";
     const logs = [];
@@ -509,6 +509,31 @@
     const EXPERIMENTAL_FACADES=true;
     let facadeOrigin=null;
     let cityDetailIds=[],facadeSourceLayer=null,facadeSource=null,facadeMesh=null,facadeTimer=0,facadeAnchor=null,facadeSignature="";
+    let qualityTier=3, qualityPenalty=0, qualityLastChange=0, qualityFrameCount=0, qualityWindow=0;
+    function updateCityQuality(){
+      const speed=isSimulating?50:lastRealSpeed;
+      const target=speed>=80?0:speed>=30?1:speed>=3?2:3;
+      const next=Math.max(0,target-qualityPenalty);
+      if(next!==qualityTier&&Date.now()-qualityLastChange>4000){
+        qualityTier=next;qualityLastChange=Date.now();scheduleFacadeRefresh(true);
+        logMsg("CITY_QUALITY",["Lite","Automotive","High","Premium"][next]);
+      }
+    }
+    function measureCityFrame(){
+      const now=performance.now();
+      if(!qualityWindow)qualityWindow=now;
+      qualityFrameCount++;
+      if(now-qualityWindow>=5000){
+        const fps=qualityFrameCount*1000/(now-qualityWindow);
+        qualityFrameCount=0;qualityWindow=now;
+        if(driveCameraActive()&&document.visibilityState==="visible"){
+          if(fps<22)qualityPenalty=Math.min(2,qualityPenalty+1);
+          else if(fps>=29)qualityPenalty=Math.max(0,qualityPenalty-1);
+          updateCityQuality();
+        }
+      }
+    }
+    setInterval(()=>{if(map&&document.visibilityState==="visible")updateCityQuality();},2000);
     function scheduleFacadeRefresh(force=false){
       if(!EXPERIMENTAL_FACADES||!map||!facadeSource||!is3D||!threeScene)return;
       const c=map.getCenter();
@@ -521,8 +546,9 @@
       let fs;try{fs=map.querySourceFeatures(facadeSource,{sourceLayer:facadeSourceLayer});}catch(e){return;}
       const compact=driveCameraActive(),seen=new Set(),v=[],colors=[],idx=[];
       let count=0,facadeCount=0;
-      const premium=!compact;
-      const budget=premium?90000:36000;
+      const premium=qualityTier>=2;
+      const budget=[0,24000,54000,90000][qualityTier];
+      if(!budget){if(facadeMesh){threeScene.remove(facadeMesh);facadeMesh.geometry.dispose();facadeMesh.material.dispose();facadeMesh=null;}facadeAnchor=anchor;map.triggerRepaint();return;}
       function quad(a,b,z0,z1,color){
         const n=v.length/3;v.push(a[0],a[1],z0,b[0],b[1],z0,b[0],b[1],z1,a[0],a[1],z1);
         idx.push(n,n+1,n+2,n,n+2,n+3);for(let i=0;i<4;i++)colors.push(...color);
@@ -550,7 +576,7 @@
         }
       }
       candidates.sort((a,b)=>a.distance-b.distance);
-      for(const {points,h,base} of candidates.slice(0,premium?65:40)){
+      for(const {points,h,base} of candidates.slice(0,[0,25,45,65][qualityTier])){
         let area=0;for(let i=1;i<points.length;i++)area+=points[i-1][0]*points[i][1]-points[i][0]*points[i-1][1];
         const side=area>0?1:-1;
         for(let i=1;i<points.length;i++){
@@ -679,9 +705,9 @@
     function stopCameraFollow(){cameraTarget=null;if(cameraFrame)cancelAnimationFrame(cameraFrame);cameraFrame=0;cameraTick=0;}
     function animateFollow(t){
       cameraFrame=0;
-      if(!cameraTarget||!followCar||!driveCameraActive()){cameraTick=0;return;}
+      if(!cameraTarget||!followCar||!driveCameraActive()){cameraTick=0;qualityWindow=0;qualityFrameCount=0;return;}
       if(cameraTick&&t-cameraTick<32){cameraFrame=requestAnimationFrame(animateFollow);return;}
-      const dt=cameraTick?Math.min(.12,(t-cameraTick)/1000):.033;cameraTick=t;
+      const dt=cameraTick?Math.min(.12,(t-cameraTick)/1000):.033;cameraTick=t;measureCityFrame();
       const q=cameraTarget, center=map.getCenter(),k=1-Math.exp(-dt*5);
       const delta=((q.bearing-map.getBearing()+540)%360)-180;
       const turn=Math.sign(delta)*Math.min(Math.abs(delta)*k,48*dt);
