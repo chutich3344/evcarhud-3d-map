@@ -42,34 +42,33 @@ jobs:
         run: |
           node -e '
             const fs = require("fs");
-            const path = require("path");
             const p = "android/app/build.gradle";
             let g = fs.readFileSync(p, "utf8");
-            const verCode = process.env.GITHUB_RUN_NUMBER || "100";
+            const verCode = process.env.GITHUB_RUN_NUMBER;
+            const verName = JSON.parse(fs.readFileSync("package.json","utf8")).version;
+            if (!/^\d+$/.test(verCode) || !/^\d+\.\d+\.\d+$/.test(verName)) throw Error("Invalid version");
             g = g.replace(/versionCode\s+\d+/, "versionCode " + verCode);
-
-            if (process.env.KEYSTORE_BASE64 && process.env.KEYSTORE_BASE64.trim().length > 20) {
-              const ksBuf = Buffer.from(process.env.KEYSTORE_BASE64.replace(/\s+/g, ""), "base64");
-              fs.writeFileSync("android/app/release.keystore", ksBuf);
-              const sp = (process.env.STORE_PASSWORD || "android").replace(/\\/g, "\\\\").replace(/"/g, "\\\"");
-              const ka = (process.env.KEY_ALIAS || "key0").replace(/\\/g, "\\\\").replace(/"/g, "\\\"");
-              const kp = (process.env.KEY_PASSWORD || "android").replace(/\\/g, "\\\\").replace(/"/g, "\\\"");
-              const signCfg = [
-                "signingConfigs {",
-                "        release {",
-                "            storeFile file(\"release.keystore\")",
-                "            storePassword \"" + sp + "\"",
-                "            keyAlias \"" + ka + "\"",
-                "            keyPassword \"" + kp + "\"",
-                "        }",
-                "    }",
-                "    buildTypes {"
-              ].join("\n");
-              if (g.includes("buildTypes {")) {
-                g = g.replace("buildTypes {", signCfg);
-                g = g.replace(/debug\s*\{/, "debug {\n            signingConfig signingConfigs.release");
-              }
+            g = g.replace(/versionName\s+["][^"]+["]/, "versionName \"" + verName + "\"");
+            for (const k of ["KEYSTORE_BASE64","STORE_PASSWORD","KEY_ALIAS","KEY_PASSWORD"]) {
+              if (!process.env[k] || !process.env[k].trim()) throw Error("Missing signing secret: " + k);
             }
+            const ksBuf = Buffer.from(process.env.KEYSTORE_BASE64.replace(/\s+/g, ""), "base64");
+            if (ksBuf.length < 100) throw Error("Invalid keystore");
+            fs.writeFileSync("android/app/release.keystore", ksBuf);
+            if (!g.includes("buildTypes {")) throw Error("Missing buildTypes");
+            const signCfg = [
+              "signingConfigs {",
+              "        release {",
+              "            storeFile file(\"release.keystore\")",
+              "            storePassword System.getenv(\"STORE_PASSWORD\")",
+              "            keyAlias System.getenv(\"KEY_ALIAS\")",
+              "            keyPassword System.getenv(\"KEY_PASSWORD\")",
+              "        }",
+              "    }",
+              "    buildTypes {",
+              "        debug { signingConfig signingConfigs.release }"
+            ].join("\n");
+            g = g.replace("buildTypes {", signCfg);
             fs.writeFileSync(p, g);
           '
       - name: Ensure Android GPS permissions in Manifest
@@ -95,8 +94,24 @@ jobs:
 
 
       - name: Build Signed APK
+        env:
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         working-directory: android
         run: chmod +x gradlew && ./gradlew assembleDebug
+
+      - name: Verify APK signer
+        env:
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)"
+          "$APKSIGNER" verify --print-certs android/app/build/outputs/apk/debug/app-debug.apk | tee /tmp/apk-signer.txt
+          EXPECTED="$(keytool -exportcert -keystore android/app/release.keystore -storepass:env STORE_PASSWORD -alias "$KEY_ALIAS" | sha256sum | cut -d" " -f1)"
+          ACTUAL="$(awk -F": " '/Signer #1 certificate SHA-256 digest/ {print $2; exit}' /tmp/apk-signer.txt)"
+          test -n "$ACTUAL" && test "$EXPECTED" = "$ACTUAL"
 
       - name: Prepare APK with version tag
         id: pkg
