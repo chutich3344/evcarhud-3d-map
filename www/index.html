@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>EVCARHUD 3D Map v4.2.0</title>
+  <title>EVCARHUD 3D Map v4.2.1</title>
   <link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet" />
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
   <script src="https://unpkg.com/three@0.160.0/build/three.min.js"></script>
@@ -211,6 +211,13 @@
   <div id="road-banner" class="road-banner"></div>
 
   <div id="gear-drawer" class="gear-drawer">
+    <section style="margin:8px 0 12px;padding:10px;border:1px solid #52677b;border-radius:10px">
+      <label for="city-quality">Chất lượng 3D</label>
+      <select id="city-quality" style="width:100%;margin:8px 0;padding:10px;background:#24374b;color:white;border-radius:8px">
+      <option value="auto">Auto – tự điều chỉnh</option><option value="0">Lite</option><option value="1">Automotive</option><option value="2">High</option><option value="3">Premium – test tối đa</option></select>
+      <div id="city-quality-stats" style="font-size:12px;line-height:1.6">Chờ thông số render…</div>
+      <small>Chỉ chỉnh khi xe đứng yên. FPS là số khung MapLibre render, không phải FPS GPU đo trực tiếp. Nhiệt độ: chưa hỗ trợ.</small>
+    </section>
     <div class="drawer-head">
       <strong style="font-size:13px;">⚙ CÀI ĐẶT · QUYỀN GPS · AUTO-LOG (v3.6.0)</strong>
       <button type="button" id="btn-drawer-close" class="btn-close">Đóng</button>
@@ -257,7 +264,7 @@
   </div>
 
   <script>
-    const APP_VERSION = "v4.2.0";
+    const APP_VERSION = "v4.2.1";
     const DEFAULT_POS = [106.7061, 10.7819];
     const HERE_API_KEY = "dO94H-dgF_Kj_7p6eLK6tHy0Ej7LpQe7DEmduOeUfTU";
     const logs = [];
@@ -514,13 +521,16 @@
     const EXPERIMENTAL_FACADES=true;
     let facadeOrigin=null;
     let cityDetailIds=[],facadeSourceLayer=null,facadeSource=null,facadeMesh=null,facadeTimer=0,facadeAnchor=null,facadeSignature="";
-    let qualityTier=3, qualityPenalty=0, qualityLastChange=0, qualityFrameCount=0, qualityWindow=0;
+    let qualityTier=3, qualityPenalty=0, qualityLastChange=0, qualityFrameCount=0, qualityWindow=0, qualityMode="auto", renderCount=0, renderFPS=null, renderWindow=performance.now(), cityTriangles=0;
+    try{const saved=localStorage.getItem("evcarhud.cityQuality");if(["auto","0","1","2","3"].includes(saved))qualityMode=saved;}catch(e){}
+    function updateQualityStats(){const el=document.getElementById("city-quality-stats");if(el)el.textContent="Đang dùng: "+["Lite","Automotive","High","Premium"][qualityTier]+" • Render: "+(renderFPS===null?"--":renderFPS.toFixed(1))+" FPS • Tam giác chi tiết: "+cityTriangles.toLocaleString("vi-VN");}
+    setInterval(()=>{const now=performance.now();renderFPS=renderCount*1000/Math.max(1,now-renderWindow);renderWindow=now;renderCount=0;updateQualityStats();},2000);
     function updateCityQuality(){
       const speed=isSimulating?50:lastRealSpeed;
       const target=speed>=80?0:speed>=30?1:speed>=3?2:3;
-      const next=Math.max(0,target-qualityPenalty);
-      if(next!==qualityTier&&Date.now()-qualityLastChange>4000){
-        qualityTier=next;qualityLastChange=Date.now();scheduleFacadeRefresh(true);
+      const next=qualityMode==="auto"?Math.max(0,target-qualityPenalty):Number(qualityMode);
+      if(next!==qualityTier&&(qualityMode!=="auto"||Date.now()-qualityLastChange>4000)){
+        qualityTier=next;qualityLastChange=Date.now();scheduleFacadeRefresh(true);updateQualityStats();
         logMsg("CITY_QUALITY",["Lite","Automotive","High","Premium"][next]);
       }
     }
@@ -531,7 +541,7 @@
       if(now-qualityWindow>=5000){
         const fps=qualityFrameCount*1000/(now-qualityWindow);
         qualityFrameCount=0;qualityWindow=now;
-        if(driveCameraActive()&&document.visibilityState==="visible"){
+        if(qualityMode==="auto"&&driveCameraActive()&&document.visibilityState==="visible"){
           if(fps<22)qualityPenalty=Math.min(2,qualityPenalty+1);
           else if(fps>=29)qualityPenalty=Math.max(0,qualityPenalty-1);
           updateCityQuality();
@@ -553,7 +563,7 @@
       let count=0,facadeCount=0;
       const premium=qualityTier>=2;
       const budget=[0,24000,54000,90000][qualityTier];
-      if(!budget){if(facadeMesh){threeScene.remove(facadeMesh);facadeMesh.geometry.dispose();facadeMesh.material.dispose();facadeMesh=null;}facadeAnchor=anchor;map.triggerRepaint();return;}
+      if(!budget){cityTriangles=0;updateQualityStats();if(facadeMesh){threeScene.remove(facadeMesh);facadeMesh.geometry.dispose();facadeMesh.material.dispose();facadeMesh=null;}facadeAnchor=anchor;map.triggerRepaint();return;}
       function quad(a,b,z0,z1,color){
         const n=v.length/3;v.push(a[0],a[1],z0,b[0],b[1],z0,b[0],b[1],z1,a[0],a[1],z1);
         idx.push(n,n+1,n+2,n,n+2,n+3);for(let i=0;i<4;i++)colors.push(...color);
@@ -625,7 +635,7 @@
         const mat=new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.DoubleSide,depthWrite:true,polygonOffset:false});
         facadeMesh=new THREE.Mesh(geo,mat);facadeOrigin={x:mc.x,y:mc.y,scale};facadeMesh.position.set(0,0,0);facadeMesh.scale.setScalar(1);facadeMesh.frustumCulled=false;threeScene.add(facadeMesh);
       }
-      facadeAnchor=count?anchor:null;map.triggerRepaint();logMsg("CITY","V4 "+(premium?"Premium":"Automotive")+" buildings "+count+" / windows "+facadeCount+" / triangles "+idx.length/3);
+      cityTriangles=idx.length/3;updateQualityStats();facadeAnchor=count?anchor:null;map.triggerRepaint();logMsg("CITY","V4 "+(premium?"Premium":"Automotive")+" buildings "+count+" / windows "+facadeCount+" / triangles "+idx.length/3);
     }
     const originalPaint=new Map();
     function applyCity3DTheme() {
@@ -785,7 +795,7 @@
       if (fromInp) fromInp.value = "Vị trí hiện tại (" + latitude.toFixed(4) + ", " + longitude.toFixed(4) + ")";
 
       const drawer = document.getElementById("gear-drawer");
-      if (drawer && drawer.classList.contains("show")) {
+      if (drawer && drawer.classList.contains("show") && kmh>=3) {
         drawer.classList.remove("show");
       }
 
@@ -1277,6 +1287,7 @@
       renderRoutesOnMap();
     });
     map.on("moveend", () => { if (trafficVisible && !driveCameraActive()) refreshLiveTraffic(false); });
+    map.on("render",()=>{renderCount++;});
     map.on("idle",()=>scheduleFacadeRefresh(false));
     setInterval(()=>{if(is3D)scheduleFacadeRefresh(false);},2500);
     map.on("touchstart", () => { manualTouchAt = Date.now(); });
@@ -1343,6 +1354,8 @@
     const themeBtn=document.createElement("button");themeBtn.className="tool-btn";themeBtn.textContent="☀";themeBtn.title="Ngày / đêm";document.querySelector(".right-tools").appendChild(themeBtn);
     themeBtn.onclick=()=>{dayScene=!dayScene;themeBtn.textContent=dayScene?"☾":"☀";applyCity3DTheme();};
     document.getElementById("btn-north").onclick = () => { try { map.easeTo({ bearing: 0, duration: 300 }); } catch (_) {} };
+    const qualitySelect=document.getElementById("city-quality");qualitySelect.value=qualityMode;
+    qualitySelect.onchange=()=>{if(lastRealSpeed>=3&&!isSimulating){qualitySelect.value=qualityMode;return;}qualityMode=qualitySelect.value;qualityPenalty=0;qualityLastChange=0;try{localStorage.setItem("evcarhud.cityQuality",qualityMode);}catch(e){}updateCityQuality();updateQualityStats();};
     document.getElementById("btn-gear").onclick = () => document.getElementById("gear-drawer").classList.toggle("show");
     document.getElementById("btn-drawer-close").onclick = () => document.getElementById("gear-drawer").classList.remove("show");
     document.getElementById("btn-req-gps").onclick = () => requestPermissionsAndStartGPS();
