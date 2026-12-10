@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>EVCARHUD 3D Map v4.0.1</title>
+  <title>EVCARHUD 3D Map v4.1.0</title>
   <link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet" />
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
   <script src="https://unpkg.com/three@0.160.0/build/three.min.js"></script>
@@ -252,7 +252,7 @@
   </div>
 
   <script>
-    const APP_VERSION = "v4.0.1";
+    const APP_VERSION = "v4.1.0";
     const DEFAULT_POS = [106.7061, 10.7819];
     const HERE_API_KEY = "dO94H-dgF_Kj_7p6eLK6tHy0Ej7LpQe7DEmduOeUfTU";
     const logs = [];
@@ -352,8 +352,18 @@
             carArrowMesh.rotation.z=currentHeading*Math.PI/180;
             carArrowMesh.visible=is3D && !(followCar&&driveCameraActive());
             if(facadeMesh)facadeMesh.visible=EXPERIMENTAL_FACADES&&is3D&&map.getZoom()>=16.5;
+            // Render local city geometry with translation composed on CPU in double precision.
+            // Never send absolute Mercator coordinates of tiny facade details to GPU.
+            const showArrow=carArrowMesh.visible,showCity=Boolean(facadeMesh&&facadeMesh.visible&&facadeOrigin);
             threeCamera.projectionMatrix.fromArray(matrix);
+            if(facadeMesh)facadeMesh.visible=false;
             threeRenderer.resetState();threeRenderer.render(threeScene,threeCamera);
+            if(showCity){
+              carArrowMesh.visible=false;facadeMesh.visible=true;
+              threeCamera.projectionMatrix.fromArray(matrix).multiply(new THREE.Matrix4().makeTranslation(facadeOrigin.x,facadeOrigin.y,0)).multiply(new THREE.Matrix4().makeScale(facadeOrigin.scale,facadeOrigin.scale,facadeOrigin.scale));
+              threeRenderer.resetState();threeRenderer.render(threeScene,threeCamera);
+              carArrowMesh.visible=showArrow;
+            }
           } catch(err) { if(automotiveReady){automotiveReady=false;ensureGpsMarker();logMsg("3D_ERR",String(err));} }
         },
         onRemove() {
@@ -496,7 +506,8 @@
     setInterval(()=>{if(trafficVisible)refreshLiveTraffic(false);},2000);
 
     let dayScene=false;
-    const EXPERIMENTAL_FACADES=false;
+    const EXPERIMENTAL_FACADES=true;
+    let facadeOrigin=null;
     let cityDetailIds=[],facadeSourceLayer=null,facadeSource=null,facadeMesh=null,facadeTimer=0,facadeAnchor=null,facadeSignature="";
     function scheduleFacadeRefresh(force=false){
       if(!EXPERIMENTAL_FACADES||!map||!facadeSource||!is3D||!threeScene)return;
@@ -508,10 +519,10 @@
       if(!map||!threeScene||!facadeSource||!is3D||map.getZoom()<16.5){if(facadeMesh)facadeMesh.visible=false;return;}
       const center=map.getCenter(),anchor=[center.lng,center.lat],mc=maplibregl.MercatorCoordinate.fromLngLat(anchor),scale=mc.meterInMercatorCoordinateUnits();
       let fs;try{fs=map.querySourceFeatures(facadeSource,{sourceLayer:facadeSourceLayer});}catch(e){return;}
-      const compact=isNavigating||isSimulating,seen=new Set(),v=[],colors=[],idx=[];
+      const compact=driveCameraActive(),seen=new Set(),v=[],colors=[],idx=[];
       let count=0,facadeCount=0;
       const premium=!compact;
-      const budget=premium?180000:75000;
+      const budget=premium?90000:36000;
       function quad(a,b,z0,z1,color){
         const n=v.length/3;v.push(a[0],a[1],z0,b[0],b[1],z0,b[0],b[1],z1,a[0],a[1],z1);
         idx.push(n,n+1,n+2,n,n+2,n+3);for(let i=0;i<4;i++)colors.push(...color);
@@ -533,7 +544,7 @@
         const polys=g.type==="Polygon"?[g.coordinates]:g.coordinates;
         for(const poly of polys){
           const ring=poly[0];if(!ring||ring.length<4)continue;
-          const key=JSON.stringify(ring);if(seen.has(key))continue;seen.add(key);
+          const key=ring.map(p=>p.map(n=>Number(n).toFixed(6)).join(",")).sort().join(";");if(seen.has(key))continue;seen.add(key);
           const points=ring.map(local),distance=Math.min(...points.map(q=>Math.hypot(...q)));
           if(distance<420)candidates.push({points,h,distance,base:Number(p.render_min_height??p.min_height??0)||0});
         }
@@ -545,10 +556,10 @@
         for(let i=1;i<points.length;i++){
           const a=points[i-1],b=points[i],dx=b[0]-a[0],dy=b[1]-a[1],len=Math.hypot(dx,dy);if(len<3||len>150)continue;
           const nx=side*dy/len,ny=-side*dx/len;
-          const at=(t,offset=.42)=>[a[0]+dx*t+nx*offset,a[1]+dy*t+ny*offset];
+          const at=(t,offset=.65)=>[a[0]+dx*t+nx*offset,a[1]+dy*t+ny*offset];
           const stone=dayScene?[.58,.65,.69]:[.32,.43,.53],trim=dayScene?[.78,.81,.83]:[.52,.64,.74];
           // Wall surface stands outside the vector extrusion, preventing coplanar depth flicker.
-          quad(at(.01,.29),at(.99,.29),Math.max(0,base),h-.08,stone);
+          // Keep native building wall; no overlapping full facade plane.
           slab(at(0,.31),at(1,.31),nx,ny,h+.22,.24,premium?.55:.26,trim);
           const cols=Math.min(24,Math.max(1,Math.floor(len/3.2))),floors=Math.min(20,Math.floor((h-base)/3.2));
           for(let row=0;row<floors;row++){
@@ -558,10 +569,10 @@
               const lit=!dayScene&&(row*11+col*7+i)%13<3;
               const color=lit?[.92,.69,.35]:dayScene?[.22,.41,.54]:[.065,.17,.25];
               const l=(col+.12)/cols,r=(col+.88)/cols,mid=(l+r)/2;
-              quad(at(l,.34),at(r,.34),z-.14,z+1.80,trim);
-              quad(at(l+.025/cols,.48),at(r-.025/cols,.48),z,z+1.55,color);
+              quad(at(l,.65),at(r,.65),z-.14,z+1.80,trim);
+              quad(at(l+.025/cols,.83),at(r-.025/cols,.83),z,z+1.55,color);
               if(premium){
-                quad(at(mid-.018/cols,.50),at(mid+.018/cols,.50),z,z+1.55,trim);
+                quad(at(mid-.018/cols,.91),at(mid+.018/cols,.91),z,z+1.55,trim);
                 if(h>=12&&i%2===0&&row%2===0){
                   slab(at(l,.42),at(r,.42),nx,ny,z-.12,.18,1.0,trim);
                   quad(at(l,1.40),at(r,1.40),z-.10,z+.65,[.24,.43,.55]);
@@ -580,8 +591,8 @@
       if(facadeMesh){threeScene.remove(facadeMesh);facadeMesh.geometry.dispose();facadeMesh.material.dispose();facadeMesh=null;}
       if(v.length){
         const geo=new THREE.BufferGeometry();geo.setAttribute("position",new THREE.Float32BufferAttribute(v,3));geo.setAttribute("color",new THREE.Float32BufferAttribute(colors,3));geo.setIndex(idx);
-        const mat=new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.DoubleSide,depthWrite:true,polygonOffset:true,polygonOffsetFactor:-1});
-        facadeMesh=new THREE.Mesh(geo,mat);facadeMesh.position.set(mc.x,mc.y,0);facadeMesh.scale.setScalar(scale);facadeMesh.frustumCulled=false;threeScene.add(facadeMesh);
+        const mat=new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.DoubleSide,depthWrite:true,polygonOffset:false});
+        facadeMesh=new THREE.Mesh(geo,mat);facadeOrigin={x:mc.x,y:mc.y,scale};facadeMesh.position.set(0,0,0);facadeMesh.scale.setScalar(1);facadeMesh.frustumCulled=false;threeScene.add(facadeMesh);
       }
       facadeAnchor=count?anchor:null;map.triggerRepaint();logMsg("CITY","V4 "+(premium?"Premium":"Automotive")+" buildings "+count+" / windows "+facadeCount+" / triangles "+idx.length/3);
     }
@@ -595,7 +606,7 @@
       document.body.classList.toggle("driving",compact3D);
       document.body.classList.toggle("day",dayScene);
       for (const lyr of st.layers) {
-        if(lyr.id.startsWith("evcity-")){if(!EXPERIMENTAL_FACADES)map.setLayoutProperty(lyr.id,"visibility","none");continue;}
+        if(lyr.id.startsWith("evcity-")){map.setLayoutProperty(lyr.id,"visibility","none");continue;}
         const id = String(lyr.id || "").toLowerCase();
         try {
           if (lyr.type === "background") map.setPaintProperty(lyr.id, "background-color", dayScene?"#d7e0e5":"#172735");
@@ -627,7 +638,7 @@
             );
             map.setPaintProperty(lyr.id, "fill-extrusion-opacity", 1);
             map.setPaintProperty(lyr.id,"fill-extrusion-vertical-gradient",true);
-            if(EXPERIMENTAL_FACADES)addCityRoofDetail(lyr,compact3D);
+            if(EXPERIMENTAL_FACADES&&lyr.source&&lyr["source-layer"]){facadeSource=lyr.source;facadeSourceLayer=lyr["source-layer"];scheduleFacadeRefresh(true);}
           } else if (lyr.type === "symbol") {
             if(!originalPaint.has(lyr.id))originalPaint.set(lyr.id,map.getLayoutProperty(lyr.id,"visibility")||"visible");
             const clutter=/poi|amenity|shop|transit|station|airport/.test(id);
