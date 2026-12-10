@@ -302,49 +302,61 @@
     window.addEventListener("resize", positionRoadBanner);
     if (typeof ResizeObserver !== "undefined") { const panel = document.querySelector(".top-panel"); if (panel) new ResizeObserver(positionRoadBanner).observe(panel); }
 
-    function createArrowGeo() {
-      const shape = new THREE.Shape();
-      shape.moveTo(0, 3.2);
-      shape.lineTo(1.9, -2.0);
-      shape.lineTo(0, -1.0);
-      shape.lineTo(-1.9, -2.0);
-      shape.closePath();
-      const geo = new THREE.ExtrudeGeometry(shape, { depth: 0.55, bevelEnabled: false });
-      geo.rotateX(-Math.PI / 2);
-      return geo;
+    // Automotive low-poly SUV. Local axes: x right, y forward (north after
+    // Mercator Y reflection), z up. Geometry is allocated once per style.
+    let automotiveReady = false;
+    function createAutomotiveCar() {
+      const g = new THREE.Group();
+      const material = (color, extra={}) => new THREE.MeshStandardMaterial({color, roughness:0.72, ...extra});
+      const body=material(0xdce5ef), glass=material(0x263e55), black=material(0x111827),
+            red=material(0xff3030,{emissive:0xff1515,emissiveIntensity:0.55}),
+            white=material(0xdff7ff,{emissive:0x9edfff,emissiveIntensity:0.35});
+      const box=(w,l,h,x,y,z,m)=>{const mesh=new THREE.Mesh(new THREE.BoxGeometry(w,l,h),m);mesh.position.set(x,y,z);g.add(mesh);return mesh;};
+      box(1.92,4.65,0.68,0,0,0.75,body);
+      box(1.64,2.45,0.63,0,-0.18,1.39,glass);
+      box(1.68,2.12,0.12,0,-0.18,1.76,body);
+      box(1.86,0.22,0.28,0,-2.29,0.51,black);
+      box(1.86,0.22,0.28,0,2.29,0.51,black);
+      for(const x of [-0.73,0.73]) {
+        box(0.42,0.09,0.15,x,-2.37,1.0,red);
+        box(0.42,0.09,0.15,x,2.37,1.0,white);
+      }
+      for(const x of [-0.92,0.92]) for(const y of [-1.48,1.48]){
+        const wheel=new THREE.Mesh(new THREE.CylinderGeometry(0.37,0.37,0.26,12),black);
+        wheel.rotation.z=Math.PI/2; wheel.position.set(x,y,0.42); g.add(wheel);
+      }
+      return g;
     }
 
     function initThreeLayer() {
       return {
-        id: "evcarhud-3d-arrow-layer",
-        type: "custom",
-        renderingMode: "3d",
-        onAdd(m, gl) {
-          threeScene = new THREE.Scene();
-          threeCamera = new THREE.Camera();
-          threeScene.add(new THREE.AmbientLight(0xffffff, 1.55));
-          const dir = new THREE.DirectionalLight(0xe0f2fe, 1.35);
-          dir.position.set(0, 90, 60);
-          threeScene.add(dir);
-          carArrowMesh = new THREE.Mesh(createArrowGeo(), new THREE.MeshStandardMaterial({
-            color: "#22c55e", emissive: "#16a34a", emissiveIntensity: 0.72
-          }));
-          threeScene.add(carArrowMesh);
-          threeRenderer = new THREE.WebGLRenderer({ canvas: m.getCanvas(), context: gl, antialias: true });
-          threeRenderer.autoClear = false;
+        id:"evcarhud-3d-arrow-layer", type:"custom", renderingMode:"3d",
+        onAdd(m,gl) {
+          threeScene=new THREE.Scene(); threeCamera=new THREE.Camera();
+          threeScene.add(new THREE.AmbientLight(0xffffff,1.45));
+          const light=new THREE.DirectionalLight(0xe0f2fe,1.5); light.position.set(-5,-8,15);threeScene.add(light);
+          carArrowMesh=createAutomotiveCar();threeScene.add(carArrowMesh);
+          threeRenderer=new THREE.WebGLRenderer({canvas:m.getCanvas(),context:gl,antialias:false});
+          threeRenderer.autoClear=false; automotiveReady=true;ensureGpsMarker();
         },
-        render(gl, matrix) {
-          if (!threeRenderer || !threeScene || !carArrowMesh) return;
+        render(gl,matrix) {
+          if(!threeRenderer||!carArrowMesh||!threeScene||!threeCamera)return;
           try {
-            const mc = maplibregl.MercatorCoordinate.fromLngLat(currentCarPos, 1.6);
-            const sc = mc.meterInMercatorCoordinateUnits() * 1.65;
-            carArrowMesh.position.set(mc.x, mc.y, mc.z);
-            carArrowMesh.scale.set(sc, sc, sc);
-            carArrowMesh.rotation.y = (-currentHeading * Math.PI) / 180;
-            threeCamera.projectionMatrix = new THREE.Matrix4().fromArray(matrix);
-            threeRenderer.resetState();
-            threeRenderer.render(threeScene, threeCamera);
-          } catch (_) {}
+            const mc=maplibregl.MercatorCoordinate.fromLngLat(currentCarPos,0.15);
+            // Enlarge the icon for readability, not physical vehicle dimensions.
+            const sc=mc.meterInMercatorCoordinateUnits()*2.5;
+            carArrowMesh.position.set(mc.x,mc.y,mc.z);
+            carArrowMesh.scale.set(sc,-sc,sc);
+            carArrowMesh.rotation.z=-currentHeading*Math.PI/180;
+            carArrowMesh.visible=is3D;
+            threeCamera.projectionMatrix.fromArray(matrix);
+            threeRenderer.resetState();threeRenderer.render(threeScene,threeCamera);
+          } catch(err) { if(automotiveReady){automotiveReady=false;ensureGpsMarker();logMsg("3D_ERR",String(err));} }
+        },
+        onRemove() {
+          if(carArrowMesh)carArrowMesh.traverse(o=>{if(o.geometry)o.geometry.dispose();if(o.material)o.material.dispose();});
+          if(threeRenderer)threeRenderer.dispose();
+          threeRenderer=null;threeScene=null;threeCamera=null;carArrowMesh=null;automotiveReady=false;ensureGpsMarker();
         }
       };
     }
@@ -361,6 +373,7 @@
       } else {
         gpsMarker.setLngLat(currentCarPos);
       }
+      gpsMarker.getElement().style.display = automotiveReady && is3D ? "none" : "";
     }
 
     function jamToColor(jam) {
@@ -471,10 +484,10 @@
               0, "#243652", 12, "#2c4263", 30, "#344e75", 70, "#3d5b87"
             ]);
             map.setPaintProperty(lyr.id, "fill-extrusion-height", compact3D
-              ? ["min", 9, ["*", ["coalesce", ["get", "render_height"], ["get", "height"], 6], 0.2]]
-              : ["min", 14, ["*", ["coalesce", ["get", "render_height"], ["get", "height"], 7], 0.3]]
+              ? ["min", 24, ["*", ["coalesce", ["get", "render_height"], ["get", "height"], 6], 0.65]]
+              : ["min", 65, ["*", ["coalesce", ["get", "render_height"], ["get", "height"], 7], 0.85]]
             );
-            map.setPaintProperty(lyr.id, "fill-extrusion-opacity", compact3D ? 0.22 : 0.45);
+            map.setPaintProperty(lyr.id, "fill-extrusion-opacity", compact3D ? 0.52 : 0.72);
           } else if (lyr.type === "symbol") {
             map.setPaintProperty(lyr.id, "text-halo-color", "rgba(12, 20, 33, 0.9)");
             map.setPaintProperty(lyr.id, "text-halo-width", 1.2);
@@ -496,8 +509,9 @@
         if (followCar && (Date.now() - manualTouchAt > 3500 || jumpNow || driveMode)) {
           const camOpts = {
             center: currentCarPos,
-            zoom: driveMode ? Math.max(map.getZoom(), 16.5) : map.getZoom(),
-            pitch: is3D ? 55 : 0,
+            zoom: driveMode ? Math.max(map.getZoom(), 17.3) : map.getZoom(),
+            pitch: is3D ? (driveMode ? 62 : 55) : 0,
+            padding: driveMode && is3D ? {top: Math.round(map.getContainer().clientHeight*0.28),bottom:0,left:0,right:0} : {top:0,bottom:0,left:0,right:0},
             bearing: driveMode ? currentHeading : map.getBearing(),
             duration: jumpNow ? 0 : 180
           };
@@ -644,14 +658,16 @@
         if (!map.getSource(id)) map.addSource(id,{type:"geojson",data});
         else map.getSource(id).setData(data);
         const specs=[
-          ["selected-route-casing","#052e16",18,0],
-          ["selected-route-main","#22c55e",12,0],
-          ["selected-route-left","#38bdf8",2.5,-4],
-          ["selected-route-right","#facc15",2.5,4]
+          ["selected-route-casing","#052e16",24,0],
+          ["selected-route-main","#22c55e",16,0],
+          ["selected-route-left","#86efac",1.8,-6],
+          ["selected-route-right","#86efac",1.8,6],
+          ["selected-route-dash","#dcfce7",2,0]
         ];
         for (const [lid,color,width,offset] of specs) {
-          if (!map.getLayer(lid)) map.addLayer({id:lid,type:"line",source:id,layout:{"line-cap":"round","line-join":"round"},paint:{"line-color":color,"line-width":width,"line-offset":offset,"line-opacity":1}});
-          map.moveLayer(lid);
+          if (!map.getLayer(lid)) map.addLayer({id:lid,type:"line",source:id,layout:{"line-cap":"round","line-join":"round"},paint:{"line-color":color,"line-width":["interpolate",["linear"],["zoom"],12,width*0.45,17,width,20,width*1.6],"line-offset":offset,"line-opacity":1,...(lid==="selected-route-dash"?{"line-dasharray":[2,4]}:{})}});
+          const carLayer=map.getLayer("evcarhud-3d-arrow-layer");
+          map.moveLayer(lid,carLayer?"evcarhud-3d-arrow-layer":undefined);
         }
         map.triggerRepaint();
         logMsg("ROUTE","Rendered "+(r?r.coords.length:0)+" points");
@@ -756,7 +772,7 @@
         document.getElementById("btn-follow").classList.remove("active");
         const bounds = new maplibregl.LngLatBounds();
         routesData[0].coords.forEach(c => bounds.extend(c));
-        map.fitBounds(bounds, { padding: { top: 165, bottom: 270, left: 48, right: 64 }, duration: 600 });
+        map.fitBounds(bounds, { pitch: 0, bearing: 0, padding: { top: 165, bottom: 270, left: 48, right: 64 }, duration: 600 });
       } catch (_) {
         document.getElementById("sheet-sub").textContent = "Lỗi kết nối định tuyến.";
       }
@@ -861,7 +877,7 @@
       applyCity3DTheme();
       ensureGpsMarker();
       if (trafficVisible) refreshLiveTraffic(true);
-      try { if (!map.getLayer("evcarhud-3d-arrow-layer")) map.addLayer(initThreeLayer()); } catch (_) {}
+      try { if (typeof THREE !== "undefined" && !map.getLayer("evcarhud-3d-arrow-layer")) map.addLayer(initThreeLayer()); } catch (err) { logMsg("3D_ERR",String(err)); }
       if (!gpsStarted) {
         gpsStarted = true;
         setTimeout(() => requestPermissionsAndStartGPS(), 450);
@@ -869,6 +885,7 @@
     });
     map.on("style.load", () => {
       applyCity3DTheme();
+      try { if (typeof THREE !== "undefined" && !map.getLayer("evcarhud-3d-arrow-layer")) map.addLayer(initThreeLayer()); } catch(err) { logMsg("3D_ERR",String(err)); }
       if (map.getSource("here-traffic-src")) setTrafficLayerOpacity(trafficVisible);
       renderRoutesOnMap();
     });
@@ -945,6 +962,7 @@
     };
     document.getElementById("btn-3d").onclick = () => {
       is3D = !is3D;
+      ensureGpsMarker(); map.triggerRepaint();
       document.getElementById("btn-3d").classList.toggle("active", is3D);
       try { map.easeTo({ pitch: is3D ? 55 : 0, duration: 300 }); } catch (_) {}
     };
