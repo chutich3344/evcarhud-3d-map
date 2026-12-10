@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>EVCARHUD 3D Map v4.1.1</title>
+  <title>EVCARHUD 3D Map v4.2.0</title>
   <link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet" />
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
   <script src="https://unpkg.com/three@0.160.0/build/three.min.js"></script>
@@ -178,10 +178,14 @@
     body.day .road-banner {background:#eef5f7;color:#164e3b}
     body.day .bottom-sheet,body.day .top-panel {background:#f4f7faef;color:#172b3e}
     body.day .sheet-sub {color:#52677a}
+    #trip-history {position:fixed;inset:12% 12px 8%;z-index:60;background:#101d2c;border:1px solid #496079;border-radius:14px;padding:14px;overflow:auto;color:#eef6ff;}
+    #trip-history[hidden]{display:none} #trip-history button{margin:5px 4px 5px 0;padding:8px 11px;background:#243b50;color:#fff;border:1px solid #516b80;border-radius:8px}
+    #trip-history article{padding:12px 0;border-bottom:1px solid #405164} #trip-history p{font-size:13px;line-height:1.5;margin:5px 0} #trip-history textarea{width:100%;background:#203347;color:white;padding:8px;border-radius:6px}
   </style>
 </head>
 <body>
   <div id="map"></div>
+  <section id="trip-history" hidden></section>
   <div class="ver-badge">v3.6.0</div>
 
   <div class="top-panel">
@@ -198,6 +202,7 @@
       <button type="button" class="chip" data-dest="Chung cư Imperia An Phú, TP.HCM">🏠 Nhà</button>
       <button type="button" class="chip" data-dest="Cầu Ba Son, Quận 1, TP.HCM">🏢 Công ty</button>
       <button type="button" class="chip" data-dest="Sân bay Tân Sơn Nhất, TP.HCM">⭐ Nơi lưu</button>
+      <button type="button" class="chip" id="btn-history">🕘 Lịch sử</button>
       <button type="button" class="chip" id="btn-sim-gps" style="border-color:rgba(56,189,248,0.45);color:#7dd3fc;">🛰 GPS Mẫu</button>
     </div>
     <div id="suggest-box" class="suggest-box"></div>
@@ -252,7 +257,7 @@
   </div>
 
   <script>
-    const APP_VERSION = "v4.1.1";
+    const APP_VERSION = "v4.2.0";
     const DEFAULT_POS = [106.7061, 10.7819];
     const HERE_API_KEY = "dO94H-dgF_Kj_7p6eLK6tHy0Ej7LpQe7DEmduOeUfTU";
     const logs = [];
@@ -758,6 +763,7 @@
         if(kmh>=5&&rawHeading!==null)lastRealHeading=rawHeading;
         hasRealGpsFix=true;
         if(isSimulating)return;
+        recordTripFix(lastRealPos,ts,accuracy,kmh);
         const was=freeDrive;
         if(kmh>=7&&accuracy<=35){freeDriveFastFixes++;freeDriveSlowSince=0;if(freeDriveFastFixes>=2)freeDrive=true;}
         else if(kmh<3){freeDriveFastFixes=0;if(!freeDriveSlowSince)freeDriveSlowSince=ts;if(ts-freeDriveSlowSince>=20000)freeDrive=false;}
@@ -929,7 +935,7 @@
         btn.type = "button";
         btn.className = "rcard" + (i === selectedRouteIdx ? " active" : "");
         btn.style.borderColor = i === selectedRouteIdx ? colors[i] : "rgba(148, 163, 184, 0.22)";
-        btn.innerHTML = '<div class="rcard-lbl" style="color:' + colors[i] + '">' + labels[i] + '</div><div class="rcard-main">' + mins + ' phút</div><div class="rcard-sub">' + km + ' km</div>';
+        btn.innerHTML = '<div class="rcard-lbl" style="color:' + colors[i] + '">' + (r.learned?'★ Tuyến đã học':labels[i]) + '</div><div class="rcard-main">' + mins + ' phút</div><div class="rcard-sub">' + km + ' km</div>';
         btn.onclick = () => { if (isSimulating || simRouteRef) stopSimulation(true); selectedRouteIdx = i; renderRouteCards(); renderRoutesOnMap(); updateSheetSummary(); };
         container.appendChild(btn);
       });
@@ -998,7 +1004,7 @@
       const q=(destText||document.getElementById("to-input").value||"").trim();
       if(!q)return;
       if(!lastRealPos){document.getElementById("sheet-sub").textContent="Chờ GPS thực trước khi tính tuyến.";return;}
-      cancelPendingSearch();
+      finishTrip(false);clearHistoryOverlay();cancelPendingSearch();
       if(isSimulating||simRouteRef)stopSimulation(true);
       const requestId=++routeRequestId,controller=new AbortController();
       searchController=controller;
@@ -1029,6 +1035,9 @@
         const end=json.waypoints?.[1];
         if(end&&Number.isFinite(end.distance)&&end.distance>150){sub.textContent="Điểm đến quá xa đường ô tô. Hãy chọn địa chỉ khác.";return;}
         routesData=json.routes.slice(0,3).map(rt=>({coords:rt.geometry.coordinates,distance:rt.distance,duration:rt.duration,steps:(rt.legs||[]).flatMap(l=>l.steps||[])}));
+        const learned=await verifiedLearnedRoute([sLng,sLat],[destLng,destLat],routesData[0],controller.signal);
+        if(requestId!==routeRequestId)return;
+        if(learned)routesData=[learned,...routesData].slice(0,3);
         activeDestination=[destLng,destLat];offRouteCount=0;selectedRouteIdx=0;
         isNavigating=false;document.getElementById("btn-start").textContent="▲ Bắt đầu";
         renderRouteCards();updateSheetSummary();renderRoutesOnMap();
@@ -1044,6 +1053,76 @@
       }
     }
 
+    // Local route learning: real GPS only; keep the original plan even after rerouting.
+    const HISTORY_KEY="evcarhud.tripHistory.v1";
+    let tripHistory=[];try{const h=JSON.parse(localStorage.getItem(HISTORY_KEY)||"[]");if(Array.isArray(h))tripHistory=h;}catch(e){}
+    let recordingTrip=null,historyOverlay=false;
+    function persistHistory(){
+      try{localStorage.setItem(HISTORY_KEY,JSON.stringify(tripHistory.slice(0,30)));return true;}
+      catch(e){logMsg("HISTORY_ERR","Không lưu được lịch sử: "+String(e));return false;}
+    }
+    function startTrip(){
+      const r=routesData[selectedRouteIdx];if(!r||!activeDestination||!lastRealPos)return;
+      recordingTrip={id:Date.now(),start:lastRealPos.slice(),end:activeDestination.slice(),label:document.getElementById("to-input").value,plan:{coords:r.coords.slice(),distance:r.distance,duration:r.duration},points:[lastRealPos.slice()],distance:0,started:Date.now(),lastTs:lastGpsTime,largeGaps:0,fixes:0,note:""};
+    }
+    function recordTripFix(p,ts,accuracy,kmh){
+      const t=recordingTrip;if(!t||!isNavigating||isSimulating||accuracy>25)return;
+      const last=t.points[t.points.length-1],d=simDistance(last,p),dt=Math.max(1,(ts-t.lastTs)/1000);
+      if(dt>30){t.largeGaps++;t.lastTs=ts;t.points.push(p.slice());return;}
+      if(d>Math.max(80,dt*45)){t.largeGaps++;return;}
+      if(d>=Math.max(5,accuracy*.6)&&kmh>=3){t.distance+=d;t.points.push(p.slice());t.lastTs=ts;t.fixes++;}
+      else if(kmh<3){t.lastTs=ts;}
+      if(t.points.length>=4500){t.largeGaps++;finishTrip(false);return;}
+      if(t.distance>=100&&simDistance(p,t.end)<=50&&kmh<12)finishTrip(true);
+    }
+    function finishTrip(arrived=false){
+      const t=recordingTrip;if(!t)return;recordingTrip=null;
+      if(t.points.length<3||t.distance<100)return;
+      t.completed=arrived||Boolean(lastRealPos&&simDistance(lastRealPos,t.end)<=60);
+      t.duration=Math.round((Date.now()-t.started)/1000);
+      t.candidate=t.completed&&t.largeGaps===0&&t.fixes>=8&&t.distance<=t.plan.distance*.95;
+      tripHistory.unshift(t);tripHistory=tripHistory.slice(0,30);persistHistory();
+      logMsg("HISTORY","Saved "+t.label+" / "+Math.round(t.distance)+"m / candidate="+t.candidate);
+    }
+    function historyLine(id,coords,color){
+      const data=coords?.length>=2?{type:"Feature",properties:{},geometry:{type:"LineString",coordinates:coords}}:{type:"FeatureCollection",features:[]};
+      if(map.getSource(id))map.getSource(id).setData(data);else{map.addSource(id,{type:"geojson",data});map.addLayer({id,type:"line",source:id,layout:{"line-cap":"round","line-join":"round"},paint:{"line-color":color,"line-width":5,"line-opacity":.9}});}
+    }
+    function clearHistoryOverlay(){if(!historyOverlay)return;historyOverlay=false;for(const id of ["history-plan","history-actual"]){if(map.getLayer(id))map.removeLayer(id);if(map.getSource(id))map.removeSource(id);}}
+    function showTripMap(t){
+      if(isNavigating||isSimulating||!map.isStyleLoaded())return;
+      document.getElementById("trip-history").hidden=true;followCar=false;stopCameraFollow();document.getElementById("btn-follow").classList.remove("active");
+      clearHistoryOverlay();historyLine("history-plan",t.plan.coords,"#38bdf8");historyLine("history-actual",t.points,"#f59e0b");historyOverlay=true;
+      const bounds=new maplibregl.LngLatBounds();[...t.plan.coords,...t.points].forEach(p=>bounds.extend(p));map.fitBounds(bounds,{pitch:0,bearing:0,padding:90,duration:400});
+      document.getElementById("sheet-sub").textContent="Lịch sử: xanh = đề xuất, cam = GPS thực tế";
+    }
+    function showTripHistory(){
+      const panel=document.getElementById("trip-history");panel.hidden=false;panel.replaceChildren();
+      const title=document.createElement("h3");title.textContent="Lịch sử hành trình";panel.append(title);
+      const btn=(label,fn)=>{const b=document.createElement("button");b.type="button";b.textContent=label;b.onclick=fn;return b;};
+      panel.append(btn("Đóng",()=>panel.hidden=true));
+      if(!tripHistory.length){const p=document.createElement("p");p.textContent="Chưa có hành trình GPS thực. Bấm Bắt đầu và lái xe để ghi lại.";panel.append(p);}
+      for(const t of tripHistory){
+        const a=document.createElement("article"),h=document.createElement("strong");h.textContent=t.label;a.append(h);
+        const p=document.createElement("p");p.textContent=new Date(t.started).toLocaleString("vi-VN")+" • "+(t.completed?"Đã đến":"Chưa hoàn tất")+" • "+(t.candidate?"Ứng viên tuyến ngắn hơn":"Lưu để tham khảo");a.append(p);
+        const stats=document.createElement("p");stats.textContent="Đề xuất: "+(t.plan.distance/1000).toFixed(2)+" km / "+Math.round(t.plan.duration/60)+" phút dự kiến. Thực tế: "+(t.distance/1000).toFixed(2)+" km / "+Math.round(t.duration/60)+" phút ghi nhận.";a.append(stats);
+        const note=document.createElement("textarea");note.placeholder="Ghi chú: đường dễ đi, ít đèn đỏ…";note.value=t.note||"";a.append(note,btn("Lưu ghi chú",()=>{t.note=note.value.slice(0,500);persistHistory();}));
+        a.append(btn("So sánh bản đồ",()=>showTripMap(t)),btn("Xóa",()=>{if(confirm("Xóa hành trình này?")){tripHistory=tripHistory.filter(x=>x.id!==t.id);persistHistory();showTripHistory();}}));panel.append(a);
+      }
+    }
+    async function verifiedLearnedRoute(start,end,baseline,signal){
+      const t=tripHistory.filter(x=>x.candidate&&x.completed&&simDistance(start,x.start)<=100&&simDistance(end,x.end)<=100).sort((a,b)=>a.distance-b.distance)[0];
+      if(!t)return null;
+      const via=[];for(let i=1;i<=6;i++){const p=t.points[Math.floor((t.points.length-1)*i/7)];if(p&&(!via.length||simDistance(via[via.length-1],p)>50))via.push(p);}
+      if(!via.length)return null;
+      try{
+        const coords=[start,...via,end].map(p=>p.join(",")).join(";");
+        const data=await fetchJsonBounded("https://router.project-osrm.org/route/v1/driving/"+coords+"?overview=full&geometries=geojson&steps=true&radiuses="+[50,...via.map(()=>35),50].join(";"),signal,5000);
+        const r=data.routes?.[0];if(!r||!r.geometry?.coordinates||r.distance>baseline.distance*.95||r.duration>baseline.duration*1.15)return null;
+        if(data.waypoints?.some(w=>!Number.isFinite(w.distance)||w.distance>35))return null;
+        return {coords:r.geometry.coordinates,distance:r.distance,duration:r.duration,steps:(r.legs||[]).flatMap(l=>l.steps||[]),learned:true};
+      }catch(e){return null;}
+    }
     let activeDestination=null, offRouteCount=0, lastReroute=0, rerouting=false;
     function nearestRouteSegment(p) {
       const r=routesData[selectedRouteIdx];if(!r||!r.coords||r.coords.length<2)return null;
@@ -1109,6 +1188,7 @@
 
     function toggleSimulation() {
       if (isSimulating) { stopSimulation(false); return; }
+      finishTrip(false);clearHistoryOverlay();
       const r = routesData[selectedRouteIdx];
       if (!r || !Array.isArray(r.coords) || r.coords.length < 2) {
         document.getElementById("sheet-sub").textContent = "Hãy chọn hoặc tìm một tuyến trước khi chạy thử.";
@@ -1153,7 +1233,7 @@
     }
 
     function closeAllRouteState() {
-      cancelPendingSearch();selectedPlace=null;
+      finishTrip(false);clearHistoryOverlay();cancelPendingSearch();selectedPlace=null;
       isNavigating=false;followCar=true;manualTouchAt=0;stopCameraFollow();
       stopSimulation(true); isNavigating = false; activeDestination=null;offRouteCount=0; routesData = []; selectedRouteIdx = 0;
       renderRoutesOnMap();
@@ -1232,6 +1312,7 @@
       document.getElementById("btn-start").textContent = isNavigating ? "■ Kết thúc" : "▲ Bắt đầu";
       applyCity3DTheme();
       if (isNavigating) {
+        clearHistoryOverlay();startTrip();
         if(lastRealPos){currentCarPos=lastRealPos.slice();currentHeading=lastRealHeading;}
         updateRoadNameByCoord(currentCarPos[0], currentCarPos[1]);
         const match=nearestRouteSegment(currentCarPos);
@@ -1241,6 +1322,7 @@
       }
     };
     document.getElementById("btn-close-route").onclick = closeAllRouteState;
+    document.getElementById("btn-history").onclick=showTripHistory;
     document.getElementById("btn-traffic").onclick = () => {
       trafficVisible = !trafficVisible;trafficEpoch++;
       document.getElementById("btn-traffic").classList.toggle("active", trafficVisible);
@@ -1248,7 +1330,7 @@
       if (trafficVisible) refreshLiveTraffic(true);else{trafficRaw=null;trafficCenter=null;applyHereTrafficGeoJson({type:"FeatureCollection",features:[]});}
     };
     document.getElementById("btn-follow").onclick = () => {
-      followCar = !followCar; manualTouchAt = 0;
+      clearHistoryOverlay();followCar = !followCar; manualTouchAt = 0;
       document.getElementById("btn-follow").classList.toggle("active", followCar);
       if (followCar) setCarPosition(currentCarPos, isSimulating?SIM_SPEED_KMH:lastRealSpeed, currentHeading, true);else{stopCameraFollow();ensureGpsMarker();map.triggerRepaint();}
     };
