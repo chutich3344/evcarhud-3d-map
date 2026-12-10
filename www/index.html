@@ -217,7 +217,7 @@
   </div>
 
   <div class="speed-hud">
-    <div class="limit-sign">60</div>
+    <div class="limit-sign">--</div>
     <div class="speed-meter">
       <div id="speed-val" class="speed-num">0</div>
       <div class="speed-unit">km/h</div>
@@ -240,7 +240,7 @@
   </div>
 
   <script>
-    const APP_VERSION = "v3.4.0";
+    const APP_VERSION = "v3.5.0";
     const DEFAULT_POS = [106.7061, 10.7819];
     const HERE_API_KEY = "dO94H-dgF_Kj_7p6eLK6tHy0Ej7LpQe7DEmduOeUfTU";
     const logs = [];
@@ -498,14 +498,20 @@
       } catch (_) {}
     }
 
+    let lastGpsTime = 0, lastRealSpeed = 0, gpsStarting = false, gpsWatchActive = false;
     function handleGPSFix(pos, src) {
       if (!pos || !pos.coords || isSimulating) return;
       const { longitude, latitude, speed, heading, accuracy } = pos.coords;
       if (typeof longitude !== "number" || typeof latitude !== "number" || isNaN(longitude) || isNaN(latitude)) return;
+      if (!Number.isFinite(longitude) || !Number.isFinite(latitude) || Math.abs(latitude)>90 || Math.abs(longitude)>180 || !Number.isFinite(accuracy) || accuracy > 60 || accuracy < 0) return;
+      const ts = Number(pos.timestamp) || Date.now();
+      if (src !== "sim-gps") { if (Date.now()-ts > 15000 || ts <= lastGpsTime) return; lastGpsTime = ts; }
       const kmh = typeof speed === "number" && speed > 0 ? speed * 3.6 : 0;
+      if (src !== "sim-gps") lastRealSpeed = kmh;
+      const stableHeading = kmh >= 5 ? heading : currentHeading;
       const accTxt = typeof accuracy === "number" && !isNaN(accuracy) ? Math.round(accuracy) + "m" : "--";
       const firstRealFix = !hasRealGpsFix;
-      hasRealGpsFix = true;
+      if (src !== "sim-gps") hasRealGpsFix = true;
 
       logMsg("GPS", "[" + src + "] " + latitude.toFixed(6) + "," + longitude.toFixed(6) + " acc=" + accTxt);
       const fromInp = document.getElementById("from-input");
@@ -520,9 +526,9 @@
         manualTouchAt = 0; followCar = true;
         const btnF = document.getElementById("btn-follow");
         if (btnF) btnF.classList.add("active");
-        setCarPosition([longitude, latitude], kmh, heading, true);
+        setCarPosition([longitude, latitude], kmh, stableHeading, true);
       } else {
-        setCarPosition([longitude, latitude], kmh, heading, false);
+        setCarPosition([longitude, latitude], kmh, stableHeading, false);
       }
       if (isNavigating) updateRoadNameByCoord(longitude, latitude);
     }
@@ -540,10 +546,14 @@
           () => {},
           { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 }
         );
+        gpsWatchActive = true;
       } catch (_) {}
     }
 
     async function requestPermissionsAndStartGPS() {
+      if (gpsStarting || gpsWatchActive) return;
+      gpsStarting = true;
+      try {
       const capGeo = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Geolocation;
       if (capGeo) {
         try {
@@ -557,10 +567,11 @@
             handleGPSFix(cur, "cap-init");
           }
           if (typeof capGeo.watchPosition === "function") {
-            capGeo.watchPosition({ enableHighAccuracy: true, maximumAge: 0, timeout: 15000 }, (pos, err) => {
+            await capGeo.watchPosition({ enableHighAccuracy: true, maximumAge: 0, timeout: 15000 }, (pos, err) => {
               if (pos) handleGPSFix(pos, "cap-watch");
               else if (err) logMsg("GPS_ERR", "[cap-watch] " + (err.message || err));
             });
+            gpsWatchActive = true;
           }
           return;
         } catch (err) {
@@ -568,6 +579,7 @@
         }
       }
       startBrowserGPS();
+      } finally { gpsStarting = false; }
     }
 
     function clearRouteLayers() {
@@ -602,15 +614,16 @@
 
       for (let idx = routesData.length - 1; idx >= 0; idx--) {
         if (idx === selectedRouteIdx) continue;
+        const sourceIdx = idx + 1;
         const r = routesData[idx];
         if (!r || !Array.isArray(r.coords) || r.coords.length < 2) continue;
         try {
-          map.addSource("alt-route-src-" + idx, {
+          map.addSource("alt-route-src-" + sourceIdx, {
             type: "geojson",
             data: { type: "Feature", geometry: { type: "LineString", coordinates: r.coords } }
           });
           map.addLayer({
-            id: "alt-route-layer-" + idx, type: "line", source: "alt-route-src-" + idx,
+            id: "alt-route-layer-" + sourceIdx, type: "line", source: "alt-route-src-" + sourceIdx,
             layout: { "line-join": "round", "line-cap": "round" },
             paint: { "line-color": palette[idx % palette.length], "line-width": 6, "line-opacity": 0.62 }
           }, arrowBefore);
@@ -658,7 +671,7 @@
       const container = document.getElementById("route-cards");
       if (!container) return;
       container.innerHTML = "";
-      const labels = ["● Tuyến 1 · Nhanh", "● Tuyến 2 · Ngắn", "● Tuyến 3 · Phụ"];
+      const labels = ["● Tuyến 1", "● Tuyến 2", "● Tuyến 3"];
       const colors = ["#4ade80", "#38bdf8", "#a5b4fc"];
       routesData.slice(0, 3).forEach((r, i) => {
         const mins = Math.max(1, Math.round(r.duration / 60));
@@ -712,14 +725,18 @@
       return null;
     }
 
+    let routeRequestId = 0;
     async function searchAndRoute(destText) {
       const q = (destText || document.getElementById("to-input").value || "").trim();
       if (!q) return;
+      if (!hasRealGpsFix) { document.getElementById("sheet-sub").textContent = "Chờ GPS thực trước khi tính tuyến."; return; }
+      const requestId = ++routeRequestId;
       document.getElementById("to-input").value = q;
       document.getElementById("suggest-box").style.display = "none";
       document.getElementById("sheet-sub").textContent = "Đang tìm tuyến đến " + q + "...";
       try {
         const dest = await geocodeDestFlexible(q);
+        if (requestId !== routeRequestId) return;
         if (!dest || isNaN(dest.lng) || isNaN(dest.lat)) {
           document.getElementById("sheet-sub").textContent = "Không tìm thấy địa điểm này.";
           return;
@@ -728,6 +745,7 @@
         const [sLng, sLat] = currentCarPos;
         const rRes = await fetch("https://router.project-osrm.org/route/v1/driving/" + sLng + "," + sLat + ";" + destLng + "," + destLat + "?overview=full&geometries=geojson&alternatives=true&steps=true");
         const rJson = await rRes.json();
+        if (requestId !== routeRequestId) return;
         if (!rJson || !Array.isArray(rJson.routes) || !rJson.routes.length) {
           document.getElementById("sheet-sub").textContent = "Không tính được lộ trình.";
           return;
@@ -770,7 +788,7 @@
         simIndex = 0;
         if (!isNavigating) setRoadBanner("");
       }
-      setCarPosition(currentCarPos, isNavigating ? 35 : 0, currentHeading, false);
+      setCarPosition(currentCarPos, isNavigating ? lastRealSpeed : 0, currentHeading, false);
       applyCity3DTheme();
     }
 
@@ -802,6 +820,7 @@
     }
 
     function closeAllRouteState() {
+      ++routeRequestId;
       stopSimulation(true); isNavigating = false; routesData = []; selectedRouteIdx = 0;
       clearRouteLayers();
       setRoadBanner("");
@@ -815,7 +834,7 @@
     map = new maplibregl.Map({
       container: "map",
       style: "https://tiles.openfreemap.org/styles/liberty",
-      center: DEFAULT_POS, zoom: 16.2, pitch: 55, bearing: 0, antialias: true
+      center: DEFAULT_POS, zoom: 16.2, pitch: 55, bearing: 0, antialias: false
     });
 
     map.on("load", () => {
@@ -828,7 +847,7 @@
         setTimeout(() => requestPermissionsAndStartGPS(), 450);
       }
     });
-    map.on("styledata", () => {
+    map.on("style.load", () => {
       applyCity3DTheme();
       if (map.getSource("here-traffic-src")) setTrafficLayerOpacity(trafficVisible);
       renderRoutesOnMap();
@@ -885,7 +904,7 @@
       applyCity3DTheme();
       if (isNavigating) {
         updateRoadNameByCoord(currentCarPos[0], currentCarPos[1]);
-        setCarPosition(currentCarPos, 35, currentHeading, true);
+        setCarPosition(currentCarPos, lastRealSpeed, currentHeading, true);
       } else {
         if (!isSimulating) setRoadBanner("");
         setCarPosition(currentCarPos, 0, currentHeading, false);
