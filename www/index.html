@@ -238,7 +238,7 @@
     <div class="sheet-top">
       <div>
         <div id="sheet-title" class="sheet-title">Sẵn sàng dẫn đường</div>
-        <div id="sheet-sub" class="sheet-sub">Chọn điểm đến để xem 3 phương án tuyến & lane dẫn đường</div>
+        <div id="sheet-sub" class="sheet-sub">Chọn điểm đến để xem các tuyến khả dụng</div>
       </div>
       <button type="button" id="btn-close-route" class="btn-close">Hủy</button>
     </div>
@@ -250,7 +250,7 @@
   </div>
 
   <script>
-    const APP_VERSION = "v3.6.0";
+    const APP_VERSION = "v3.6.1";
     const DEFAULT_POS = [106.7061, 10.7819];
     const HERE_API_KEY = "dO94H-dgF_Kj_7p6eLK6tHy0Ej7LpQe7DEmduOeUfTU";
     const logs = [];
@@ -739,73 +739,99 @@
       if (subEl) subEl.textContent = "Tuyến " + (selectedRouteIdx + 1) + " · Bấm ▶ Thử hoặc ▲ Bắt đầu";
     }
 
-    async function geocodeDestFlexible(rawQuery) {
-      const clean = rawQuery.trim();
-      const candidates = [
-        clean,
-        clean.split(",")[0].trim(),
-        clean.replace(/,s*(TP.?s*HCM|Hồ Chí Minh|Ho Chi Minh|Quận d+|Tp.?s*Thủ Đức).*/i, "").trim()
-      ].filter((v, idx, arr) => v && arr.indexOf(v) === idx);
-
-      for (const cand of candidates) {
-        try {
-          const url = "https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=vn&q=" + encodeURIComponent(cand);
-          const res = await fetch(url, { headers: { "Accept-Language": "vi" } });
-          const list = await res.json();
-          if (Array.isArray(list) && list.length) {
-            return { lng: parseFloat(list[0].lon), lat: parseFloat(list[0].lat), label: list[0].display_name || cand };
-          }
-        } catch (_) {}
-      }
-
-      const key = normText(clean);
-      for (const [k, coords] of Object.entries(PLACE_FALLBACKS)) {
-        if (key.includes(k)) return { lng: coords[0], lat: coords[1], label: clean };
-      }
-      return null;
+    // Explicit address lookup only; no unverified hard-coded destination.
+    const geoCache=new Map();
+    let routeRequestId=0, searchController=null, selectedPlace=null, suggestTimer=null;
+    function cancelPendingSearch(){
+      ++routeRequestId;
+      if(searchController)searchController.abort();
+      searchController=null;
+      clearTimeout(suggestTimer);
+      document.getElementById("btn-search").textContent="Tìm";
+      document.getElementById("btn-search").disabled=false;
+      document.getElementById("btn-try").disabled=false;
+      document.getElementById("btn-start").disabled=false;
     }
-
-    let routeRequestId = 0;
-    async function searchAndRoute(destText) {
-      const q = (destText || document.getElementById("to-input").value || "").trim();
-      if (!q) return;
-      if (!hasRealGpsFix) { document.getElementById("sheet-sub").textContent = "Chờ GPS thực trước khi tính tuyến."; return; }
-      if (isSimulating || simRouteRef) stopSimulation(true);
-      const requestId = ++routeRequestId;
-      document.getElementById("to-input").value = q;
-      document.getElementById("suggest-box").style.display = "none";
-      document.getElementById("sheet-sub").textContent = "Đang tìm tuyến đến " + q + "...";
-      try {
-        const dest = await geocodeDestFlexible(q);
-        if (requestId !== routeRequestId) return;
-        if (!dest || isNaN(dest.lng) || isNaN(dest.lat)) {
-          document.getElementById("sheet-sub").textContent = "Không tìm thấy địa điểm này.";
-          return;
+    async function fetchJsonBounded(url,signal,ms){
+      const c=new AbortController(),stop=()=>c.abort();
+      if(signal.aborted)throw Error("Canceled");
+      signal.addEventListener("abort",stop,{once:true});
+      const timeout=setTimeout(stop,ms);
+      try{
+        const r=await fetch(url,{signal:c.signal,headers:{"Accept-Language":"vi"}});
+        if(!r.ok)throw Error("HTTP "+r.status);
+        return await r.json();
+      }finally{clearTimeout(timeout);signal.removeEventListener("abort",stop);}
+    }
+    async function lookupPlaces(q,signal){
+      const key=normText(q);
+      const cached=geoCache.get(key);
+      if(cached&&Date.now()-cached.at<900000)return cached.items;
+      // HERE supports explicit text search; the existing app key is used.
+      const near=lastRealPos||currentCarPos;
+      const params=new URLSearchParams({q,at:near[1]+","+near[0],in:"countryCode:VNM",lang:"vi-VN",limit:"3",apiKey:HERE_API_KEY});
+      const data=await fetchJsonBounded("https://geocode.search.hereapi.com/v1/geocode?"+params,signal,6500);
+      const items=(data.items||[]).filter(x=>Number.isFinite(x.position?.lng)&&Number.isFinite(x.position?.lat)).map(x=>({lng:x.position.lng,lat:x.position.lat,label:x.address?.label||x.title,kind:x.resultType||"",access:x.access?.[0]}));
+      if(items.length){geoCache.set(key,{at:Date.now(),items});if(geoCache.size>60)geoCache.delete(geoCache.keys().next().value);}
+      return items;
+    }
+    function showPlaceChoices(items,q){
+      const box=document.getElementById("suggest-box");box.innerHTML="";
+      for(const p of items){
+        const row=document.createElement("div");row.className="suggest-item";row.textContent=p.label;
+        row.onclick=()=>{selectedPlace=p;document.getElementById("to-input").value=p.label;box.style.display="none";searchAndRoute(p.label,p);};
+        box.appendChild(row);
+      }
+      box.style.display="block";
+      document.getElementById("sheet-sub").textContent="Chọn đúng địa điểm trong "+items.length+" kết quả.";
+    }
+    async function searchAndRoute(destText,chosen){
+      const q=(destText||document.getElementById("to-input").value||"").trim();
+      if(!q)return;
+      if(!lastRealPos){document.getElementById("sheet-sub").textContent="Chờ GPS thực trước khi tính tuyến.";return;}
+      cancelPendingSearch();
+      if(isSimulating||simRouteRef)stopSimulation(true);
+      const requestId=++routeRequestId,controller=new AbortController();
+      searchController=controller;
+      const sub=document.getElementById("sheet-sub"),btn=document.getElementById("btn-search");
+      btn.textContent="Đang tìm…";btn.disabled=true;
+      document.getElementById("btn-try").disabled=true;document.getElementById("btn-start").disabled=true;
+      document.getElementById("to-input").value=q;
+      document.getElementById("suggest-box").style.display="none";
+      sub.textContent="Đang xác định địa chỉ…";
+      try{
+        let dest=chosen||(selectedPlace&&selectedPlace.label===q?selectedPlace:null);
+        if(!dest){
+          const items=await lookupPlaces(q,controller.signal);
+          if(requestId!==routeRequestId)return;
+          if(!items.length){sub.textContent="Không tìm thấy địa điểm. Thử nhập tên và khu vực rõ hơn.";return;}
+          showPlaceChoices(items,q);return;
         }
-        const destLng = dest.lng, destLat = dest.lat;
-        const [sLng, sLat] = currentCarPos;
-        const rRes = await fetch("https://router.project-osrm.org/route/v1/driving/" + sLng + "," + sLat + ";" + destLng + "," + destLat + "?overview=full&geometries=geojson&alternatives=true&steps=true");
-        const rJson = await rRes.json();
-        if (requestId !== routeRequestId) return;
-        if (!rJson || !Array.isArray(rJson.routes) || !rJson.routes.length) {
-          document.getElementById("sheet-sub").textContent = "Không tính được lộ trình.";
-          return;
-        }
-        routesData = rJson.routes.slice(0, 3).map(rt => {
-          const legs = Array.isArray(rt.legs) ? rt.legs : [];
-          const steps = legs.flatMap(lg => Array.isArray(lg.steps) ? lg.steps : []);
-          return { coords: rt.geometry.coordinates, distance: rt.distance, duration: rt.duration, steps };
-        });
-        activeDestination=[destLng,destLat];offRouteCount=0;
-        selectedRouteIdx = 0;
-        renderRouteCards(); updateSheetSummary(); renderRoutesOnMap();
-        followCar = false;
-        document.getElementById("btn-follow").classList.remove("active");
-        const bounds = new maplibregl.LngLatBounds();
-        routesData[0].coords.forEach(c => bounds.extend(c));
-        map.fitBounds(bounds, { pitch: 0, bearing: 0, padding: { top: 165, bottom: 270, left: 48, right: 64 }, duration: 600 });
-      } catch (_) {
-        document.getElementById("sheet-sub").textContent = "Lỗi kết nối định tuyến.";
+        if(requestId!==routeRequestId)return;
+        selectedPlace=dest;
+        const target=dest.access&&Number.isFinite(dest.access.lng)&&Number.isFinite(dest.access.lat)?dest.access:dest;
+        const destLng=target.lng,destLat=target.lat;
+        const [sLng,sLat]=lastRealPos;
+        sub.textContent="Đã xác định địa điểm • đang tính tuyến…";
+        const url="https://router.project-osrm.org/route/v1/driving/"+sLng+","+sLat+";"+destLng+","+destLat+"?overview=full&geometries=geojson&alternatives=3&steps=true";
+        const json=await fetchJsonBounded(url,controller.signal,10000);
+        if(requestId!==routeRequestId)return;
+        if(!Array.isArray(json.routes)||!json.routes.length){sub.textContent="Không tính được tuyến đường.";return;}
+        const end=json.waypoints?.[1];
+        if(end&&Number.isFinite(end.distance)&&end.distance>150){sub.textContent="Điểm đến quá xa đường ô tô. Hãy chọn địa chỉ khác.";return;}
+        routesData=json.routes.slice(0,3).map(rt=>({coords:rt.geometry.coordinates,distance:rt.distance,duration:rt.duration,steps:(rt.legs||[]).flatMap(l=>l.steps||[])}));
+        activeDestination=[destLng,destLat];offRouteCount=0;selectedRouteIdx=0;
+        isNavigating=false;document.getElementById("btn-start").textContent="▲ Bắt đầu";
+        renderRouteCards();updateSheetSummary();renderRoutesOnMap();
+        sub.textContent=routesData.length+" tuyến khả dụng • "+dest.label;
+        followCar=false;document.getElementById("btn-follow").classList.remove("active");
+        const bounds=new maplibregl.LngLatBounds();
+        routesData[0].coords.forEach(c=>bounds.extend(c));
+        map.fitBounds(bounds,{pitch:0,bearing:0,padding:{top:165,bottom:270,left:48,right:64},duration:350});
+      }catch(e){
+        if(requestId===routeRequestId){sub.textContent="Tìm kiếm chưa thành công • kiểm tra mạng và thử lại.";logMsg("SEARCH_ERR",String(e));}
+      }finally{
+        if(requestId===routeRequestId){btn.textContent="Tìm";btn.disabled=false;document.getElementById("btn-try").disabled=false;document.getElementById("btn-start").disabled=false;searchController=null;}
       }
     }
 
@@ -828,7 +854,7 @@
       rerouting=true;lastReroute=Date.now();offRouteCount=0;const dest=activeDestination,id=++routeRequestId;
       setRoadBanner("Đang cập nhật tuyến…");
       try{
-        const url="https://router.project-osrm.org/route/v1/driving/"+p.join(",")+";"+dest.join(",")+"?overview=full&geometries=geojson&alternatives=true&steps=true";
+        const url="https://router.project-osrm.org/route/v1/driving/"+p.join(",")+";"+dest.join(",")+"?overview=full&geometries=geojson&alternatives=3&steps=true";
         const res=await fetch(url,{signal:AbortSignal.timeout(12000)});if(!res.ok)throw Error("HTTP "+res.status);
         const json=await res.json();if(id!==routeRequestId||!isNavigating)return;
         if(!json.routes?.length)throw Error("No route");
@@ -918,7 +944,7 @@
     }
 
     function closeAllRouteState() {
-      ++routeRequestId;
+      cancelPendingSearch();selectedPlace=null;
       isNavigating=false;followCar=true;manualTouchAt=0;stopCameraFollow();
       stopSimulation(true); isNavigating = false; activeDestination=null;offRouteCount=0; routesData = []; selectedRouteIdx = 0;
       renderRoutesOnMap();
@@ -978,28 +1004,9 @@
     document.getElementById("btn-search").onclick = () => searchAndRoute();
     document.getElementById("to-input").addEventListener("keydown", e => { if (e.key === "Enter") searchAndRoute(); });
 
-    let suggestTimer = null;
-    document.getElementById("to-input").addEventListener("input", e => {
-      const val = e.target.value.trim();
-      clearTimeout(suggestTimer);
-      const box = document.getElementById("suggest-box");
-      if (val.length < 2) { box.style.display = "none"; return; }
-      suggestTimer = setTimeout(async () => {
-        try {
-          const res = await fetch("https://nominatim.openstreetmap.org/search?format=json&limit=4&countrycodes=vn&q=" + encodeURIComponent(val), { headers: { "Accept-Language": "vi" } });
-          const list = await res.json();
-          if (!Array.isArray(list) || !list.length) { box.style.display = "none"; return; }
-          box.innerHTML = "";
-          list.forEach(item => {
-            const row = document.createElement("div");
-            row.className = "suggest-item";
-            row.textContent = item.display_name;
-            row.onclick = () => { document.getElementById("to-input").value = item.display_name; box.style.display = "none"; searchAndRoute(item.display_name); };
-            box.appendChild(row);
-          });
-          box.style.display = "block";
-        } catch (_) {}
-      }, 280);
+    document.getElementById("to-input").addEventListener("input",()=>{
+      cancelPendingSearch();selectedPlace=null;
+      document.getElementById("suggest-box").style.display="none";
     });
 
     document.getElementById("btn-zoom-in").onclick = () => { manualTouchAt = Date.now(); try { map.zoomIn({ duration: 220 }); } catch (_) {} };
