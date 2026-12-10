@@ -57,10 +57,10 @@
     .suggest-item:last-child { border-bottom: none; }
     .road-banner {
       display: none; position: fixed; top: calc(130px + env(safe-area-inset-top)); left: 50%;
-      transform: translateX(-50%); z-index: 22; max-width: 78vw;
+      transform: translateX(-50%); z-index: 29; width: max-content; max-width: calc(100vw - 48px); box-sizing: border-box; pointer-events: none;
       background: rgba(15, 23, 42, 0.95); border: 1.5px solid rgba(74, 222, 128, 0.65);
       color: #dcfce7; border-radius: 14px; padding: 7px 16px; font-size: 13px; font-weight: 800;
-      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      white-space: normal; overflow-wrap: anywhere; text-align: center;
       box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
     }
     .road-banner.show { display: block; }
@@ -290,8 +290,17 @@
         return;
       }
       el.textContent = text;
+      positionRoadBanner();
       el.classList.add("show");
     }
+
+    function positionRoadBanner() {
+      const panel = document.querySelector(".top-panel");
+      const banner = document.getElementById("road-banner");
+      if (panel && banner) banner.style.top = Math.ceil(panel.getBoundingClientRect().bottom + 8) + "px";
+    }
+    window.addEventListener("resize", positionRoadBanner);
+    if (typeof ResizeObserver !== "undefined") { const panel = document.querySelector(".top-panel"); if (panel) new ResizeObserver(positionRoadBanner).observe(panel); }
 
     function createArrowGeo() {
       const shape = new THREE.Shape();
@@ -666,7 +675,7 @@
         btn.className = "rcard" + (i === selectedRouteIdx ? " active" : "");
         btn.style.borderColor = i === selectedRouteIdx ? colors[i] : "rgba(148, 163, 184, 0.22)";
         btn.innerHTML = '<div class="rcard-lbl" style="color:' + colors[i] + '">' + labels[i] + '</div><div class="rcard-main">' + mins + ' phút</div><div class="rcard-sub">' + km + ' km</div>';
-        btn.onclick = () => { selectedRouteIdx = i; renderRouteCards(); renderRoutesOnMap(); updateSheetSummary(); };
+        btn.onclick = () => { if (isSimulating || simRouteRef) stopSimulation(true); selectedRouteIdx = i; renderRouteCards(); renderRoutesOnMap(); updateSheetSummary(); };
         container.appendChild(btn);
       });
     }
@@ -715,6 +724,7 @@
       const q = (destText || document.getElementById("to-input").value || "").trim();
       if (!q) return;
       if (!hasRealGpsFix) { document.getElementById("sheet-sub").textContent = "Chờ GPS thực trước khi tính tuyến."; return; }
+      if (isSimulating || simRouteRef) stopSimulation(true);
       const requestId = ++routeRequestId;
       document.getElementById("to-input").value = q;
       document.getElementById("suggest-box").style.display = "none";
@@ -766,13 +776,20 @@
       if (bestName) setRoadBanner("Đang đi: " + bestName);
     }
 
+    const SIM_SPEED_KMH = 30;
+    let simSegmentM = 0, simLastTick = 0, simRouteRef = null, simLastRoadUpdate = 0;
+    function simDistance(a,b) {
+      const rad = Math.PI/180, dlat=(b[1]-a[1])*rad, dlon=(b[0]-a[0])*rad;
+      const h=Math.sin(dlat/2)**2+Math.cos(a[1]*rad)*Math.cos(b[1]*rad)*Math.sin(dlon/2)**2;
+      return 12742000*Math.asin(Math.sqrt(Math.min(1,h)));
+    }
     function stopSimulation(resetPos) {
       isSimulating = false;
       if (simTimer) { clearInterval(simTimer); simTimer = null; }
       const btnTry = document.getElementById("btn-try");
-      if (btnTry) btnTry.textContent = simIndex > 0 && !resetPos ? "▶ Tiếp tục" : "▶ Thử";
+      if (btnTry) btnTry.textContent = (simIndex > 0 || simSegmentM > 0) && !resetPos ? "▶ Tiếp tục" : "▶ Thử";
       if (resetPos) {
-        simIndex = 0;
+        simIndex = 0; simSegmentM = 0; simRouteRef = null;
         if (!isNavigating) setRoadBanner("");
       }
       setCarPosition(currentCarPos, isNavigating ? lastRealSpeed : 0, currentHeading, false);
@@ -786,23 +803,39 @@
         document.getElementById("sheet-sub").textContent = "Hãy chọn hoặc tìm một tuyến trước khi chạy thử.";
         return;
       }
+      if (simRouteRef !== r) { simIndex = 0; simSegmentM = 0; simRouteRef = r; }
       simCoords = r.coords;
-      if (simIndex >= simCoords.length - 1) simIndex = 0;
+      if (simIndex >= simCoords.length - 1) { simIndex = 0; simSegmentM = 0; }
       isSimulating = true; followCar = true; manualTouchAt = 0;
       document.getElementById("btn-follow").classList.add("active");
       document.getElementById("btn-try").textContent = "⏸ Tạm dừng";
       applyCity3DTheme();
-      const startPt = simCoords[simIndex];
-      setCarPosition(startPt, 45, currentHeading, true);
+      const a0 = simCoords[simIndex], b0 = simCoords[simIndex+1];
+      const t0 = Math.min(1, simSegmentM / Math.max(0.001, simDistance(a0,b0)));
+      const startPt = [a0[0]+(b0[0]-a0[0])*t0, a0[1]+(b0[1]-a0[1])*t0];
+      setCarPosition(startPt, SIM_SPEED_KMH, currentHeading, true);
       updateRoadNameByCoord(startPt[0], startPt[1]);
-
+      simLastTick = performance.now(); simLastRoadUpdate = simLastTick;
       simTimer = setInterval(() => {
-        if (!isSimulating || simIndex >= simCoords.length - 1) { stopSimulation(true); return; }
-        const a = simCoords[simIndex], b = simCoords[simIndex + 1];
-        const brg = ((Math.atan2(b[0] - a[0], b[1] - a[1]) * 180) / Math.PI + 360) % 360;
-        simIndex += 1;
-        setCarPosition(b, 45, brg, false);
-        updateRoadNameByCoord(b[0], b[1]);
+        if (!isSimulating) return;
+        const now = performance.now();
+        let remaining = SIM_SPEED_KMH/3.6 * Math.min(0.5, Math.max(0,(now-simLastTick)/1000));
+        simLastTick = now;
+        while (simIndex < simCoords.length-1) {
+          const a = simCoords[simIndex], b = simCoords[simIndex+1], len = simDistance(a,b);
+          if (len < 0.01 || simSegmentM + remaining >= len) {
+            remaining = Math.max(0, remaining - Math.max(0,len-simSegmentM));
+            simIndex++; simSegmentM=0; continue;
+          }
+          simSegmentM += remaining;
+          const t=simSegmentM/len, pt=[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t];
+          const brg=(Math.atan2((b[0]-a[0])*Math.cos(a[1]*Math.PI/180),b[1]-a[1])*180/Math.PI+360)%360;
+          setCarPosition(pt,SIM_SPEED_KMH,brg,false);
+          if(now-simLastRoadUpdate>=500){updateRoadNameByCoord(pt[0],pt[1]);simLastRoadUpdate=now;}
+          return;
+        }
+        setCarPosition(simCoords[simCoords.length-1],0,currentHeading,false);
+        stopSimulation(true);
       }, 150);
     }
 
@@ -885,6 +918,7 @@
     document.getElementById("btn-try").onclick = toggleSimulation;
     document.getElementById("btn-start").onclick = () => {
       if (!routesData.length) { document.getElementById("sheet-sub").textContent = "Hãy chọn hoặc tìm tuyến trước khi bắt đầu."; return; }
+      if (isSimulating || simRouteRef) stopSimulation(true);
       isNavigating = !isNavigating; followCar = true; manualTouchAt = 0;
       document.getElementById("btn-follow").classList.add("active");
       document.getElementById("btn-start").textContent = isNavigating ? "■ Kết thúc" : "▲ Bắt đầu";
