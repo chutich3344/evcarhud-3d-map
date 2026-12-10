@@ -155,8 +155,15 @@ jobs:
           APKSIGNER="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)"
           "$APKSIGNER" verify --print-certs android/app/build/outputs/apk/debug/app-debug.apk | tee /tmp/apk-signer.txt
           EXPECTED="$(keytool -exportcert -storetype PKCS12 -keystore android/app/release.keystore -storepass:env SIGN_PASS -alias maptest | sha256sum | cut -d" " -f1)"
-          ACTUAL="$(awk -F": " '/Signer #1 certificate SHA-256 digest/ {print $2; exit}' /tmp/apk-signer.txt)"
-          test -n "$ACTUAL" && test "$EXPECTED" = "$ACTUAL"
+          ACTUAL="$(awk -F': ' '/certificate SHA-256 digest:/ {print $NF; exit}' /tmp/apk-signer.txt | tr -d '\r[:space:]' | tr '[:upper:]' '[:lower:]')"
+          EXPECTED="$(printf '%s' "$EXPECTED" | tr '[:upper:]' '[:lower:]')"
+          echo "Expected certificate SHA-256: $EXPECTED"
+          echo "APK certificate SHA-256: $ACTUAL"
+          if ! [[ "$ACTUAL" =~ ^[0-9a-f]{64}$ ]] || [ "$EXPECTED" != "$ACTUAL" ]; then
+            echo "::error::APK certificate mismatch or unrecognized signer output"
+            exit 1
+          fi
+          echo "APK signer verified successfully."
 
       - name: Prepare APK with version tag
         id: pkg
