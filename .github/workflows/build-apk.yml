@@ -8,6 +8,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: map-stable-signing
+  cancel-in-progress: false
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -33,71 +37,90 @@ jobs:
           npx cap add android
           npx cap sync android
 
-      - name: Validate signing key or select isolated test APK
+      - name: Restore persistent TEST signer
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
         run: |
           set -euo pipefail
-          MODE=test
-          TYPE=""
-          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
-            if printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > android/app/release.keystore; then
-              for candidate in JKS PKCS12; do
-                if keytool -certreq -keystore android/app/release.keystore -storetype "$candidate" -storepass:env STORE_PASSWORD -keypass:env KEY_PASSWORD -alias "$KEY_ALIAS" -file "$RUNNER_TEMP/keycheck.csr" >/dev/null 2>&1; then
-                  MODE=production
-                  TYPE="$candidate"
-                  break
-                fi
-              done
-            fi
+          umask 077
+          if [ "${#KEYSTORE_BASE64}" -lt 128 ] || [ -z "$STORE_PASSWORD" ] || [ -z "$KEY_PASSWORD" ]; then
+            echo "::error::Existing signing secrets unavailable; configure a private test keystore."
+            exit 1
           fi
-          rm -f "$RUNNER_TEMP/keycheck.csr"
-          if [ "$MODE" = test ]; then
-            rm -f android/app/release.keystore
-            echo "::warning::Original signing key unavailable or unreadable. Building isolated TEST application, not an upgrade."
+          PASS="$(node -e 'const c=require("crypto");process.stdout.write(c.createHash("sha256").update(JSON.stringify([process.env.KEYSTORE_BASE64,process.env.STORE_PASSWORD,process.env.KEY_PASSWORD,process.env.KEY_ALIAS,"evcarhud-test-v1"])).digest("hex"))')"
+          echo "::add-mask::$PASS"
+          export PASS
+          export KEYFILE="$RUNNER_TEMP/map-test.p12"
+          export STATE="$RUNNER_TEMP/map-test.enc"
+          REF=refs/heads/map-test-signing-state
+          REMOTE="$(git ls-remote origin "$REF")"
+          if [ -n "$REMOTE" ]; then
+            git fetch --no-tags origin "$REF"
+            git show FETCH_HEAD:map-test.enc > "$STATE"
+            node <<'NODE'
+            const fs=require("fs"),c=require("crypto");
+            const b=fs.readFileSync(process.env.STATE),k=c.scryptSync(process.env.PASS,b.subarray(0,16),32);
+            const d=c.createDecipheriv("aes-256-gcm",k,b.subarray(16,28));d.setAuthTag(b.subarray(28,44));
+            fs.writeFileSync(process.env.KEYFILE,Buffer.concat([d.update(b.subarray(44)),d.final()]));
+            NODE
+          else
+            keytool -genkeypair -storetype PKCS12 -keystore "$KEYFILE" -storepass:env PASS -keypass:env PASS -alias maptest -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=EVCarHUD Map TEST"
+            node <<'NODE'
+            const fs=require("fs"),c=require("crypto"),salt=c.randomBytes(16),iv=c.randomBytes(12);
+            const e=c.createCipheriv("aes-256-gcm",c.scryptSync(process.env.PASS,salt,32),iv);
+            const data=Buffer.concat([e.update(fs.readFileSync(process.env.KEYFILE)),e.final()]);
+            fs.writeFileSync(process.env.STATE,Buffer.concat([salt,iv,e.getAuthTag(),data]));
+            NODE
+            BLOB="$(git hash-object -w "$STATE")"
+            TREE="$(printf '100644 blob %s\tmap-test.enc\n' "$BLOB" | git mktree)"
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            COMMIT="$(git commit-tree "$TREE" -m 'Initialize encrypted TEST signing state')"
+            git push origin "$COMMIT:$REF"
           fi
-          echo "SIGN_MODE=$MODE" >> "$GITHUB_ENV"
-          echo "SIGN_TYPE=$TYPE" >> "$GITHUB_ENV"
+          keytool -certreq -storetype PKCS12 -keystore "$KEYFILE" -storepass:env PASS -keypass:env PASS -alias maptest -file "$RUNNER_TEMP/test.csr" >/dev/null
+          rm -f "$RUNNER_TEMP/test.csr"
+          cp "$KEYFILE" android/app/release.keystore
+          echo "SIGN_MODE=test" >> "$GITHUB_ENV"
+          echo "SIGN_PASS=$PASS" >> "$GITHUB_ENV"
 
-      - name: Configure Android version and signing
+      - name: Configure version and stable TEST package
         run: |
           node <<'NODE'
-          const fs = require("fs");
-          const p = "android/app/build.gradle";
-          let g = fs.readFileSync(p,"utf8");
-          const v = JSON.parse(fs.readFileSync("package.json","utf8")).version;
-          const code = process.env.GITHUB_RUN_NUMBER;
-          if (!/^\d+$/.test(code) || !/^\d+\.\d+\.\d+$/.test(v)) throw Error("Invalid version");
-          g = g.replace(/versionCode\s+\d+/, "versionCode "+code);
-          g = g.replace(/versionName\s+["][^"]+["]/, 'versionName "'+v+(process.env.SIGN_MODE==="test"?"-test":"")+'"');
-          if (process.env.SIGN_MODE==="production") {
-            if (!g.includes("buildTypes {")) throw Error("Missing buildTypes");
-            g = g.replace("buildTypes {", [
-              "signingConfigs {",
-              "    release {",
-              '        storeFile file("release.keystore")',
-              '        storeType System.getenv("SIGN_TYPE")',
-              '        storePassword System.getenv("STORE_PASSWORD")',
-              '        keyAlias System.getenv("KEY_ALIAS")',
-              '        keyPassword System.getenv("KEY_PASSWORD")',
-              "    }",
-              "}",
-              "buildTypes {",
-              "    debug { signingConfig signingConfigs.release }"
-            ].join("\n"));
-          } else {
-            const updated = g.replace(/applicationId\s+["]com\.evcarhud\.map3d["]/,'applicationId "com.evcarhud.map3d.test"');
-            if(updated===g) throw Error("Cannot isolate test package");
-            g=updated;
-            const strings="android/app/src/main/res/values/strings.xml";
-            let xml=fs.readFileSync(strings,"utf8");
-            xml=xml.replace(/(<string name="(?:app_name|title_activity_main)">)[^<]*/g,"$1EVCARHUD 3D Map TEST");
-            fs.writeFileSync(strings,xml);
-          }
+          const fs=require("fs"),vm=require("vm"),p="android/app/build.gradle";
+          let g=fs.readFileSync(p,"utf8");
+          const html=fs.readFileSync("www/index.html","utf8");
+          for(const m of html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/gi)) if(m[1].trim()) new vm.Script(m[1]);
+          const v=html.match(/const APP_VERSION\s*=\s*"v(\d+\.\d+\.\d+)"/)?.[1];
+          const code=process.env.GITHUB_RUN_NUMBER;
+          if(!v||!/^\d+$/.test(code))throw Error("Invalid version");
+          g=g.replace(/versionCode\s+\d+/,"versionCode "+code);
+          g=g.replace(/versionName\s+"[^"]+"/,'versionName "'+v+'-test"');
+          const updated=g.replace(/applicationId\s+"com\.evcarhud\.map3d"/,'applicationId "com.evcarhud.map3d.test.stable"');
+          if(updated===g)throw Error("Cannot isolate stable TEST package");
+          g=updated;
+          if(!g.includes("buildTypes {"))throw Error("Missing buildTypes");
+          g=g.replace("buildTypes {",[
+            "signingConfigs {",
+            "    release {",
+            '        storeFile file("release.keystore")',
+            '        storeType "PKCS12"',
+            '        storePassword System.getenv("SIGN_PASS")',
+            '        keyAlias "maptest"',
+            '        keyPassword System.getenv("SIGN_PASS")',
+            "    }",
+            "}",
+            "buildTypes {",
+            "    debug { signingConfig signingConfigs.release }"
+          ].join("\n"));
           fs.writeFileSync(p,g);
+          const strings="android/app/src/main/res/values/strings.xml";
+          let xml=fs.readFileSync(strings,"utf8");
+          xml=xml.replace(/(<string name="(?:app_name|title_activity_main)">)[^<]*/g,"$1EVCARHUD 3D Map TEST Stable");
+          fs.writeFileSync(strings,xml);
           NODE
 
       - name: Ensure Android GPS permissions in Manifest
@@ -123,30 +146,22 @@ jobs:
 
 
       - name: Build Signed APK
-        env:
-          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         working-directory: android
         run: chmod +x gradlew && ./gradlew assembleDebug
 
       - name: Verify APK signer
-        env:
-          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
         run: |
           set -euo pipefail
           APKSIGNER="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)"
           "$APKSIGNER" verify --print-certs android/app/build/outputs/apk/debug/app-debug.apk | tee /tmp/apk-signer.txt
-          if [ "$SIGN_MODE" = test ]; then exit 0; fi
-          EXPECTED="$(keytool -exportcert -storetype "$SIGN_TYPE" -keystore android/app/release.keystore -storepass:env STORE_PASSWORD -alias "$KEY_ALIAS" | sha256sum | cut -d" " -f1)"
+          EXPECTED="$(keytool -exportcert -storetype PKCS12 -keystore android/app/release.keystore -storepass:env SIGN_PASS -alias maptest | sha256sum | cut -d" " -f1)"
           ACTUAL="$(awk -F": " '/Signer #1 certificate SHA-256 digest/ {print $2; exit}' /tmp/apk-signer.txt)"
           test -n "$ACTUAL" && test "$EXPECTED" = "$ACTUAL"
 
       - name: Prepare APK with version tag
         id: pkg
         run: |
-          VER=$(node -p "require('./package.json').version || '3.2.1'")
+          VER=$(sed -n 's/.*const APP_VERSION = "v\([0-9.]*\)".*/\1/p' www/index.html | head -1)
           TAG="v${VER}-${GITHUB_RUN_NUMBER}"
           if [ "$SIGN_MODE" = test ]; then TAG="${TAG}-test"; fi
           APK_NAME="evcarhud-3d-map-${TAG}.apk"
@@ -167,4 +182,4 @@ jobs:
           name: EVCARHUD 3D Map ${{ steps.pkg.outputs.tag }}
           files: ${{ steps.pkg.outputs.apk_name }}
           generate_release_notes: true
-          body: "Signing mode: ${{ env.SIGN_MODE }}. TEST uses a separate application ID and is not an upgrade of the original app."
+          body: "Stable isolated TEST package. First install alongside older builds; subsequent builds use the persisted signing key. Not a production upgrade."
