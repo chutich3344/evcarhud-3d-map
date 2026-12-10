@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>EVCARHUD 3D Map v4.3.0</title>
+  <title>EVCARHUD 3D Map v4.3.1</title>
   <link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet" />
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
   <script src="https://unpkg.com/three@0.160.0/build/three.min.js"></script>
@@ -181,10 +181,17 @@
     #trip-history {position:fixed;inset:12% 12px 8%;z-index:60;background:#101d2c;border:1px solid #496079;border-radius:14px;padding:14px;overflow:auto;color:#eef6ff;}
     #trip-history[hidden]{display:none} #trip-history button{margin:5px 4px 5px 0;padding:8px 11px;background:#243b50;color:#fff;border:1px solid #516b80;border-radius:8px}
     #trip-history article{padding:12px 0;border-bottom:1px solid #405164} #trip-history p{font-size:13px;line-height:1.5;margin:5px 0} #trip-history textarea{width:100%;background:#203347;color:white;padding:8px;border-radius:6px}
+    #arrival-notice{position:fixed;z-index:55;top:24%;left:8%;right:8%;padding:16px;background:#102a25;color:#f0fff8;border:1px solid #4ade80;border-radius:14px;text-align:center;box-shadow:0 8px 30px #0008}
+    #arrival-notice[hidden],#history-replay[hidden]{display:none}
+    #arrival-notice button,#history-replay button{margin:8px 4px 0;background:#243b50;color:white;border:1px solid #607b91;border-radius:8px;padding:9px 12px}
+    #history-replay{position:fixed;z-index:52;top:34%;left:12px;right:12px;background:#122336ed;padding:10px;border-radius:12px;color:white;text-align:center}
+    .replay-car{width:24px;height:38px;filter:drop-shadow(0 3px 3px #0008)}
   </style>
 </head>
 <body>
   <div id="map"></div>
+  <section id="arrival-notice" hidden><strong id="arrival-text"></strong><div><button id="arrival-dismiss">OK</button></div></section>
+  <section id="history-replay" hidden><div id="replay-status"></div><button id="replay-pause">Tạm dừng</button><button id="replay-stop">Thoát phát lại</button></section>
   <section id="trip-history" hidden></section>
   <div class="ver-badge">v3.6.0</div>
 
@@ -264,7 +271,7 @@
   </div>
 
   <script>
-    const APP_VERSION = "v4.3.0";
+    const APP_VERSION = "v4.3.1";
     const DEFAULT_POS = [106.7061, 10.7819];
     const HERE_API_KEY = "dO94H-dgF_Kj_7p6eLK6tHy0Ej7LpQe7DEmduOeUfTU";
     const logs = [];
@@ -851,7 +858,7 @@
       } else {
         setCarPosition(displayPos, kmh, stableHeading, false);
       }
-      if (isNavigating) { updateRoadNameByCoord(longitude, latitude); if(src!=="sim-gps") checkReroute(raw,accuracy,kmh,match); }
+      if (isNavigating) { updateRoadNameByCoord(longitude, latitude); if(src!=="sim-gps"){checkArrival(raw,kmh,accuracy,stableHeading);if(isNavigating)checkReroute(raw,accuracy,kmh,match);} }
     }
 
     function startBrowserGPS() {
@@ -1142,7 +1149,7 @@
       const data=coords?.length>=2?{type:"Feature",properties:{},geometry:{type:"LineString",coordinates:coords}}:{type:"FeatureCollection",features:[]};
       if(map.getSource(id))map.getSource(id).setData(data);else{map.addSource(id,{type:"geojson",data});map.addLayer({id,type:"line",source:id,layout:{"line-cap":"round","line-join":"round"},paint:{"line-color":color,"line-width":5,"line-opacity":.9}});}
     }
-    function clearHistoryOverlay(){if(!historyOverlay)return;historyOverlay=false;for(const id of ["history-plan","history-actual"]){if(map.getLayer(id))map.removeLayer(id);if(map.getSource(id))map.removeSource(id);}}
+    function clearHistoryOverlay(){stopHistoryReplay();if(!historyOverlay)return;historyOverlay=false;for(const id of ["history-plan","history-actual"]){if(map.getLayer(id))map.removeLayer(id);if(map.getSource(id))map.removeSource(id);}}
     function showTripMap(t){
       if(isNavigating||isSimulating||!map.isStyleLoaded())return;
       document.getElementById("trip-history").hidden=true;followCar=false;stopCameraFollow();document.getElementById("btn-follow").classList.remove("active");
@@ -1150,6 +1157,36 @@
       const bounds=new maplibregl.LngLatBounds();[...t.plan.coords,...t.points].forEach(p=>bounds.extend(p));map.fitBounds(bounds,{pitch:0,bearing:0,padding:90,duration:400});
       document.getElementById("sheet-sub").textContent="Lịch sử: xanh = đề xuất, cam = GPS thực tế";
     }
+    let replayFrame=0,replayMarker=null,replayPaused=false,replayTrip=null,replayIndex=0,replayMeters=0,replayTick=0;
+    function stopHistoryReplay(){
+      if(replayFrame)cancelAnimationFrame(replayFrame);replayFrame=0;
+      if(replayMarker)replayMarker.remove();replayMarker=null;replayTrip=null;
+      document.getElementById("history-replay").hidden=true;
+    }
+    function historyReplayTick(now){
+      replayFrame=0;if(!replayTrip||replayPaused)return;
+      const pts=replayTrip.points,dt=replayTick?Math.min(.15,(now-replayTick)/1000):0;replayTick=now;
+      let step=dt*100;
+      while(replayIndex<pts.length-1){
+        const a=pts[replayIndex],b=pts[replayIndex+1],len=simDistance(a,b);
+        if(len<.01||replayMeters+step>=len){step=Math.max(0,step-Math.max(0,len-replayMeters));replayIndex++;replayMeters=0;continue;}
+        replayMeters+=step;const k=replayMeters/len;
+        replayMarker.setLngLat([a[0]+(b[0]-a[0])*k,a[1]+(b[1]-a[1])*k]);replayMarker.setRotation(routeBearing(a,b));
+        document.getElementById("replay-status").textContent="Phát lại GPS thực tế • "+Math.round(100*replayIndex/(pts.length-1))+"% • tốc độ xem nhanh";
+        replayFrame=requestAnimationFrame(historyReplayTick);return;
+      }
+      replayMarker.setLngLat(pts[pts.length-1]);document.getElementById("replay-status").textContent="Đã phát hết hành trình";replayPaused=true;document.getElementById("replay-pause").textContent="Phát lại";
+    }
+    function playTrip(t){
+      if(isNavigating||isSimulating||!map.isStyleLoaded()||t.points.length<2)return;
+      showTripMap(t);replayTrip=t;replayIndex=0;replayMeters=0;replayTick=0;replayPaused=false;
+      const el=document.createElement("div");el.className="replay-car";el.innerHTML='<svg viewBox="0 0 24 38" width="24" height="38"><rect x="3" y="1" width="18" height="36" rx="6" fill="#f59e0b" stroke="#fff" stroke-width="1.5"/><path d="M6 9 Q12 5 18 9 L17 15 H7Z M7 26 H17 L18 31 H6Z" fill="#29465b"/><rect x="5" y="3" width="5" height="3" fill="#fff"/><rect x="14" y="3" width="5" height="3" fill="#fff"/></svg>';
+      replayMarker=new maplibregl.Marker({element:el,rotationAlignment:"map",pitchAlignment:"viewport"}).setLngLat(t.points[0]).addTo(map);
+      document.getElementById("history-replay").hidden=false;document.getElementById("replay-pause").textContent="Tạm dừng";replayFrame=requestAnimationFrame(historyReplayTick);
+    }
+    document.getElementById("replay-pause").onclick=()=>{if(!replayTrip)return;if(replayIndex>=replayTrip.points.length-1){replayIndex=0;replayMeters=0;}replayPaused=!replayPaused;document.getElementById("replay-pause").textContent=replayPaused?"Tiếp tục":"Tạm dừng";if(!replayPaused){replayTick=0;if(!replayFrame)replayFrame=requestAnimationFrame(historyReplayTick);}};
+    document.getElementById("replay-stop").onclick=()=>{clearHistoryOverlay();followCar=true;document.getElementById("btn-follow").classList.add("active");setCarPosition(lastRealPos||currentCarPos,lastRealSpeed,lastRealHeading,true);};
+    document.getElementById("arrival-dismiss").onclick=()=>document.getElementById("arrival-notice").hidden=true;
     function showTripHistory(){
       const panel=document.getElementById("trip-history");panel.hidden=false;panel.replaceChildren();
       const title=document.createElement("h3");title.textContent="Lịch sử hành trình";panel.append(title);
@@ -1161,7 +1198,7 @@
         const p=document.createElement("p");p.textContent=new Date(t.started).toLocaleString("vi-VN")+" • "+(t.completed?"Đã đến":"Chưa hoàn tất")+" • "+(t.candidate?"Ứng viên tuyến ngắn hơn":"Lưu để tham khảo");a.append(p);
         const stats=document.createElement("p");stats.textContent="Đề xuất: "+(t.plan.distance/1000).toFixed(2)+" km / "+Math.round(t.plan.duration/60)+" phút dự kiến. Thực tế: "+(t.distance/1000).toFixed(2)+" km / "+Math.round(t.duration/60)+" phút ghi nhận.";a.append(stats);
         const note=document.createElement("textarea");note.placeholder="Ghi chú: đường dễ đi, ít đèn đỏ…";note.value=t.note||"";a.append(note,btn("Lưu ghi chú",()=>{t.note=note.value.slice(0,500);persistHistory();}));
-        a.append(btn("So sánh bản đồ",()=>showTripMap(t)),btn("Xóa",()=>{if(confirm("Xóa hành trình này?")){tripHistory=tripHistory.filter(x=>x.id!==t.id);persistHistory();showTripHistory();}}));panel.append(a);
+        a.append(btn("So sánh bản đồ",()=>showTripMap(t)),btn("▶ Phát hành trình",()=>playTrip(t)),btn("Xóa",()=>{if(confirm("Xóa hành trình này?")){tripHistory=tripHistory.filter(x=>x.id!==t.id);persistHistory();showTripHistory();}}));panel.append(a);
       }
     }
     async function verifiedLearnedRoute(start,end,baseline,signal){
@@ -1176,6 +1213,37 @@
         if(data.waypoints?.some(w=>!Number.isFinite(w.distance)||w.distance>35))return null;
         return {coords:r.geometry.coordinates,distance:r.distance,duration:r.duration,steps:(r.legs||[]).flatMap(l=>l.steps||[]),learned:true};
       }catch(e){return null;}
+    }
+    let arrivalStage=0,arrivalTimer=0,arrivalFixes=0;
+    function speakArrival(message){
+      try{if("speechSynthesis" in window){const u=new SpeechSynthesisUtterance(message);u.lang="vi-VN";const voice=speechSynthesis.getVoices().find(v=>/^vi/i.test(v.lang));if(voice)u.voice=voice;speechSynthesis.speak(u);}}catch(e){logMsg("VOICE_ERR",String(e));}
+    }
+    function showArrival(message,final=false){
+      const el=document.getElementById("arrival-notice");document.getElementById("arrival-text").textContent=message;el.hidden=false;clearTimeout(arrivalTimer);if(!final)arrivalTimer=setTimeout(()=>el.hidden=true,6500);speakArrival(message);
+    }
+    function checkArrival(p,kmh,accuracy,heading){
+      if(!activeDestination||!isNavigating||isSimulating||accuracy>25||arrivalStage===2)return;
+      const r=routesData[selectedRouteIdx],end=r?.coords?.[r.coords.length-1]||activeDestination;
+      const d=simDistance(p,end),match=nearestRouteSegment(p);let remaining=Infinity;
+      if(match&&match.distance<=30&&r?.coords?.length>1){
+        remaining=simDistance(match.point,r.coords[match.index+1]);
+        for(let i=match.index+2;i<r.coords.length;i++)remaining+=simDistance(r.coords[i-1],r.coords[i]);
+      }
+      if(arrivalStage===0&&d<=160&&remaining<=220){
+        arrivalStage=1;
+        let side="";
+        if(selectedPlace&&Number.isFinite(selectedPlace.lng)&&Number.isFinite(selectedPlace.lat)&&kmh>=5){
+          const target=[selectedPlace.lng,selectedPlace.lat],offset=simDistance(end,target);
+          if(offset>=8&&offset<=80&&r.coords.length>=2){
+            let i=r.coords.length-2;while(i>0&&simDistance(r.coords[i],end)<15)i--;
+            const road=routeBearing(r.coords[i],end),rel=((routeBearing(end,target)-road+540)%360)-180;
+            if(Math.abs(rel)>35&&Math.abs(rel)<145)side=rel>0?" bên tay phải":" bên tay trái";
+          }
+        }
+        showArrival("Sắp đến điểm đến"+side+".",false);
+      }
+      if(d<=35&&remaining<=55&&kmh<=15)arrivalFixes++;else arrivalFixes=0;
+      if(arrivalFixes>=2){arrivalStage=2;finishTrip(true);closeAllRouteState();showArrival("Bạn đã đến điểm đến.",true);}
     }
     let activeDestination=null, offRouteCount=0, lastReroute=0, rerouting=false;
     function nearestRouteSegment(p) {
@@ -1334,8 +1402,12 @@
     map.on("render",()=>{renderCount++;});
     map.on("idle",()=>scheduleFacadeRefresh(false));
     setInterval(()=>{if(is3D)scheduleFacadeRefresh(false);},2500);
-    map.on("touchstart", () => { manualTouchAt = Date.now(); });
-    map.on("mousedown", () => { manualTouchAt = Date.now(); });
+    function exploreMap(e){
+      if(!e||!e.originalEvent)return;
+      manualTouchAt=Date.now();
+      if(followCar){followCar=false;stopCameraFollow();document.getElementById("btn-follow").classList.remove("active");ensureGpsMarker();map.triggerRepaint();}
+    }
+    for(const name of ["dragstart","zoomstart","rotatestart","pitchstart"])map.on(name,exploreMap);
 
     document.querySelectorAll("#saved-places-bar .chip[data-dest]").forEach(chip => {
       chip.onclick = () => {
@@ -1355,8 +1427,8 @@
       document.getElementById("suggest-box").style.display="none";
     });
 
-    document.getElementById("btn-zoom-in").onclick = () => { manualTouchAt = Date.now(); try { map.zoomIn({ duration: 220 }); } catch (_) {} };
-    document.getElementById("btn-zoom-out").onclick = () => { manualTouchAt = Date.now(); try { map.zoomOut({ duration: 220 }); } catch (_) {} };
+    document.getElementById("btn-zoom-in").onclick = () => { exploreMap({originalEvent:true}); manualTouchAt = Date.now(); try { map.zoomIn({ duration: 220 }); } catch (_) {} };
+    document.getElementById("btn-zoom-out").onclick = () => { exploreMap({originalEvent:true}); manualTouchAt = Date.now(); try { map.zoomOut({ duration: 220 }); } catch (_) {} };
     document.getElementById("btn-try").onclick = toggleSimulation;
     document.getElementById("btn-start").onclick = () => {
       if (!routesData.length) { document.getElementById("sheet-sub").textContent = "Hãy chọn hoặc tìm tuyến trước khi bắt đầu."; return; }
@@ -1367,7 +1439,7 @@
       document.getElementById("btn-start").textContent = isNavigating ? "■ Kết thúc" : "▲ Bắt đầu";
       applyCity3DTheme();
       if (isNavigating) {
-        clearHistoryOverlay();startTrip();
+        clearHistoryOverlay();arrivalStage=0;arrivalFixes=0;document.getElementById("arrival-notice").hidden=true;startTrip();
         if(lastRealPos){currentCarPos=lastRealPos.slice();currentHeading=lastRealHeading;}
         updateRoadNameByCoord(currentCarPos[0], currentCarPos[1]);
         const match=nearestRouteSegment(currentCarPos);
