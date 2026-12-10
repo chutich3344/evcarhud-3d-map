@@ -65,7 +65,7 @@ jobs:
             const b=fs.readFileSync(process.env.STATE),k=c.scryptSync(process.env.PASS,b.subarray(0,16),32);
             const d=c.createDecipheriv("aes-256-gcm",k,b.subarray(16,28));d.setAuthTag(b.subarray(28,44));
             fs.writeFileSync(process.env.KEYFILE,Buffer.concat([d.update(b.subarray(44)),d.final()]));
-            NODE
+          NODE
           else
             keytool -genkeypair -storetype PKCS12 -keystore "$KEYFILE" -storepass:env PASS -keypass:env PASS -alias maptest -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=EVCarHUD Map TEST"
             node <<'NODE'
@@ -73,7 +73,7 @@ jobs:
             const e=c.createCipheriv("aes-256-gcm",c.scryptSync(process.env.PASS,salt,32),iv);
             const data=Buffer.concat([e.update(fs.readFileSync(process.env.KEYFILE)),e.final()]);
             fs.writeFileSync(process.env.STATE,Buffer.concat([salt,iv,e.getAuthTag(),data]));
-            NODE
+          NODE
             BLOB="$(git hash-object -w "$STATE")"
             TREE="$(printf '100644 blob %s\tmap-test.enc\n' "$BLOB" | git mktree)"
             git config user.name "github-actions[bot]"
