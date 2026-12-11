@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>EVCARHUD 3D Map v4.4.0</title>
+  <title>EVCARHUD 3D Map v4.4.1</title>
   <link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet" />
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
   <script src="https://unpkg.com/three@0.160.0/build/three.min.js"></script>
@@ -271,7 +271,7 @@
   </div>
 
   <script>
-    const APP_VERSION = "v4.4.0";
+    const APP_VERSION = "v4.4.1";
     const DEFAULT_POS = [106.7061, 10.7819];
     const HERE_API_KEY = "dO94H-dgF_Kj_7p6eLK6tHy0Ej7LpQe7DEmduOeUfTU";
     const logs = [];
@@ -1103,7 +1103,7 @@
         isNavigating=false;document.getElementById("btn-start").textContent="▲ Bắt đầu";
         renderRouteCards();updateSheetSummary();renderRoutesOnMap();
         sub.textContent=routesData.length+" tuyến khả dụng • "+dest.label;
-        followCar=false;document.getElementById("btn-follow").classList.remove("active");
+        cancelExploreResume();followCar=false;document.getElementById("btn-follow").classList.remove("active");
         const bounds=new maplibregl.LngLatBounds();
         routesData[0].coords.forEach(c=>bounds.extend(c));
         map.fitBounds(bounds,{pitch:0,bearing:0,padding:{top:165,bottom:270,left:48,right:64},duration:350});
@@ -1356,7 +1356,7 @@
       if (simRouteRef !== r) { simIndex = 0; simSegmentM = 0; simRouteRef = r; }
       simCoords = r.coords;
       if (simIndex >= simCoords.length - 1) { simIndex = 0; simSegmentM = 0; }
-      isSimulating = true; isNavigating=false; is3D=true; followCar = true; manualTouchAt = 0;
+      cancelExploreResume();isSimulating = true; isNavigating=false; is3D=true; followCar = true; manualTouchAt = 0;
       document.getElementById("btn-3d").classList.add("active");
       document.getElementById("btn-start").textContent="▲ Bắt đầu";
       document.getElementById("btn-follow").classList.add("active");
@@ -1392,7 +1392,7 @@
     }
 
     function closeAllRouteState() {
-      resetGuide();
+      resetGuide();cancelExploreResume();
       finishTrip(false);clearHistoryOverlay();cancelPendingSearch();selectedPlace=null;
       isNavigating=false;followCar=true;manualTouchAt=0;stopCameraFollow();
       stopSimulation(true); isNavigating = false; activeDestination=null;offRouteCount=0; routesData = []; selectedRouteIdx = 0;
@@ -1440,12 +1440,29 @@
     map.on("render",()=>{renderCount++;});
     map.on("idle",()=>scheduleFacadeRefresh(false));
     setInterval(()=>{if(is3D)scheduleFacadeRefresh(false);},2500);
+    // Temporary map exploration must not permanently disable navigation follow.
+    let exploreUntil=0, exploreGesture=false, exploreResumePending=false;
+    function cancelExploreResume(){exploreUntil=0;exploreGesture=false;exploreResumePending=false;}
+    function resumeNavigationFollow(){
+      cancelExploreResume();followCar=true;manualTouchAt=0;
+      document.getElementById("btn-follow").classList.add("active");
+      setCarPosition(currentCarPos,isSimulating?SIM_SPEED_KMH:lastRealSpeed,currentHeading,true);
+    }
+    setInterval(()=>{
+      if(!exploreResumePending||followCar||exploreGesture||!driveCameraActive()||historyOverlay||!map||map.isMoving()||Date.now()<exploreUntil)return;
+      if(!isSimulating&&lastRealSpeed<3)return;
+      resumeNavigationFollow();
+    },500);
     function exploreMap(e){
       if(!e||!e.originalEvent)return;
-      manualTouchAt=Date.now();
+      manualTouchAt=Date.now();exploreUntil=manualTouchAt+8000;exploreResumePending=driveCameraActive();
       if(followCar){followCar=false;stopCameraFollow();document.getElementById("btn-follow").classList.remove("active");ensureGpsMarker();map.triggerRepaint();}
     }
-    for(const name of ["dragstart","zoomstart","rotatestart","pitchstart"])map.on(name,exploreMap);
+    for(const name of ["dragstart","zoomstart","rotatestart","pitchstart"])map.on(name,e=>{if(e.originalEvent){exploreGesture=true;exploreMap(e);}});
+    map.on("moveend",()=>{if(exploreGesture){exploreGesture=false;exploreUntil=Date.now()+8000;}});
+    map.getCanvas().addEventListener("pointerdown",()=>{if(exploreResumePending)exploreUntil=Date.now()+8000;},{passive:true});
+    map.getCanvas().addEventListener("pointerup",()=>{if(exploreResumePending)exploreUntil=Date.now()+8000;},{passive:true});
+    map.getCanvas().addEventListener("pointercancel",()=>{exploreGesture=false;if(exploreResumePending)exploreUntil=Date.now()+8000;},{passive:true});
 
     document.querySelectorAll("#saved-places-bar .chip[data-dest]").forEach(chip => {
       chip.onclick = () => {
@@ -1471,7 +1488,7 @@
     document.getElementById("btn-start").onclick = () => {
       if (!routesData.length) { document.getElementById("sheet-sub").textContent = "Hãy chọn hoặc tìm tuyến trước khi bắt đầu."; return; }
       if (isSimulating || simRouteRef) stopSimulation(true);
-      isNavigating = !isNavigating; followCar = true; manualTouchAt = 0;
+      cancelExploreResume();isNavigating = !isNavigating; followCar = true; manualTouchAt = 0;
       if(isNavigating){is3D=true;document.getElementById("btn-3d").classList.add("active");}
       document.getElementById("btn-follow").classList.add("active");
       document.getElementById("btn-start").textContent = isNavigating ? "■ Kết thúc" : "▲ Bắt đầu";
@@ -1495,7 +1512,8 @@
       if (trafficVisible) refreshLiveTraffic(true);else{trafficRaw=null;trafficCenter=null;applyHereTrafficGeoJson({type:"FeatureCollection",features:[]});}
     };
     document.getElementById("btn-follow").onclick = () => {
-      clearHistoryOverlay();followCar = !followCar; manualTouchAt = 0;
+      clearHistoryOverlay();cancelExploreResume();followCar = !followCar; manualTouchAt = 0;
+      if(!followCar&&driveCameraActive()){exploreResumePending=true;exploreUntil=Date.now()+8000;}
       document.getElementById("btn-follow").classList.toggle("active", followCar);
       if (followCar) setCarPosition(currentCarPos, isSimulating?SIM_SPEED_KMH:lastRealSpeed, currentHeading, true);else{stopCameraFollow();ensureGpsMarker();map.triggerRepaint();}
     };
