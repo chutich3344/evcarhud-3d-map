@@ -186,6 +186,10 @@
     #arrival-notice button,#history-replay button{margin:8px 4px 0;background:#243b50;color:white;border:1px solid #607b91;border-radius:8px;padding:9px 12px}
     #history-replay{position:fixed;z-index:52;top:34%;left:12px;right:12px;background:#122336ed;padding:10px;border-radius:12px;color:white;text-align:center}
     .replay-car{width:24px;height:38px;filter:drop-shadow(0 3px 3px #0008)}
+    .speed-hud{width:118px;height:112px;position:absolute;display:block!important}
+    .speed-hud .speed-meter{position:absolute;bottom:0;left:0;width:90px;height:90px;box-sizing:border-box;border:3px solid #94a3b8;background:rgba(14,27,42,.9);display:flex;flex-direction:column;justify-content:center;align-items:center;border-radius:50%}
+    .speed-hud .speed-num{font-size:32px;line-height:1.1;font-variant-numeric:tabular-nums}
+    .speed-hud .limit-sign{position:absolute;top:0;right:0;width:60px;height:60px;box-sizing:border-box;z-index:2;display:flex;align-items:center;justify-content:center;font-size:24px;line-height:1;border:5px solid #e52e39;border-radius:50%;background:white;color:#14202a;font-weight:800}
   </style>
 </head>
 <body>
@@ -248,7 +252,7 @@
   </div>
 
   <div class="speed-hud">
-    <div class="limit-sign">--</div>
+    <div class="limit-sign" id="limit-sign">--</div>
     <div class="speed-meter">
       <div id="speed-val" class="speed-num">0</div>
       <div class="speed-unit">km/h</div>
@@ -271,7 +275,7 @@
   </div>
 
   <script>
-    const APP_VERSION = "v4.4.1";
+    const APP_VERSION = "v4.5.0";
     const DEFAULT_POS = [106.7061, 10.7819];
     const HERE_API_KEY = "dO94H-dgF_Kj_7p6eLK6tHy0Ej7LpQe7DEmduOeUfTU";
     const logs = [];
@@ -780,10 +784,23 @@
       map.jumpTo({center:[center.lng+(q.center[0]-center.lng)*k,center.lat+(q.center[1]-center.lat)*k],bearing:map.getBearing()+turn,zoom:map.getZoom()+(q.zoom-map.getZoom())*k,pitch:map.getPitch()+(q.pitch-map.getPitch())*k,padding:q.padding});
       cameraFrame=requestAnimationFrame(animateFollow);
     }
+    let cameraJunctionDistance=Infinity;
+    function routeSpanAt(p){if(!(isNavigating||isSimulating))return null;const r=routesData[selectedRouteIdx],m=nearestRouteSegment(p);if(!m||m.distance>20||!r?.spans)return null;return r.spans.find(s=>m.index>=s.start&&m.index<s.end)||null;}
+    function updateSpeedBubble(p,kmh){
+      const span=routeSpanAt(p),limit=span?.limit?Math.round(span.limit):null;
+      document.getElementById("limit-sign").textContent=limit||"–";
+      document.querySelector(".speed-meter").style.borderColor=!limit?"#94a3b8":kmh>limit?"#ef4444":kmh>=limit-5?"#facc15":"#36df90";
+    }
+    function drivingCameraProfile(p,kmh){
+      const highway=routeSpanAt(p)?.highway||kmh>=85;
+      const junction=cameraJunctionDistance<=150&&cameraJunctionDistance>0;
+      return junction&&!highway?{zoom:18.4,pitch:45}:highway?{zoom:16.5,pitch:60}:kmh>=60?{zoom:17.1,pitch:56}:{zoom:17.8,pitch:53};
+    }
     function setCarPosition(coords, kmh, heading, jumpNow) {
       if (!Array.isArray(coords) || coords.length < 2) return;
       currentCarPos = [Number(coords[0]), Number(coords[1])];
       if (typeof heading === "number" && !isNaN(heading) && heading >= 0) currentHeading = heading;
+      updateSpeedBubble(coords,kmh);
       const spdEl = document.getElementById("speed-val");
       if (spdEl) spdEl.textContent = String(Math.max(0, Math.round(kmh || 0)));
       ensureGpsMarker();
@@ -791,10 +808,11 @@
       try {
         const driveMode = driveCameraActive();
         if (followCar && (Date.now() - manualTouchAt > 3500 || jumpNow || driveMode)) {
+          const profile=drivingCameraProfile(currentCarPos,kmh||0);
           const camOpts = {
             center: currentCarPos,
-            zoom: driveMode ? (is3D ? 17.8 : 17.4) : map.getZoom(),
-            pitch: is3D ? (driveMode ? 53 : 50) : 0,
+            zoom: driveMode ? (is3D ? profile.zoom : 17.4) : map.getZoom(),
+            pitch: is3D ? (driveMode ? profile.pitch : 50) : 0,
             padding: driveMode ? {top: Math.round(map.getContainer().clientHeight*0.32),bottom:0,left:0,right:0} : {top:0,bottom:0,left:0,right:0},
             bearing: driveMode ? currentHeading : map.getBearing(),
             duration: jumpNow ? 0 : 180
@@ -1061,6 +1079,49 @@
       box.style.display="block";
       document.getElementById("sheet-sub").textContent="Chọn đúng địa điểm trong "+items.length+" kết quả.";
     }
+    // HERE flexible polyline decoder (version 1), preserving coordinate order.
+    function decodeHerePolyline(str){
+      const alphabet="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";let i=0;
+      function read(){let n=0,m=1;for(let k=0;k<11;k++){if(i>=str.length)throw Error("Polyline truncated");const v=alphabet.indexOf(str[i++]);if(v<0)throw Error("Polyline invalid");n+=(v&31)*m;if(!(v&32))return n;m*=32;}throw Error("Polyline overflow");}
+      function signed(){const n=read();return n%2?-(n+1)/2:n/2;}
+      if(read()!==1)throw Error("Polyline version");const h=read(),factor=10**(h&15),third=(h>>4)&7;let lat=0,lng=0;const coords=[];
+      while(i<str.length){lat+=signed();lng+=signed();if(third)signed();const p=[lng/factor,lat/factor];if(!p.every(Number.isFinite)||Math.abs(p[0])>180||Math.abs(p[1])>90)throw Error("Polyline bounds");coords.push(p);}
+      return coords;
+    }
+    function normalizeHereRoute(route){
+      const coords=[],steps=[],spans=[];let distance=0,duration=0;
+      for(const sec of route.sections||[]){
+        const pts=decodeHerePolyline(sec.polyline);if(pts.length<2)throw Error("HERE geometry missing");
+        const base=coords.length;coords.push(...pts);distance+=Number(sec.summary?.length)||0;duration+=Number(sec.summary?.duration)||0;
+        for(let i=0;i<(sec.spans||[]).length;i++){
+          const sp=sec.spans[i],offset=Number(sp.offset),end=Number(sec.spans[i+1]?.offset??pts.length-1);
+          if(!Number.isInteger(offset)||offset<0||offset>=pts.length)continue;
+          spans.push({start:base+offset,end:base+end,limit:Number(sp.speedLimit)>0?Number(sp.speedLimit)*3.6:null,highway:(sp.roadAttributes||[]).includes("motorway")});
+        }
+        const acts=sec.actions||[];
+        for(let i=0;i<acts.length;i++){
+          const ac=acts[i],off=Number(ac.offset)||0,dir=String(ac.direction||"").toLowerCase(),action=ac.action||"";
+          const types={depart:"depart",arrive:"arrive",turn:"turn",uTurn:"turn",roundaboutEnter:"roundabout",roundaboutExit:"exit roundabout",roundaboutPass:"roundabout",merge:"merge",fork:"fork",exit:"off ramp",continue:"continue"};
+          const modifier=action==="uTurn"?"uturn":dir.includes("left")?"left":dir.includes("right")?"right":"straight";
+          const name=ac.nextRoad?.name?.[0]?.value||ac.currentRoad?.name?.[0]?.value||"";
+          steps.push({distance:Number(ac.length)||0,name,instruction:ac.instruction||"",maneuver:{type:types[action]||"notification",modifier,location:pts[Math.min(pts.length-1,Math.max(0,off))],exit:ac.exit},hereIndex:base+off});
+        }
+      }
+      if(coords.length<2||distance<=0||duration<=0)throw Error("HERE route invalid");
+      return {coords,steps,spans,distance,duration,provider:"HERE"};
+    }
+    async function getDrivingRoutes(start,end,signal){
+      try{
+        const params=new URLSearchParams({transportMode:"car",routingMode:"fast",origin:start[1]+","+start[0],destination:end[1]+","+end[0],alternatives:"2",return:"polyline,summary,actions,instructions",spans:"speedLimit,roadAttributes",lang:"vi-VN",apiKey:HERE_API_KEY.trim()});
+        const data=await fetchJsonBounded("https://router.hereapi.com/v8/routes?"+params,signal,6500);
+        const valid=[];for(const r of data.routes||[]){try{const n=normalizeHereRoute(r);if(simDistance(n.coords[0],start)<=150&&simDistance(n.coords[n.coords.length-1],end)<=150)valid.push(n);}catch(e){logMsg("HERE_ROUTE",String(e));}}
+        if(valid.length){logMsg("ROUTING","HERE "+valid.length);return valid.slice(0,3);}
+      }catch(e){if(signal?.aborted)throw e;logMsg("ROUTING","HERE unavailable; OSRM fallback");}
+      const url="https://router.project-osrm.org/route/v1/driving/"+start.join(",")+";"+end.join(",")+"?overview=full&geometries=geojson&alternatives=3&steps=true";
+      const data=await fetchJsonBounded(url,signal,10000);
+      if(!data.routes?.length||Number(data.waypoints?.[1]?.distance)>150)throw Error("No suitable route");
+      return data.routes.slice(0,3).map(rt=>({coords:rt.geometry.coordinates,distance:rt.distance,duration:rt.duration,steps:(rt.legs||[]).flatMap(l=>l.steps||[]),provider:"OSRM"}));
+    }
     async function searchAndRoute(destText,chosen){
       const q=(destText||document.getElementById("to-input").value||"").trim();
       if(!q)return;
@@ -1089,20 +1150,16 @@
         const destLng=target.lng,destLat=target.lat;
         const [sLng,sLat]=lastRealPos;
         sub.textContent="Đã xác định địa điểm • đang tính tuyến…";
-        const url="https://router.project-osrm.org/route/v1/driving/"+sLng+","+sLat+";"+destLng+","+destLat+"?overview=full&geometries=geojson&alternatives=3&steps=true";
-        const json=await fetchJsonBounded(url,controller.signal,10000);
+        const found=await getDrivingRoutes([sLng,sLat],[destLng,destLat],controller.signal);
         if(requestId!==routeRequestId)return;
-        if(!Array.isArray(json.routes)||!json.routes.length){sub.textContent="Không tính được tuyến đường.";return;}
-        const end=json.waypoints?.[1];
-        if(end&&Number.isFinite(end.distance)&&end.distance>150){sub.textContent="Điểm đến quá xa đường ô tô. Hãy chọn địa chỉ khác.";return;}
-        routesData=json.routes.slice(0,3).map(rt=>({coords:rt.geometry.coordinates,distance:rt.distance,duration:rt.duration,steps:(rt.legs||[]).flatMap(l=>l.steps||[])}));
+        routesData=found;
         const learned=await verifiedLearnedRoute([sLng,sLat],[destLng,destLat],routesData[0],controller.signal);
         if(requestId!==routeRequestId)return;
         if(learned)routesData=[learned,...routesData].slice(0,3);
         activeDestination=[destLng,destLat];offRouteCount=0;selectedRouteIdx=0;
         isNavigating=false;document.getElementById("btn-start").textContent="▲ Bắt đầu";
         renderRouteCards();updateSheetSummary();renderRoutesOnMap();
-        sub.textContent=routesData.length+" tuyến khả dụng • "+dest.label;
+        sub.textContent=routesData.length+" tuyến • "+(routesData[0].provider||"Đã học")+" • "+dest.label;
         cancelExploreResume();followCar=false;document.getElementById("btn-follow").classList.remove("active");
         const bounds=new maplibregl.LngLatBounds();
         routesData[0].coords.forEach(c=>bounds.extend(c));
@@ -1264,11 +1321,9 @@
       rerouting=true;lastReroute=Date.now();offRouteCount=0;const dest=activeDestination,id=++routeRequestId;
       setRoadBanner("Đang cập nhật tuyến…");
       try{
-        const url="https://router.project-osrm.org/route/v1/driving/"+p.join(",")+";"+dest.join(",")+"?overview=full&geometries=geojson&alternatives=3&steps=true";
-        const res=await fetch(url,{signal:AbortSignal.timeout(12000)});if(!res.ok)throw Error("HTTP "+res.status);
-        const json=await res.json();if(id!==routeRequestId||!isNavigating)return;
-        if(!json.routes?.length)throw Error("No route");
-        routesData=json.routes.slice(0,3).map(rt=>({coords:rt.geometry.coordinates,distance:rt.distance,duration:rt.duration,steps:(rt.legs||[]).flatMap(l=>l.steps||[])}));
+        const found=await getDrivingRoutes(p,dest,AbortSignal.timeout(18000));
+        if(id!==routeRequestId||!isNavigating)return;
+        routesData=found;
         selectedRouteIdx=0;renderRouteCards();updateSheetSummary();renderRoutesOnMap();setRoadBanner("Đã cập nhật tuyến");
       }catch(e){if(id===routeRequestId&&isNavigating){setRoadBanner("Giữ tuyến cũ • thử lại khi có mạng");logMsg("REROUTE_ERR",String(e));}}
       finally{rerouting=false;}
@@ -1280,7 +1335,7 @@
       const cum=[0];for(let i=1;i<r.coords.length;i++)cum.push(cum[i-1]+simDistance(r.coords[i-1],r.coords[i]));
       const total=cum[cum.length-1],steps=[];let cursor=0;
       const sum=(r.steps||[]).reduce((n,s)=>n+(Number(s.distance)||0),0),ratio=sum>0?total/sum:1;
-      for(const st of r.steps||[]){steps.push({at:cursor,step:st});cursor+=(Number(st.distance)||0)*ratio;}
+      for(const st of r.steps||[]){steps.push({at:Number.isInteger(st.hereIndex)&&Number.isFinite(cum[st.hereIndex])?cum[st.hereIndex]:cursor,step:st});cursor+=(Number(st.distance)||0)*ratio;}
       const model={cum,total,steps};guideCache.set(r,model);return model;
     }
     function maneuverLabel(st){
@@ -1295,7 +1350,7 @@
       return ["↑","Đi thẳng"];
     }
     function guideDistance(m){return m>=1000?(m/1000).toFixed(1)+" km":Math.max(0,Math.round(m/10)*10)+" m";}
-    function resetGuide(){guideRoute=null;guideProgress=null;guideSpoken.clear();}
+    function resetGuide(){cameraJunctionDistance=Infinity;guideRoute=null;guideProgress=null;guideSpoken.clear();}
     function updateRoadNameByCoord(lng,lat){
       const r=routesData[selectedRouteIdx];if(!r||r.coords.length<2)return;
       if(!(isNavigating||isSimulating))return;
@@ -1311,6 +1366,7 @@
       document.getElementById("sheet-title").textContent=Math.max(0,eta)+" phút · "+guideDistance(remain)+" còn lại";
       const current=[...model.steps].reverse().find(x=>x.at<=progress+5);
       const next=model.steps.find(x=>x.at>progress+8&&!["depart","notification"].includes(x.step.maneuver?.type));
+      cameraJunctionDistance=next&&!["arrive","continue"].includes(next.step.maneuver?.type)?next.at-progress:Infinity;
       if(!next){setRoadBanner("⚑ "+guideDistance(remain)+" • Gần điểm đến");return;}
       const dist=next.at-progress,[arrow,label]=maneuverLabel(next.step),road=next.step.name||"";
       setRoadBanner(arrow+" "+guideDistance(dist)+" • "+label+(road?" vào "+road:""));
