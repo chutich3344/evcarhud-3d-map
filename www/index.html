@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>EVCARHUD 3D Map v4.3.1</title>
+  <title>EVCARHUD 3D Map v4.4.0</title>
   <link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet" />
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
   <script src="https://unpkg.com/three@0.160.0/build/three.min.js"></script>
@@ -271,7 +271,7 @@
   </div>
 
   <script>
-    const APP_VERSION = "v4.3.1";
+    const APP_VERSION = "v4.4.0";
     const DEFAULT_POS = [106.7061, 10.7819];
     const HERE_API_KEY = "dO94H-dgF_Kj_7p6eLK6tHy0Ej7LpQe7DEmduOeUfTU";
     const logs = [];
@@ -1273,18 +1273,55 @@
       }catch(e){if(id===routeRequestId&&isNavigating){setRoadBanner("Giữ tuyến cũ • thử lại khi có mạng");logMsg("REROUTE_ERR",String(e));}}
       finally{rerouting=false;}
     }
-    function updateRoadNameByCoord(lng, lat) {
-      const r = routesData[selectedRouteIdx];
-      if (!r || !Array.isArray(r.steps) || !r.steps.length) return;
-      let bestName = "";
-      let bestDist = Infinity;
-      for (const stp of r.steps) {
-        const loc = stp && stp.maneuver && Array.isArray(stp.maneuver.location) ? stp.maneuver.location : null;
-        if (!loc) continue;
-        const d = (loc[0] - lng) * (loc[0] - lng) + (loc[1] - lat) * (loc[1] - lat);
-        if (d < bestDist && stp.name) { bestDist = d; bestName = stp.name; }
+    // Progress along the selected geometry, not straight-line distance to a maneuver.
+    const guideCache=new WeakMap();let guideRoute=null,guideProgress=null,guideSpoken=new Set();
+    function guideModel(r){
+      if(guideCache.has(r))return guideCache.get(r);
+      const cum=[0];for(let i=1;i<r.coords.length;i++)cum.push(cum[i-1]+simDistance(r.coords[i-1],r.coords[i]));
+      const total=cum[cum.length-1],steps=[];let cursor=0;
+      const sum=(r.steps||[]).reduce((n,s)=>n+(Number(s.distance)||0),0),ratio=sum>0?total/sum:1;
+      for(const st of r.steps||[]){steps.push({at:cursor,step:st});cursor+=(Number(st.distance)||0)*ratio;}
+      const model={cum,total,steps};guideCache.set(r,model);return model;
+    }
+    function maneuverLabel(st){
+      const m=st?.maneuver||{},mod=m.modifier||"",type=m.type||"";
+      if(type==="arrive")return ["⚑","Đến điểm đến"];
+      if(type==="roundabout"||type==="rotary")return ["⟳","Vào vòng xoay"+(m.exit?" • lối ra "+m.exit:"")];
+      if(mod==="uturn")return ["↶","Quay đầu"];
+      if(type==="merge")return ["↗","Nhập làn"];
+      if(type==="fork")return [mod.includes("left")?"↖":"↗",mod.includes("left")?"Giữ nhánh trái":"Giữ nhánh phải"];
+      if(mod.includes("left"))return ["←",mod==="slight left"?"Chếch trái":"Rẽ trái"];
+      if(mod.includes("right"))return ["→",mod==="slight right"?"Chếch phải":"Rẽ phải"];
+      return ["↑","Đi thẳng"];
+    }
+    function guideDistance(m){return m>=1000?(m/1000).toFixed(1)+" km":Math.max(0,Math.round(m/10)*10)+" m";}
+    function resetGuide(){guideRoute=null;guideProgress=null;guideSpoken.clear();}
+    function updateRoadNameByCoord(lng,lat){
+      const r=routesData[selectedRouteIdx];if(!r||r.coords.length<2)return;
+      if(!(isNavigating||isSimulating))return;
+      const model=guideModel(r),p=[lng,lat],match=nearestRouteSegment(p);
+      if(guideRoute!==r){resetGuide();guideRoute=r;}
+      if(!match||match.distance>35){setRoadBanner("Đang xác định vị trí trên tuyến…");return;}
+      const i=match.index,progress=Math.min(model.total,model.cum[i]+simDistance(r.coords[i],match.point));
+      // Suppress sudden ambiguous jumps at crossings; reroute remains based on raw GPS.
+      if(guideProgress!==null&&!isSimulating&&Math.abs(progress-guideProgress)>180){guideProgress=null;return;}
+      guideProgress=progress;
+      const remain=Math.max(0,model.total-progress);
+      const eta=model.total>0?Math.round(r.duration*remain/model.total/60):0;
+      document.getElementById("sheet-title").textContent=Math.max(0,eta)+" phút · "+guideDistance(remain)+" còn lại";
+      const current=[...model.steps].reverse().find(x=>x.at<=progress+5);
+      const next=model.steps.find(x=>x.at>progress+8&&!["depart","notification"].includes(x.step.maneuver?.type));
+      if(!next){setRoadBanner("⚑ "+guideDistance(remain)+" • Gần điểm đến");return;}
+      const dist=next.at-progress,[arrow,label]=maneuverLabel(next.step),road=next.step.name||"";
+      setRoadBanner(arrow+" "+guideDistance(dist)+" • "+label+(road?" vào "+road:""));
+      document.getElementById("sheet-sub").textContent=(isSimulating?"Mô phỏng • ":"")+(current?.step.name?"Đang đi: "+current.step.name:"Đang dẫn đường");
+      if(isNavigating&&!isSimulating&&dist>=20&&dist<=250&&next.step.maneuver?.type!=="arrive"){
+        const phase=dist<=70?"near":"early",key=model.steps.indexOf(next)+":"+phase;
+        if(!guideSpoken.has(key)){
+          guideSpoken.add(key);if(phase==="near")guideSpoken.add(model.steps.indexOf(next)+":early");
+          speakArrival("Sau "+Math.round(dist/10)*10+" mét, "+label.toLowerCase()+(road?" vào "+road:"")+".");
+        }
       }
-      if (bestName) setRoadBanner("Đang đi: " + bestName);
     }
 
     const SIM_SPEED_KMH = 50;
@@ -1355,6 +1392,7 @@
     }
 
     function closeAllRouteState() {
+      resetGuide();
       finishTrip(false);clearHistoryOverlay();cancelPendingSearch();selectedPlace=null;
       isNavigating=false;followCar=true;manualTouchAt=0;stopCameraFollow();
       stopSimulation(true); isNavigating = false; activeDestination=null;offRouteCount=0; routesData = []; selectedRouteIdx = 0;
@@ -1439,7 +1477,7 @@
       document.getElementById("btn-start").textContent = isNavigating ? "■ Kết thúc" : "▲ Bắt đầu";
       applyCity3DTheme();
       if (isNavigating) {
-        clearHistoryOverlay();arrivalStage=0;arrivalFixes=0;document.getElementById("arrival-notice").hidden=true;startTrip();
+        clearHistoryOverlay();resetGuide();arrivalStage=0;arrivalFixes=0;document.getElementById("arrival-notice").hidden=true;startTrip();
         if(lastRealPos){currentCarPos=lastRealPos.slice();currentHeading=lastRealHeading;}
         updateRoadNameByCoord(currentCarPos[0], currentCarPos[1]);
         const match=nearestRouteSegment(currentCarPos);
