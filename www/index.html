@@ -190,6 +190,11 @@
     .speed-hud .speed-meter{position:absolute;bottom:0;left:0;width:90px;height:90px;box-sizing:border-box;border:3px solid #94a3b8;background:rgba(14,27,42,.9);display:flex;flex-direction:column;justify-content:center;align-items:center;border-radius:50%}
     .speed-hud .speed-num{font-size:32px;line-height:1.1;font-variant-numeric:tabular-nums}
     .speed-hud .limit-sign{position:absolute;top:0;right:0;width:60px;height:60px;box-sizing:border-box;z-index:2;display:flex;align-items:center;justify-content:center;font-size:24px;line-height:1;border:5px solid #e52e39;border-radius:50%;background:white;color:#14202a;font-weight:800}
+    .ver-badge{display:none!important}
+    .speed-hud{width:100px;height:94px;position:fixed}
+    .speed-hud .speed-meter{width:78px;height:78px}
+    .speed-hud .limit-sign{width:52px;height:52px;font-size:21px;border-width:4px}
+    .speed-hud .speed-num{font-size:28px}
   </style>
 </head>
 <body>
@@ -275,7 +280,7 @@
   </div>
 
   <script>
-    const APP_VERSION = "v4.5.0";
+    const APP_VERSION = "v4.5.1";
     const DEFAULT_POS = [106.7061, 10.7819];
     const HERE_API_KEY = "dO94H-dgF_Kj_7p6eLK6tHy0Ej7LpQe7DEmduOeUfTU";
     const logs = [];
@@ -1096,7 +1101,7 @@
         for(let i=0;i<(sec.spans||[]).length;i++){
           const sp=sec.spans[i],offset=Number(sp.offset),end=Number(sec.spans[i+1]?.offset??pts.length-1);
           if(!Number.isInteger(offset)||offset<0||offset>=pts.length)continue;
-          spans.push({start:base+offset,end:base+end,limit:Number(sp.speedLimit)>0?Number(sp.speedLimit)*3.6:null,highway:(sp.roadAttributes||[]).includes("motorway")});
+          spans.push({start:base+offset,end:base+end,limit:Number(sp.maxSpeed??sp.speedLimit)>0?Number(sp.maxSpeed??sp.speedLimit)*3.6:null,highway:(sp.streetAttributes||sp.roadAttributes||[]).includes("motorway")||(sp.streetAttributes||[]).includes("controlledAccess")});
         }
         const acts=sec.actions||[];
         for(let i=0;i<acts.length;i++){
@@ -1110,17 +1115,40 @@
       if(coords.length<2||distance<=0||duration<=0)throw Error("HERE route invalid");
       return {coords,steps,spans,distance,duration,provider:"HERE"};
     }
+    let routingDiagnostic="";
+    function distinctRoute(a,b){
+      const sample=(r)=>{const out=[];let d=0,next=0;for(let i=1;i<r.coords.length;i++){const p=r.coords[i-1],q=r.coords[i],len=simDistance(p,q);while(len>0&&next<=d+len){const t=(next-d)/len;out.push([p[0]+(q[0]-p[0])*t,p[1]+(q[1]-p[1])*t]);next+=100;}d+=len;}return out;};
+      const x=sample(a),y=sample(b);if(!x.length||!y.length)return false;
+      const overlap=(p,q)=>p.filter(v=>q.some(w=>simDistance(v,w)<85)).length/p.length;
+      return Math.min(overlap(x,y),overlap(y,x))<.88;
+    }
     async function getDrivingRoutes(start,end,signal){
-      try{
-        const params=new URLSearchParams({transportMode:"car",routingMode:"fast",origin:start[1]+","+start[0],destination:end[1]+","+end[0],alternatives:"2",return:"polyline,summary,actions,instructions",spans:"speedLimit,roadAttributes",lang:"vi-VN",apiKey:HERE_API_KEY.trim()});
+      routingDiagnostic="";
+      const found=[];
+      const accept=(r)=>{if(r.coords.length>=2&&simDistance(r.coords[0],start)<=150&&simDistance(r.coords[r.coords.length-1],end)<=150&&found.every(x=>distinctRoute(x,r)))found.push(r);};
+      const requestHere=async(extra)=>{
+        const params=new URLSearchParams({transportMode:"car",routingMode:"fast",origin:start[1]+","+start[0],destination:end[1]+","+end[0],alternatives:"2",return:"polyline,summary,actions,instructions",lang:"vi-VN",apiKey:HERE_API_KEY.trim(),...extra});
         const data=await fetchJsonBounded("https://router.hereapi.com/v8/routes?"+params,signal,6500);
-        const valid=[];for(const r of data.routes||[]){try{const n=normalizeHereRoute(r);if(simDistance(n.coords[0],start)<=150&&simDistance(n.coords[n.coords.length-1],end)<=150)valid.push(n);}catch(e){logMsg("HERE_ROUTE",String(e));}}
-        if(valid.length){logMsg("ROUTING","HERE "+valid.length);return valid.slice(0,3);}
-      }catch(e){if(signal?.aborted)throw e;logMsg("ROUTING","HERE unavailable; OSRM fallback");}
-      const url="https://router.project-osrm.org/route/v1/driving/"+start.join(",")+";"+end.join(",")+"?overview=full&geometries=geojson&alternatives=3&steps=true";
-      const data=await fetchJsonBounded(url,signal,10000);
-      if(!data.routes?.length||Number(data.waypoints?.[1]?.distance)>150)throw Error("No suitable route");
-      return data.routes.slice(0,3).map(rt=>({coords:rt.geometry.coordinates,distance:rt.distance,duration:rt.duration,steps:(rt.legs||[]).flatMap(l=>l.steps||[]),provider:"OSRM"}));
+        for(const r of data.routes||[]){try{accept(normalizeHereRoute(r));}catch(e){logMsg("HERE_PARSE",String(e));}}
+        if(!found.length)throw Error("No valid HERE route");
+      };
+      try{await requestHere({spans:"maxSpeed,streetAttributes"});}
+      catch(e){if(signal.aborted)throw e;routingDiagnostic="HERE "+String(e.message||e);logMsg("HERE_ROUTING",routingDiagnostic);
+        if(!/HTTP (401|403|429)/.test(routingDiagnostic)){
+          try{await requestHere({});routingDiagnostic="HERE cơ bản";}catch(err){if(signal.aborted)throw err;routingDiagnostic+=" / "+String(err.message||err);logMsg("HERE_ROUTING",routingDiagnostic);}
+        }
+      }
+      if(found.length<3&&!signal.aborted){
+        try{
+          const url="https://router.project-osrm.org/route/v1/driving/"+start.join(",")+";"+end.join(",")+"?overview=full&geometries=geojson&alternatives=3&steps=true";
+          const data=await fetchJsonBounded(url,signal,8500);
+          if(Number(data.waypoints?.[1]?.distance)>150)throw Error("Endpoint too far");
+          for(const rt of data.routes||[]){if(found.length>=3)break;accept({coords:rt.geometry.coordinates,distance:rt.distance,duration:rt.duration,steps:(rt.legs||[]).flatMap(l=>l.steps||[]),provider:"OSRM"});}
+        }catch(e){if(signal.aborted)throw e;logMsg("OSRM_ROUTING",String(e.message||e));}
+      }
+      if(!found.length)throw Error("No suitable route: "+routingDiagnostic);
+      logMsg("ROUTING",found.map(r=>r.provider).join("+")+" / "+routingDiagnostic);
+      return found.slice(0,3);
     }
     async function searchAndRoute(destText,chosen){
       const q=(destText||document.getElementById("to-input").value||"").trim();
@@ -1159,7 +1187,7 @@
         activeDestination=[destLng,destLat];offRouteCount=0;selectedRouteIdx=0;
         isNavigating=false;document.getElementById("btn-start").textContent="▲ Bắt đầu";
         renderRouteCards();updateSheetSummary();renderRoutesOnMap();
-        sub.textContent=routesData.length+" tuyến • "+(routesData[0].provider||"Đã học")+" • "+dest.label;
+        sub.textContent=routesData.length+" tuyến • "+[...new Set(routesData.map(r=>r.provider||"Đã học"))].join("+")+(routesData.some(r=>r.provider==="HERE")?"":routingDiagnostic?" ("+routingDiagnostic+")":"")+" • "+dest.label;
         cancelExploreResume();followCar=false;document.getElementById("btn-follow").classList.remove("active");
         const bounds=new maplibregl.LngLatBounds();
         routesData[0].coords.forEach(c=>bounds.extend(c));
