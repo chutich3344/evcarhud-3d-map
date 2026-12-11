@@ -1117,10 +1117,10 @@
     }
     let routingDiagnostic="";
     function distinctRoute(a,b){
-      const sample=(r)=>{const out=[];let d=0,next=0;for(let i=1;i<r.coords.length;i++){const p=r.coords[i-1],q=r.coords[i],len=simDistance(p,q);while(len>0&&next<=d+len){const t=(next-d)/len;out.push([p[0]+(q[0]-p[0])*t,p[1]+(q[1]-p[1])*t]);next+=100;}d+=len;}return out;};
+      const sample=(r)=>{const out=[];let d=0,next=0;for(let i=1;i<r.coords.length;i++){const p=r.coords[i-1],q=r.coords[i],len=simDistance(p,q);while(len>0&&next<=d+len){const t=(next-d)/len;out.push([p[0]+(q[0]-p[0])*t,p[1]+(q[1]-p[1])*t]);next+=35;}d+=len;}return out;};
       const x=sample(a),y=sample(b);if(!x.length||!y.length)return false;
-      const overlap=(p,q)=>p.filter(v=>q.some(w=>simDistance(v,w)<85)).length/p.length;
-      return Math.min(overlap(x,y),overlap(y,x))<.88;
+      const overlap=(p,q)=>p.filter(v=>q.some(w=>simDistance(v,w)<30)).length/p.length;
+      return Math.min(overlap(x,y),overlap(y,x))<.94;
     }
     async function getDrivingRoutes(start,end,signal){
       routingDiagnostic="";
@@ -1307,10 +1307,10 @@
       const el=document.getElementById("arrival-notice");document.getElementById("arrival-text").textContent=message;el.hidden=false;clearTimeout(arrivalTimer);if(!final)arrivalTimer=setTimeout(()=>el.hidden=true,6500);speakArrival(message);
     }
     function checkArrival(p,kmh,accuracy,heading){
-      if(!activeDestination||!isNavigating||isSimulating||accuracy>25||arrivalStage===2)return;
+      if(!activeDestination||!isNavigating||isSimulating||!Number.isFinite(accuracy)||accuracy>45||arrivalStage===2)return;
       const r=routesData[selectedRouteIdx],end=r?.coords?.[r.coords.length-1]||activeDestination;
       const d=simDistance(p,end),match=nearestRouteSegment(p);let remaining=Infinity;
-      if(match&&match.distance<=30&&r?.coords?.length>1){
+      if(match&&match.distance<=Math.min(45,Math.max(30,accuracy))&&r?.coords?.length>1){
         remaining=simDistance(match.point,r.coords[match.index+1]);
         for(let i=match.index+2;i<r.coords.length;i++)remaining+=simDistance(r.coords[i-1],r.coords[i]);
       }
@@ -1327,7 +1327,7 @@
         }
         showArrival("Sắp đến điểm đến"+side+".",false);
       }
-      if(d<=35&&remaining<=55&&kmh<=15)arrivalFixes++;else arrivalFixes=0;
+      if(d<=Math.min(45,Math.max(35,accuracy))&&remaining<=65&&kmh<=15)arrivalFixes++;else arrivalFixes=0;
       if(arrivalFixes>=2){arrivalStage=2;finishTrip(true);closeAllRouteState();showArrival("Bạn đã đến điểm đến.",true);}
     }
     let activeDestination=null, offRouteCount=0, lastReroute=0, rerouting=false;
@@ -1539,7 +1539,7 @@
     },500);
     function exploreMap(e){
       if(!e||!e.originalEvent)return;
-      manualTouchAt=Date.now();exploreUntil=manualTouchAt+8000;exploreResumePending=driveCameraActive();
+      manualTouchAt=Date.now();exploreUntil=manualTouchAt+8000;exploreResumePending=false;
       if(followCar){followCar=false;stopCameraFollow();document.getElementById("btn-follow").classList.remove("active");ensureGpsMarker();map.triggerRepaint();}
     }
     for(const name of ["dragstart","zoomstart","rotatestart","pitchstart"])map.on(name,e=>{if(e.originalEvent){exploreGesture=true;exploreMap(e);}});
