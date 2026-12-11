@@ -199,7 +199,7 @@
 </head>
 <body>
   <div id="map"></div>
-  <section id="arrival-notice" hidden><strong id="arrival-text"></strong><div><button id="arrival-dismiss">OK</button></div></section>
+  <section id="arrival-notice" hidden><strong id="arrival-text"></strong><div id="arrival-summary" hidden style="margin:14px 0;white-space:pre-line"></div><div><button id="arrival-dismiss">OK</button></div></section>
   <section id="history-replay" hidden><div id="replay-status"></div><button id="replay-pause">Tạm dừng</button><button id="replay-stop">Thoát phát lại</button></section>
   <section id="trip-history" hidden></section>
   <div class="ver-badge">v3.6.0</div>
@@ -1219,7 +1219,7 @@
       if(d>=Math.max(5,accuracy*.6)&&kmh>=3){t.distance+=d;t.points.push(p.slice());t.lastTs=ts;t.fixes++;}
       else if(kmh<3){t.lastTs=ts;}
       if(t.points.length>=4500){t.largeGaps++;finishTrip(false);return;}
-      if(t.distance>=100&&simDistance(p,t.end)<=50&&kmh<12)finishTrip(true);
+      // Finalize only after confirmed arrival, not merely proximity.
     }
     function finishTrip(arrived=false){
       const t=recordingTrip;if(!t)return;recordingTrip=null;
@@ -1303,8 +1303,8 @@
     function speakArrival(message){
       try{if("speechSynthesis" in window){const u=new SpeechSynthesisUtterance(message);u.lang="vi-VN";const voice=speechSynthesis.getVoices().find(v=>/^vi/i.test(v.lang));if(voice)u.voice=voice;speechSynthesis.speak(u);}}catch(e){logMsg("VOICE_ERR",String(e));}
     }
-    function showArrival(message,final=false){
-      const el=document.getElementById("arrival-notice");document.getElementById("arrival-text").textContent=message;el.hidden=false;clearTimeout(arrivalTimer);if(!final)arrivalTimer=setTimeout(()=>el.hidden=true,6500);speakArrival(message);
+    function showArrival(message,final=false,summary=""){
+      const el=document.getElementById("arrival-notice");document.getElementById("arrival-text").textContent=message;const detail=document.getElementById("arrival-summary");detail.textContent=summary;detail.hidden=!final||!summary;document.getElementById("arrival-dismiss").textContent=final?"Hoàn tất hành trình":"OK";el.hidden=false;clearTimeout(arrivalTimer);if(!final)arrivalTimer=setTimeout(()=>el.hidden=true,6500);speakArrival(message);
     }
     function checkArrival(p,kmh,accuracy,heading){
       if(!activeDestination||!isNavigating||isSimulating||!Number.isFinite(accuracy)||accuracy>45||arrivalStage===2)return;
@@ -1328,7 +1328,7 @@
         showArrival("Sắp đến điểm đến"+side+".",false);
       }
       if(d<=Math.min(45,Math.max(35,accuracy))&&remaining<=65&&kmh<=15)arrivalFixes++;else arrivalFixes=0;
-      if(arrivalFixes>=2){arrivalStage=2;finishTrip(true);closeAllRouteState();showArrival("Bạn đã đến điểm đến.",true);}
+      if(arrivalFixes>=2){arrivalStage=2;const t=recordingTrip;const summary=t?`${t.label}\nQuãng đường GPS: ${(t.distance/1000).toFixed(1)} km\nThời gian: ${Math.max(1,Math.round((Date.now()-t.started)/60000))} phút`:"";finishTrip(true);closeAllRouteState();showArrival("Bạn đã đến điểm đến.",true,summary);}
     }
     let activeDestination=null, offRouteCount=0, lastReroute=0, rerouting=false;
     function nearestRouteSegment(p) {
