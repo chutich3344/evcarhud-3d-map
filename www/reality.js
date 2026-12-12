@@ -342,9 +342,9 @@ function infrastructure(local,surface,quad){
 }
 function createNavigationArrow(){
   const g=new THREE.Group()
-  const paint=(color,metalness=.22)=>new THREE.MeshStandardMaterial({color,metalness,roughness:.34,side:THREE.DoubleSide})
+  const paint=(color,metalness=.22)=>new THREE.MeshStandardMaterial({color,metalness,roughness:.28,side:THREE.DoubleSide})
   const glow=color=>new THREE.MeshBasicMaterial({color,side:THREE.DoubleSide})
-  const snow=paint(0xffffff,.1),glass=paint(0x102033,.46),dark=paint(0x12171e),alloy=paint(0xc5d3e0,.5),red=glow(0xff172e)
+  const snow=paint(0xfcfdff,.08),glass=paint(0x172b43,.32),dark=paint(0x12171e),alloy=paint(0xc5d3e0,.5),red=glow(0xff172e)
   function add(geo,mat,x=0,y=0,z=0){
     const m=new THREE.Mesh(geo,mat);m.position.set(x,y,z);g.add(m);return m
   }
@@ -373,7 +373,8 @@ function createNavigationArrow(){
   box(1.72,.09,.19,dark,0,-2.27,.51)
   box(1.67,.065,.14,glass,0,-2.30,.98)
   box(1.65,.075,.04,red,0,-2.34,1.01)
-  box(.47,.04,.14,alloy,0,-2.34,.74)
+  box(.52,.05,.18,dark,0,-2.34,.74)
+  box(.44,.055,.115,alloy,0,-2.36,.74)
   box(.58,.04,.045,red,0,-2.04,1.67)
   for(const s of [-1,1]){
     box(.34,.08,.09,red,.66*s,-2.32,.95)
@@ -405,14 +406,25 @@ function createNavigationArrow(){
       arch.rotation.set(Math.PI/2,Math.PI/2,0,'ZXY')
     }
   }
-  const panorama=add(new THREE.SphereGeometry(1,24,12),glass,0,-.45,1.787)
-  panorama.scale.set(.565,.865,.053)
-  box(1.1,.047,.024,dark,0,-.81,1.836)
-  box(.76,.088,.043,dark,0,-2.092,1.216)
+  for(const side of [-1,1]){
+    box(.055,.44,.07,red,side*.935,-2.035,.975)
+    box(.042,.82,.048,satin,side*.929,-1.275,1.107)
+    box(.22,.068,.044,alloy,side*.578,-2.307,.458)
+  }
+  // Flush, rounded rectangular glass panel following the roof crown.
+  const roof=new THREE.Shape()
+  roof.moveTo(-.47,-1.3);roof.lineTo(.47,-1.3);roof.quadraticCurveTo(.59,-1.3,.59,-1.18)
+  roof.lineTo(.59,.09);roof.quadraticCurveTo(.59,.22,.46,.22)
+  roof.lineTo(-.46,.22);roof.quadraticCurveTo(-.59,.22,-.59,.09)
+  roof.lineTo(-.59,-1.18);roof.quadraticCurveTo(-.59,-1.3,-.47,-1.3)
+  const roofGeo=new THREE.ShapeGeometry(roof,5)
+  const panel=add(roofGeo,glass,0,0,1.828)
+  panel.rotation.x=-.01
+  box(1.18,.042,.025,satin,0,-.76,1.835)
   box(.18,.18,.065,snow,0,-1.56,1.817)
-  const shadow=add(new THREE.CircleGeometry(1,48),new THREE.MeshBasicMaterial({color:0x07141d,opacity:.38,transparent:true,side:THREE.DoubleSide}),0,-.08,.02)
-  shadow.scale.set(1.35,2.66,1)
-  add(new THREE.RingGeometry(2.55,2.62,96),glow(0x22ddfa),0,0,.045)
+  const shadow=add(new THREE.CircleGeometry(1,48),contactShadow(),0,-.08,.02)
+  shadow.scale.set(1.8,3.22,1)
+  add(new THREE.RingGeometry(2.5,2.59,64),glow(0x22ddfa),0,0,.045)
   return batchVehicle(g)
 }
 let stepPin

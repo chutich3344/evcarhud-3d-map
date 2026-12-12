@@ -56,3 +56,43 @@ body:not(.driving) .planned[data-snap="0"]{height:139px}
 @media(max-width:520px){.planned .rcard{min-height:71px}.planned .rcard-sub{font-weight:500}.planned .rcard.active{border-width:2px}}
 #tunnel-indicator{display:none}
 body.underground #tunnel-indicator{display:block;position:fixed;left:50%;transform:translateX(-50%);bottom:165px;z-index:12;background:#142337e6;color:#ffdd92;border:1px solid #ffdd9244;border-radius:10px;padding:6px 12px;font-size:13px;pointer-events:none}
+/* Guidance is one row on landscape and two short rows on a phone. */
+body.driving .bottom-sheet.planned {
+  box-sizing:border-box;display:flex;align-items:center;gap:18px;
+  padding:9px 14px;background:#0c1929f5;border-color:#34506a;
+  width:min(92vw,860px);left:50%;right:auto;transform:translateX(-50%);
+  border-radius:18px;color:#f2f7ff
+}
+body.driving .planned .sheet-top{flex:1;min-width:0}
+body.driving .planned .sheet-top>div{min-width:0}
+body.driving .planned .sheet-title{font-size:19px;letter-spacing:-.3px;color:#fff}
+body.driving .planned .sheet-sub{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:#adc1d3;font-size:12px}
+body.driving .planned .action-row{margin:0;align-items:center}
+body.driving .planned .action-row button{min-height:44px;white-space:nowrap}
+body.driving .planned .btn-start{background:#37d994;color:#062e24}
+body.driving .planned #btn-try{flex-basis:auto;min-width:122px}
+body.driving .speed-hud{bottom:103px}
+body.driving .road-banner.show{
+  display:grid;grid-template-columns:auto 1fr;align-items:center;
+  gap:4px 12px;text-align:left;max-width:min(72vw,520px);
+  padding:10px 16px;border-color:#467483;border-radius:18px;
+  background:#0c1d30f5;color:#fff
+}
+.road-banner .maneuver-icon{float:left;margin-right:10px;color:#53edbb;font-size:24px}
+body.driving .road-banner .maneuver-icon{
+  grid-column:1;grid-row:1/3;display:grid;place-items:center;
+  width:46px;height:46px;font-size:31px;background:#145347;color:#87ffcc;
+  border-radius:14px;margin:0
+}
+body.driving .road-banner div,body.driving .road-banner small{grid-column:2}
+.road-banner small{display:block;font-weight:500;opacity:.8}
+body.driving .road-banner small{color:#d6e4ef;font-size:13px;opacity:1}
+body.driving .right-tools{max-height:calc(100vh - 190px);overflow-y:auto;scrollbar-width:none;top:49%}
+body.driving .right-tools>*{flex-shrink:0}
+@media(max-width:740px){
+  body.driving .bottom-sheet.planned{display:block;width:calc(100vw - 20px);padding:8px 12px}
+  body.driving .planned .action-row{margin-top:5px}
+  body.driving .speed-hud{bottom:146px}
+  body.driving .road-banner.show{max-width:calc(100vw - 30px);font-size:15px}
+  body.driving .right-tools{max-height:calc(100vh - 280px)}
+}

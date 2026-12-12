@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>EVCARHUD 3D Map v4.8.0 · V92R10</title>
+  <title>EVCARHUD 3D Map v4.9.0 · V92R11</title>
   <link href="lib/maplibre-gl.css" rel="stylesheet"><link href="sheet.css" rel="stylesheet">
   <script src="lib/maplibre-gl.js"></script><script src="here.local.js"></script>
   <script src="three.min.js"></script><script src="geometry9.js"></script><script src="reality.js"></script>
@@ -208,7 +208,7 @@
   <section id="arrival-notice" hidden><strong id="arrival-text"></strong><div><button id="arrival-dismiss">OK</button></div></section>
   <section id="history-replay" hidden><div id="replay-status"></div><button id="replay-pause">Tạm dừng</button><button id="replay-stop">Thoát phát lại</button></section>
   <section id="trip-history" hidden></section>
-  <div class="ver-badge">v4.8.0 • V92R10</div>
+  <div class="ver-badge">v4.9.0 • V92R11</div>
 
   <div class="top-panel">
     <div class="search-row">
@@ -233,7 +233,7 @@
   <div id="road-banner" class="road-banner"></div>
 
   <div id="gear-drawer" class="gear-drawer">
-    <section style="padding:12px;margin:8px 0;border:1px solid #52677b;border-radius:10px;background:#142638;color:#e2e8f0"><strong>EVCarHUD V92R10</strong><br><small>v4.8.0 · Road & Lane First</small><br><small>HERE SDK Explore 4.28.2 · Local test</small></section>
+    <section style="padding:12px;margin:8px 0;border:1px solid #52677b;border-radius:10px;background:#142638;color:#e2e8f0"><strong>EVCarHUD V92R11</strong><br><small>v4.9.0 · Road & Lane First</small><br><small>HERE SDK Explore 4.28.2 · Local test</small></section>
     <section style="margin:8px 0;padding:8px;border:1px solid #52677b;border-radius:10px">
     <label for="engine-pref">Bản đồ mặc định</label> <select id="engine-pref" style="background:#24374b;color:white;padding:8px"><option value="HERE">HERE Native</option><option value="OSM">Reality 3D (OSM + HERE)</option></select>
     <label style="display:block;margin-top:8px"><input type="checkbox" id="route-flow" checked> Luồng sáng tuyến đường</label>
@@ -247,7 +247,7 @@
       <small>Chỉ chỉnh khi xe đứng yên. FPS là số khung MapLibre render, không phải FPS GPU đo trực tiếp. Nhiệt độ: chưa hỗ trợ.</small>
     </section>
     <div class="drawer-head">
-      <strong style="font-size:13px;">⚙ CÀI ĐẶT · QUYỀN GPS · AUTO-LOG (v4.8.0 • V92R10)</strong>
+      <strong style="font-size:13px;">⚙ CÀI ĐẶT · QUYỀN GPS · AUTO-LOG (v4.9.0 • V92R11)</strong>
       <button type="button" id="btn-drawer-close" class="btn-close">Đóng</button>
     </div>
     <div class="drawer-actions">
@@ -293,7 +293,7 @@
   </div>
 
   <script>
-    const APP_VERSION = "v4.8.0";
+    const APP_VERSION = "v4.9.0";
     const DEFAULT_POS = [106.7061, 10.7819];
 
     const logs = [];
@@ -342,7 +342,16 @@
         el.classList.remove("show");
         return;
       }
-      el.textContent = text;
+      const [primary,...rest]=String(text).split('\n')
+      el.replaceChildren()
+      const main=document.createElement('div')
+      const icon=primary.match(/^[↑←→↗↖↶⟳⚑]/)?.[0]
+      if(icon){
+        const arrow=document.createElement('span')
+        arrow.className='maneuver-icon';arrow.textContent=icon;el.append(arrow)
+      }
+      main.textContent=icon?primary.slice(1).trim():primary;el.append(main)
+      if(rest.length){const road=document.createElement('small');road.textContent=rest.join(' ');el.append(road)}
       positionRoadBanner();
       el.classList.add("show");
     }
@@ -364,8 +373,8 @@
         id:"evcarhud-3d-arrow-layer", type:"custom", renderingMode:"3d",
         onAdd(m,gl) {
           threeScene=new THREE.Scene(); threeCamera=new THREE.Camera();
-          threeScene.add(new THREE.AmbientLight(0xffffff,1.45));
-          const light=new THREE.DirectionalLight(0xe0f2fe,1.5); light.position.set(-5,-8,15);threeScene.add(light);
+          threeScene.add(new THREE.HemisphereLight(0xe6f4ff,0x8091ad,1.72));
+          const light=new THREE.DirectionalLight(0xe0f2fe,1.5); light.position.set(-7,-10,14);threeScene.add(light);
           carArrowMesh=createNavigationArrow();threeScene.add(carArrowMesh);
           threeRenderer=new THREE.WebGLRenderer({canvas:m.getCanvas(),context:gl,antialias:false});
           threeRenderer.autoClear=false; automotiveReady=true;ensureGpsMarker();scheduleFacadeRefresh(true);
@@ -403,8 +412,8 @@
           } catch(err) { if(automotiveReady){automotiveReady=false;ensureGpsMarker();logMsg("3D_ERR",String(err));} }
         },
         onRemove() {
-          if(carArrowMesh)carArrowMesh.traverse(o=>{if(o.geometry)o.geometry.dispose();if(o.material)o.material.dispose();});
-          if(facadeMesh){facadeMesh.geometry.dispose();facadeMesh.material.dispose();facadeMesh=null;}facadeAnchor=null;clearTimeout(facadeTimer);
+          if(carArrowMesh)carArrowMesh.traverse(o=>{if(o.geometry)o.geometry.dispose();if(o.material){o.material.map?.dispose();o.material.dispose();}});
+          if(facadeMesh){disposeCity(facadeMesh);facadeMesh=null;}facadeAnchor=null;clearTimeout(facadeTimer);
           if(threeRenderer)threeRenderer.dispose();
           threeRenderer=null;threeScene=null;threeCamera=null;carArrowMesh=null;automotiveReady=false;ensureGpsMarker();
         }
@@ -586,10 +595,10 @@
       let fs;try{fs=map.querySourceFeatures(facadeSource,{sourceLayer:facadeSourceLayer});}catch(e){return;}
       const compact=driveCameraActive(),seen=new Set(),v=[],colors=[],idx=[];
       let count=0,facadeCount=0;
-      const premium=qualityTier>=2;
+      const premium=qualityTier>=2,grove=[];
       const budget=[0,15000,38000,60000][qualityTier];
       cityTrees=0;
-      if(!budget&&!activeWays.some(e=>e.tags.bridge==="yes"||e.tags.tunnel==="yes")){cityTriangles=0;updateQualityStats();if(facadeMesh){threeScene.remove(facadeMesh);facadeMesh.geometry.dispose();facadeMesh.material.dispose();facadeMesh=null;}facadeAnchor=anchor;map.triggerRepaint();return;}
+      if(!budget&&!activeWays.some(e=>e.tags.bridge==="yes"||e.tags.tunnel==="yes")){cityTriangles=0;updateQualityStats();if(facadeMesh){threeScene.remove(facadeMesh);disposeCity(facadeMesh);facadeMesh=null;}facadeAnchor=anchor;map.triggerRepaint();return;}
       function quad(a,b,z0,z1,color){
         const n=v.length/3;v.push(a[0],a[1],z0,b[0],b[1],z0,b[0],b[1],z1,a[0],a[1],z1);
         idx.push(n,n+1,n+2,n,n+2,n+3);for(let i=0;i<4;i++)colors.push(...color);
@@ -624,7 +633,7 @@
           const a=points[i-1],b=points[i],dx=b[0]-a[0],dy=b[1]-a[1],len=Math.hypot(dx,dy);if(len<3||len>150)continue;
           const nx=side*dy/len,ny=-side*dx/len;
           const at=(t,offset=.65)=>[a[0]+dx*t+nx*offset,a[1]+dy*t+ny*offset];
-          const stone=dayScene?[.58,.65,.69]:[.32,.43,.53],trim=dayScene?[.78,.81,.83]:[.24,.32,.40];
+          const stone=dayScene?[.52,.62,.66]:[.14,.20,.26],trim=dayScene?[.52,.61,.67]:[.095,.147,.204];
           // Wall surface stands outside the vector extrusion, preventing coplanar depth flicker.
           // Keep native building wall; no overlapping full facade plane.
           slab(at(0,.31),at(1,.31),nx,ny,h+.22,.24,premium?.55:.26,trim);
@@ -633,8 +642,9 @@
             const z=base+row*3.2+0.9;if(z+1.55>h-.5)break;
             if(!compact&&(premium||row%3===0))slab(at(0,.34),at(1,.34),nx,ny,z-.32,.15,premium?.40:.20,trim);
             for(let col=0;col<cols;col++){
-              const lit=!dayScene&&(row*11+col*7+i)%29<1;
-              const color=lit?[.34,.29,.20]:dayScene?[.22,.41,.54]:[.10,.23,.32];
+              const lit=!dayScene&&(row*11+col*7+i)%19<1;
+              const reflect=.7+.24*(row/floors)+.05*Math.sin(col+i);
+              const color=lit?[.25,.185,.11]:(dayScene?[.16,.30,.42]:[.033,.079,.128]).map(v=>v*reflect);
               const l=(col+.12)/cols,r=(col+.88)/cols,mid=(l+r)/2;
               quad(at(l,.65),at(r,.65),z-.14,z+1.80,trim);
               quad(at(l+.025/cols,.83),at(r-.025/cols,.83),z,z+1.55,color);
@@ -691,28 +701,18 @@
           }
         }
         treePts.sort((a,b)=>Math.hypot(...a)-Math.hypot(...b));
-        function tri(a,b,c,color){const n=v.length/3;v.push(...a,...b,...c);idx.push(n,n+1,n+2);for(let i=0;i<3;i++)colors.push(...color);}
-        function cone(x,y,z,r,h,shade){const sides=qualityTier>=2?7:5;for(let i=0;i<sides;i++){const a=i*2*Math.PI/sides,b=(i+1)*2*Math.PI/sides;tri([x+Math.cos(a)*r,y+Math.sin(a)*r,z],[x+Math.cos(b)*r,y+Math.sin(b)*r,z],[x,y,z+h],shade.map(c=>c*(.72+.28*(i%3)/2)));}}
-        for(const [x,y] of treePts.slice(0,treeLimit)){
-          if(idx.length>budget+treeLimit*150)break;
-          const h=3.8+Math.abs(Math.sin(x*13+y))*2.2;
-          const bark=dayScene?[.30,.23,.15]:[.19,.15,.11];
-          for(let i=0;i<5;i++){const a=i*2*Math.PI/5,b=(i+1)*2*Math.PI/5;quad([x+.16*Math.cos(a),y+.16*Math.sin(a)],[x+.16*Math.cos(b),y+.16*Math.sin(b)],0,h*.58,bark);}
-          const green=dayScene?[.20,.48,.26]:[.10,.31,.20];
-          cone(x,y,h*.30,h*.40,h*.65,green);
-          if(qualityTier>=2)cone(x,y,h*.58,h*.29,h*.50,green.map(c=>c*1.16));
-          cityTrees++;
-        }
+        grove.push(...treePts.slice(0,treeLimit))
+        cityTrees=grove.length
       }
       const bridgeSegments=infrastructure(local,surface,quad),laneSegments=r7Data.features.length;
 
-      if(facadeMesh){threeScene.remove(facadeMesh);facadeMesh.geometry.dispose();facadeMesh.material.dispose();facadeMesh=null;}
-      if(v.length){
+      if(facadeMesh){threeScene.remove(facadeMesh);disposeCity(facadeMesh);facadeMesh=null;}
+      if(v.length||grove.length){
         const geo=new THREE.BufferGeometry();geo.setAttribute("position",new THREE.Float32BufferAttribute(v,3));geo.setAttribute("color",new THREE.Float32BufferAttribute(colors,3));geo.setIndex(idx);
         const mat=new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.DoubleSide,depthWrite:true,polygonOffset:false});
         facadeMesh=new THREE.Mesh(geo,mat);facadeOrigin={x:mc.x,y:mc.y,scale};facadeMesh.position.set(0,0,0);facadeMesh.scale.setScalar(1);facadeMesh.frustumCulled=false;threeScene.add(facadeMesh);
       }
-      cityTriangles=idx.length/3;updateQualityStats();facadeAnchor=(count||cityTrees||bridgeSegments||laneSegments)?anchor:null;map.triggerRepaint();logMsg("CITY","V4 "+(premium?"Premium":"Automotive")+" buildings "+count+" / windows "+facadeCount+" / bridge segments "+bridgeSegments+" / lane segments "+laneSegments+" / triangles "+idx.length/3);
+      cityTriangles=idx.length/3+(facadeMesh?addGrove(facadeMesh,grove,qualityTier,dayScene):0);updateQualityStats();facadeAnchor=(count||cityTrees||bridgeSegments||laneSegments)?anchor:null;map.triggerRepaint();logMsg("CITY","V4 "+(premium?"Premium":"Automotive")+" buildings "+count+" / windows "+facadeCount+" / bridge segments "+bridgeSegments+" / lane segments "+laneSegments+" / triangles "+idx.length/3);
     }
 
     const r7Empty=()=>({type:"FeatureCollection",features:[]});
@@ -840,7 +840,10 @@
     function drivingCameraProfile(p,kmh){
       const highway=routeSpanAt(p)?.highway||kmh>=85;
       const junction=cameraJunctionDistance<=150&&cameraJunctionDistance>0;
-      return junction&&!highway?{zoom:19.55,pitch:58}:highway?{zoom:18.55,pitch:61}:kmh>=60?{zoom:19,pitch:60}:{zoom:19.35,pitch:58};
+      const speed=Math.max(0,Math.min(1,(kmh-32)/68))
+      const approach=junction?Math.max(0,1-cameraJunctionDistance/150):0
+      const wide=highway?Math.max(.76,speed):speed
+      return {zoom:19.56-wide*.95+approach*.16,pitch:57+4*wide-6*approach};
     }
     function setCarPosition(coords, kmh, heading, jumpNow) {
       if (!Array.isArray(coords) || coords.length < 2) return;
@@ -1756,7 +1759,7 @@
       const quality=document.getElementById("here-quality");quality.checked=localStorage.getItem("ev-quality")==="on";quality.onchange=()=>{localStorage.setItem("ev-quality",quality.checked?"on":"off");if(native)bridge.command(quality.checked?"quality-on":"quality-off");};
       const mode=document.createElement('button');mode.id='here-v80-mode';mode.className='tool-btn';mode.textContent='Reality';
       document.querySelector('.right-tools').appendChild(mode);
-      const note=document.createElement('div');note.id='here-v80-note';note.hidden=true;note.textContent='HERE V92R10 • Đang chờ GPS';document.body.appendChild(note);
+      const note=document.createElement('div');note.id='here-v80-note';note.hidden=true;note.textContent='HERE V92R11 • Đang chờ GPS';document.body.appendChild(note);
       function bounds(){
         const selectors='.top-panel,.right-tools,.bottom-sheet,.gear-drawer,#trip-history,#arrival-notice,#history-replay,.speed-hud';
         const rects=[...document.querySelectorAll(selectors)].filter(e=>e.getClientRects().length&&getComputedStyle(e).visibility!=='hidden').map(e=>{const r=e.getBoundingClientRect();return [r.left/innerWidth,r.top/innerHeight,r.right/innerWidth,r.bottom/innerHeight];});
@@ -1792,9 +1795,9 @@
           bridge.position(lastRealPos[1],lastRealPos[0],lastRealSpeed,lastRealHeading,isNavigating||(freeDrive&&!routesData.length));sent=lastGpsTime;
         }
         lastSim=isSimulating||paused;
-        if(native){const fresh=lastRealPos&&Date.now()-lastGpsTime<=15000;const status=(paused?'HERE V92R10 • Tạm dừng':isSimulating?'HERE V92R10 • Mô phỏng':fresh?'HERE V92R10 • GPS thực':lastRealPos?'HERE V92R10 • GPS cũ – vị trí cuối':'HERE V92R10 • Đang chờ GPS')+routeError;const shown=previewBridge?"V92R10 • MẪU CẦU GIẢ ĐỊNH – KHÔNG DẪN ĐƯỜNG":status;if(note.textContent!==shown)note.textContent=shown;if(!fresh&&!isSimulating&&!paused)bridge.stale();}
+        if(native){const fresh=lastRealPos&&Date.now()-lastGpsTime<=15000;const status=(paused?'HERE V92R11 • Tạm dừng':isSimulating?'HERE V92R11 • Mô phỏng':fresh?'HERE V92R11 • GPS thực':lastRealPos?'HERE V92R11 • GPS cũ – vị trí cuối':'HERE V92R11 • Đang chờ GPS')+routeError;const shown=previewBridge?"V92R11 • MẪU CẦU GIẢ ĐỊNH – KHÔNG DẪN ĐƯỜNG":status;if(note.textContent!==shown)note.textContent=shown;if(!fresh&&!isSimulating&&!paused)bridge.stale();}
       },200);
-      document.getElementById('bridge-preview').onclick=()=>{if(!native||isNavigating||isSimulating||simRouteRef||!lastRealPos||Date.now()-lastGpsTime>15000||lastRealSpeed>2){statusEl.textContent='Cần HERE, GPS mới và xe đứng yên, không dẫn đường';return;}previewBridge=true;bridge.command('bridge-preview');document.getElementById('gear-drawer').classList.remove('show');note.textContent='V92R10 • MẪU CẦU GIẢ ĐỊNH';};
+      document.getElementById('bridge-preview').onclick=()=>{if(!native||isNavigating||isSimulating||simRouteRef||!lastRealPos||Date.now()-lastGpsTime>15000||lastRealSpeed>2){statusEl.textContent='Cần HERE, GPS mới và xe đứng yên, không dẫn đường';return;}previewBridge=true;bridge.command('bridge-preview');document.getElementById('gear-drawer').classList.remove('show');note.textContent='V92R11 • MẪU CẦU GIẢ ĐỊNH';};
       document.getElementById('bridge-clear').onclick=()=>{previewBridge=false;bridge.command('bridge-clear');};
       mode.onclick=()=>choose(native?"OSM":"HERE");
       const commands={'btn-zoom-in':'in','btn-zoom-out':'out','btn-north':'north'};

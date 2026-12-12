@@ -119,3 +119,47 @@ function batchVehicle(group){
   }
   return group
 }
+// A canopy and a trunk batch per scene. Positions use the local Mercator frame.
+function addGrove(parent,trees,tier,day){
+  if(!trees.length)return 0
+  const canopy=new THREE.IcosahedronGeometry(1,tier>=2?1:0)
+  const pos=canopy.getAttribute('position'),shades=[]
+  for(let i=0;i<pos.count;i++){
+    const z=pos.getZ(i),shade=.69+.24*z+.05*Math.cos(3*pos.getX(i))
+    shades.push(shade,shade,shade)
+  }
+  canopy.setAttribute('color',new THREE.Float32BufferAttribute(shades,3))
+  const bark=new THREE.CylinderGeometry(.14,.22,1,6).rotateX(Math.PI/2)
+  const crowns=new THREE.InstancedMesh(canopy,new THREE.MeshBasicMaterial({vertexColors:true}),trees.length)
+  const trunks=new THREE.InstancedMesh(bark,new THREE.MeshBasicMaterial({color:day?0x726457:0x413c38}),trees.length)
+  const obj=new THREE.Object3D()
+  trees.forEach(([x,y],i)=>{
+    const seed=Math.abs(Math.sin(17*x+y*3)),h=4.1+seed*2.4
+    obj.position.set(x,y,h*.27);obj.scale.set(1,1,h*.54);obj.updateMatrix()
+    trunks.setMatrixAt(i,obj.matrix)
+    obj.position.z=h*.69;obj.scale.set(h*.36,h*.32,h*.41);obj.rotation.z=seed*5;obj.updateMatrix()
+    crowns.setMatrixAt(i,obj.matrix)
+    const col=new THREE.Color(day?0x47895b:0x286854).lerp(new THREE.Color(day?0x8ca458:0x56845c),seed)
+    crowns.setColorAt(i,col)
+  })
+  crowns.frustumCulled=trunks.frustumCulled=false
+  parent.add(crowns,trunks)
+  return trees.length*(pos.count+bark.index.count)/3
+}
+function disposeCity(mesh){
+  mesh.traverse(m=>{
+    if(m.isInstancedMesh)m.dispose()
+    m.material?.dispose();m.geometry?.dispose()
+  })
+}
+function contactShadow(){
+  const canvas=document.createElement('canvas')
+  canvas.width=canvas.height=96
+  const c=canvas.getContext('2d'),radial=c.createRadialGradient(48,48,4,48,48,48)
+  radial.addColorStop(0,'rgba(1,9,18,.74)')
+  radial.addColorStop(.65,'rgba(3,12,21,.5)')
+  radial.addColorStop(1,'rgba(3,12,21,0)')
+  c.fillStyle=radial;c.fillRect(0,0,96,96)
+  const texture=new THREE.CanvasTexture(canvas)
+  return new THREE.MeshBasicMaterial({map:texture,transparent:true,depthWrite:false,side:THREE.DoubleSide})
+}
