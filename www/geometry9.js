@@ -57,12 +57,16 @@ function clipStripe(coords,road,query,emit){
 function gradeGraph(roads){
   const graph=new Map()
   function node(r,p){
-    const id=r.level+':'+p.join(',')
-    if(!graph.has(id))graph.set(id,{edges:[],dist:Infinity})
+    const id=(r.tunnel?'below':'above')+':'+p.join(',')
+    if(!graph.has(id))graph.set(id,{edges:[],dist:Infinity,top:Infinity})
+    // OSM layer expresses ordering, not measured storeys. Shared endpoints
+    // constrain both sides even when the ordering tag changes mid-span.
+    const n=graph.get(id)
+    n.top=Math.min(n.top,5.8*Math.min(2,Math.max(1,Math.abs(r.level))))
     return graph.get(id)
   }
   for(const r of roads){
-    if(!r.bridge)continue
+    if(!r.bridge&&!r.tunnel)continue
     const c=r.coords
     r.profile=c.map(p=>node(r,p))
     for(let i=1;i<c.length;i++){
@@ -76,14 +80,20 @@ function gradeGraph(roads){
     const n=queue[i]
     for(const [next,d] of n.edges)if(next.dist>n.dist+d){next.dist=n.dist+d;queue.push(next)}
   }
+  const limits=[...graph.values()]
+  for(let i=0;i<limits.length;i++){
+    const n=limits[i]
+    for(const [next,d] of n.edges)if(next.top>n.top+d*.04){next.top=n.top+d*.04;limits.push(next)}
+  }
   for(const n of graph.values())delete n.edges
 }
 function elevation(r,i,t){
   if(!r.profile)return 0
   const d=simDistance(r.coords[i-1],r.coords[i])
   const along=Math.min(r.profile[i-1].dist+d*t,r.profile[i].dist+d*(1-t))
-  const top=Math.max(1,Math.min(4,r.level))*5.8
-  return Math.min(top,along*.075)
+  const lo=r.profile[i-1].top,hi=r.profile[i].top
+  const top=lo+(hi-lo)*t
+  return (r.tunnel?-1:1)*Math.min(top,along*.075)
 }
 // Combine static vehicle parts sharing the same shader in local coordinates.
 function batchVehicle(group){

@@ -23,7 +23,15 @@ assert.equal(test.features.filter(f=>f.properties.kind==='lane').length,2)
 assert.equal(test.features.filter(f=>f.properties.kind==='edge').length,2)
 assert(Math.abs(test.roads[0].width-10.65)<.01)
 assert(!buildRoads([one(2,10,{lanes:undefined})]).roads[0].known)
-assert(!buildRoads([one(3,10,{tunnel:'yes'})]).roads.length)
+const under=buildRoads([one(3,10,{tunnel:'yes'})])
+assert(!under.features.length&&elevation(under.roads[0],1,.5)<0)
+const high=buildRoads([one(10,10,{bridge:'yes',layer:'2'})]).roads[0]
+assert(elevation(high,1,.5)>0&&elevation(high,1,0)===0)
+const pieces=[one(30,10,{bridge:'yes'}),one(31,10,{bridge:'yes'})]
+pieces[1].c=[pieces[0].c.at(-1),[106.002,10]]
+pieces[1].tags.layer='5'
+const [first,last]=buildRoads(pieces).roads
+assert(elevation(first,2,1)>0&&Math.abs(elevation(first,2,1)-elevation(last,1,0))<1e-6)
 roadCenter=[106.0005,10];const r7Roads=test.roads
 assert.equal(matchPoint(roadCenter,90)?.r.id,1)
 const noTrees=treeExclusion(q=>meters(q,roadCenter))

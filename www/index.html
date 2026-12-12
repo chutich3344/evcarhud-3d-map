@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>EVCARHUD 3D Map v4.7.0 · V92R9</title>
+  <title>EVCARHUD 3D Map v4.8.0 · V92R10</title>
   <link href="lib/maplibre-gl.css" rel="stylesheet"><link href="sheet.css" rel="stylesheet">
   <script src="lib/maplibre-gl.js"></script><script src="here.local.js"></script>
   <script src="three.min.js"></script><script src="geometry9.js"></script><script src="reality.js"></script>
@@ -208,7 +208,7 @@
   <section id="arrival-notice" hidden><strong id="arrival-text"></strong><div><button id="arrival-dismiss">OK</button></div></section>
   <section id="history-replay" hidden><div id="replay-status"></div><button id="replay-pause">Tạm dừng</button><button id="replay-stop">Thoát phát lại</button></section>
   <section id="trip-history" hidden></section>
-  <div class="ver-badge">v4.7.0 • V92R9</div>
+  <div class="ver-badge">v4.8.0 • V92R10</div>
 
   <div class="top-panel">
     <div class="search-row">
@@ -233,7 +233,7 @@
   <div id="road-banner" class="road-banner"></div>
 
   <div id="gear-drawer" class="gear-drawer">
-    <section style="padding:12px;margin:8px 0;border:1px solid #52677b;border-radius:10px;background:#142638;color:#e2e8f0"><strong>EVCarHUD V92R9</strong><br><small>v4.7.0 · Road & Lane First</small><br><small>HERE SDK Explore 4.28.2 · Local test</small></section>
+    <section style="padding:12px;margin:8px 0;border:1px solid #52677b;border-radius:10px;background:#142638;color:#e2e8f0"><strong>EVCarHUD V92R10</strong><br><small>v4.8.0 · Road & Lane First</small><br><small>HERE SDK Explore 4.28.2 · Local test</small></section>
     <section style="margin:8px 0;padding:8px;border:1px solid #52677b;border-radius:10px">
     <label for="engine-pref">Bản đồ mặc định</label> <select id="engine-pref" style="background:#24374b;color:white;padding:8px"><option value="HERE">HERE Native</option><option value="OSM">Reality 3D (OSM + HERE)</option></select>
     <label style="display:block;margin-top:8px"><input type="checkbox" id="route-flow" checked> Luồng sáng tuyến đường</label>
@@ -247,7 +247,7 @@
       <small>Chỉ chỉnh khi xe đứng yên. FPS là số khung MapLibre render, không phải FPS GPU đo trực tiếp. Nhiệt độ: chưa hỗ trợ.</small>
     </section>
     <div class="drawer-head">
-      <strong style="font-size:13px;">⚙ CÀI ĐẶT · QUYỀN GPS · AUTO-LOG (v4.7.0 • V92R9)</strong>
+      <strong style="font-size:13px;">⚙ CÀI ĐẶT · QUYỀN GPS · AUTO-LOG (v4.8.0 • V92R10)</strong>
       <button type="button" id="btn-drawer-close" class="btn-close">Đóng</button>
     </div>
     <div class="drawer-actions">
@@ -276,7 +276,7 @@
     </div>
   </div>
 
-  <div class="bottom-sheet"><button id="grip" type="button" aria-label="Kéo hoặc bấm để mở chi tiết tuyến"></button>
+  <div id="tunnel-indicator">Trong hầm · Cao độ ước tính</div><div class="bottom-sheet"><button id="grip" type="button" aria-label="Kéo hoặc bấm để mở chi tiết tuyến"></button>
     <div class="sheet-top">
       <div>
         <div id="sheet-title" class="sheet-title">Sẵn sàng dẫn đường</div>
@@ -293,7 +293,7 @@
   </div>
 
   <script>
-    const APP_VERSION = "v4.7.0";
+    const APP_VERSION = "v4.8.0";
     const DEFAULT_POS = [106.7061, 10.7819];
 
     const logs = [];
@@ -373,7 +373,7 @@
         render(gl,matrix) {
           if(!threeRenderer||!carArrowMesh||!threeScene||!threeCamera)return;
           try {
-            const mc=maplibregl.MercatorCoordinate.fromLngLat(currentCarPos,.18+(is3D?carDeck(currentCarPos,currentHeading):0));
+            const mc=maplibregl.MercatorCoordinate.fromLngLat(currentCarPos,.18+(is3D?roadHeight:0));
             // Enlarge the icon for readability, not physical vehicle dimensions.
             const sc=mc.meterInMercatorCoordinateUnits()*Math.max(1.55,Math.min(24,(driveCameraActive()?12:10)*Math.pow(2,17.0-map.getZoom())));
             carArrowMesh.position.set(mc.x,mc.y,mc.z);
@@ -388,14 +388,14 @@
             if(showCity){
               carArrowMesh.visible=false;facadeMesh.visible=true;
               threeCamera.projectionMatrix.fromArray(matrix).multiply(new THREE.Matrix4().makeTranslation(facadeOrigin.x,facadeOrigin.y,0)).multiply(new THREE.Matrix4().makeScale(facadeOrigin.scale,facadeOrigin.scale,facadeOrigin.scale));
-              threeRenderer.resetState();threeRenderer.render(threeScene,threeCamera);
+              threeRenderer.resetState();if(roadHeight<-.3)threeRenderer.clearDepth();threeRenderer.render(threeScene,threeCamera);
               facadeMesh.visible=false;
             }
             carArrowMesh.visible=showArrow;
             if(showArrow){
               threeCamera.projectionMatrix.fromArray(matrix).multiply(new THREE.Matrix4().makeTranslation(mc.x,mc.y,mc.z));
               threeRenderer.resetState();
-              if(followCar&&driveCameraActive())threeRenderer.clearDepth();
+              if(roadHeight<-.3||(followCar&&driveCameraActive()))threeRenderer.clearDepth();
               threeRenderer.render(threeScene,threeCamera);
             }
             if(facadeMesh)facadeMesh.visible=showCity;
@@ -589,7 +589,7 @@
       const premium=qualityTier>=2;
       const budget=[0,15000,38000,60000][qualityTier];
       cityTrees=0;
-      if(!budget&&!activeWays.some(e=>e.tags.bridge==="yes")){cityTriangles=0;updateQualityStats();if(facadeMesh){threeScene.remove(facadeMesh);facadeMesh.geometry.dispose();facadeMesh.material.dispose();facadeMesh=null;}facadeAnchor=anchor;map.triggerRepaint();return;}
+      if(!budget&&!activeWays.some(e=>e.tags.bridge==="yes"||e.tags.tunnel==="yes")){cityTriangles=0;updateQualityStats();if(facadeMesh){threeScene.remove(facadeMesh);facadeMesh.geometry.dispose();facadeMesh.material.dispose();facadeMesh=null;}facadeAnchor=anchor;map.triggerRepaint();return;}
       function quad(a,b,z0,z1,color){
         const n=v.length/3;v.push(a[0],a[1],z0,b[0],b[1],z0,b[0],b[1],z1,a[0],a[1],z1);
         idx.push(n,n+1,n+2,n,n+2,n+3);for(let i=0;i<4;i++)colors.push(...color);
@@ -846,7 +846,7 @@
       if (!Array.isArray(coords) || coords.length < 2) return;
       currentCarPos = [Number(coords[0]), Number(coords[1])];
       if(Number.isFinite(heading)&&heading>=0)currentHeading=jumpNow?heading:(smoothBearing(currentHeading,heading,isSimulating?.32:.65)+360)%360;
-      updateSpeedBubble(coords,kmh);
+      updateRoadHeight();updateSpeedBubble(coords,kmh);
       const spdEl = document.getElementById("speed-val");
       if (spdEl) spdEl.textContent = String(Math.max(0, Math.round(kmh || 0)));
       ensureGpsMarker();
@@ -860,7 +860,7 @@
             center: currentCarPos,
             zoom: driveMode ? (manualDriveZoom ?? (is3D ? profile.zoom : 16.8)) : map.getZoom(),
             pitch: is3D ? (driveMode ? profile.pitch : 50) : 0,
-            padding: driveMode ? {top: Math.round(map.getContainer().clientHeight*0.38+(is3D?Math.min(map.getContainer().clientHeight*.27,carDeck(currentCarPos,currentHeading)*12):0)),bottom:0,left:0,right:0} : {top:0,bottom:0,left:0,right:0},
+            padding: driveMode ? {top: Math.round(map.getContainer().clientHeight*0.38+(is3D?Math.max(-90,Math.min(map.getContainer().clientHeight*.27,roadHeight*12)):0)),bottom:0,left:0,right:0} : {top:0,bottom:0,left:0,right:0},
             bearing: driveMode ? currentHeading : map.getBearing(),
             duration: jumpNow ? 0 : 180
           };
@@ -1172,7 +1172,7 @@
         for(let i=0;i<(sec.spans||[]).length;i++){
           const sp=sec.spans[i],offset=Number(sp.offset),end=Number(sec.spans[i+1]?.offset??pts.length-1);
           if(!Number.isInteger(offset)||offset<0||offset>=pts.length)continue;
-          spans.push({bridge:sp.streetAttributes?.includes('bridge'),name:hereRoadName(sp),start:base+offset,end:base+end,limit:Number(sp.maxSpeed??sp.speedLimit)>0?Number(sp.maxSpeed??sp.speedLimit)*3.6:null,highway:(sp.streetAttributes||sp.roadAttributes||[]).includes("motorway")||(sp.streetAttributes||[]).includes("controlledAccess")});
+          spans.push({bridge:sp.streetAttributes?.includes('bridge'),tunnel:sp.streetAttributes?.includes('tunnel'),name:hereRoadName(sp),start:base+offset,end:base+end,limit:Number(sp.maxSpeed??sp.speedLimit)>0?Number(sp.maxSpeed??sp.speedLimit)*3.6:null,highway:(sp.streetAttributes||sp.roadAttributes||[]).includes("motorway")||(sp.streetAttributes||[]).includes("controlledAccess")});
         }
         const acts=sec.actions||[];
         for(let i=0;i<acts.length;i++){
@@ -1756,7 +1756,7 @@
       const quality=document.getElementById("here-quality");quality.checked=localStorage.getItem("ev-quality")==="on";quality.onchange=()=>{localStorage.setItem("ev-quality",quality.checked?"on":"off");if(native)bridge.command(quality.checked?"quality-on":"quality-off");};
       const mode=document.createElement('button');mode.id='here-v80-mode';mode.className='tool-btn';mode.textContent='Reality';
       document.querySelector('.right-tools').appendChild(mode);
-      const note=document.createElement('div');note.id='here-v80-note';note.hidden=true;note.textContent='HERE V92R9 • Đang chờ GPS';document.body.appendChild(note);
+      const note=document.createElement('div');note.id='here-v80-note';note.hidden=true;note.textContent='HERE V92R10 • Đang chờ GPS';document.body.appendChild(note);
       function bounds(){
         const selectors='.top-panel,.right-tools,.bottom-sheet,.gear-drawer,#trip-history,#arrival-notice,#history-replay,.speed-hud';
         const rects=[...document.querySelectorAll(selectors)].filter(e=>e.getClientRects().length&&getComputedStyle(e).visibility!=='hidden').map(e=>{const r=e.getBoundingClientRect();return [r.left/innerWidth,r.top/innerHeight,r.right/innerWidth,r.bottom/innerHeight];});
@@ -1792,9 +1792,9 @@
           bridge.position(lastRealPos[1],lastRealPos[0],lastRealSpeed,lastRealHeading,isNavigating||(freeDrive&&!routesData.length));sent=lastGpsTime;
         }
         lastSim=isSimulating||paused;
-        if(native){const fresh=lastRealPos&&Date.now()-lastGpsTime<=15000;const status=(paused?'HERE V92R9 • Tạm dừng':isSimulating?'HERE V92R9 • Mô phỏng':fresh?'HERE V92R9 • GPS thực':lastRealPos?'HERE V92R9 • GPS cũ – vị trí cuối':'HERE V92R9 • Đang chờ GPS')+routeError;const shown=previewBridge?"V92R9 • MẪU CẦU GIẢ ĐỊNH – KHÔNG DẪN ĐƯỜNG":status;if(note.textContent!==shown)note.textContent=shown;if(!fresh&&!isSimulating&&!paused)bridge.stale();}
+        if(native){const fresh=lastRealPos&&Date.now()-lastGpsTime<=15000;const status=(paused?'HERE V92R10 • Tạm dừng':isSimulating?'HERE V92R10 • Mô phỏng':fresh?'HERE V92R10 • GPS thực':lastRealPos?'HERE V92R10 • GPS cũ – vị trí cuối':'HERE V92R10 • Đang chờ GPS')+routeError;const shown=previewBridge?"V92R10 • MẪU CẦU GIẢ ĐỊNH – KHÔNG DẪN ĐƯỜNG":status;if(note.textContent!==shown)note.textContent=shown;if(!fresh&&!isSimulating&&!paused)bridge.stale();}
       },200);
-      document.getElementById('bridge-preview').onclick=()=>{if(!native||isNavigating||isSimulating||simRouteRef||!lastRealPos||Date.now()-lastGpsTime>15000||lastRealSpeed>2){statusEl.textContent='Cần HERE, GPS mới và xe đứng yên, không dẫn đường';return;}previewBridge=true;bridge.command('bridge-preview');document.getElementById('gear-drawer').classList.remove('show');note.textContent='V92R9 • MẪU CẦU GIẢ ĐỊNH';};
+      document.getElementById('bridge-preview').onclick=()=>{if(!native||isNavigating||isSimulating||simRouteRef||!lastRealPos||Date.now()-lastGpsTime>15000||lastRealSpeed>2){statusEl.textContent='Cần HERE, GPS mới và xe đứng yên, không dẫn đường';return;}previewBridge=true;bridge.command('bridge-preview');document.getElementById('gear-drawer').classList.remove('show');note.textContent='V92R10 • MẪU CẦU GIẢ ĐỊNH';};
       document.getElementById('bridge-clear').onclick=()=>{previewBridge=false;bridge.command('bridge-clear');};
       mode.onclick=()=>choose(native?"OSM":"HERE");
       const commands={'btn-zoom-in':'in','btn-zoom-out':'out','btn-north':'north'};

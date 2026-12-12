@@ -27,21 +27,23 @@ function nearbyWays(p){
 function buildRoads(ways){
   const roads=[],features=[],nodes=new Map(),clearance=new Map()
   for(const {id,c,tags:t} of ways){
-    if(!t.highway||c.length<2||t.area==='yes'||t.tunnel==='yes'||+t.layer<0)continue
+    if(!t.highway||c.length<2||t.area==='yes')continue
     const one=['1','yes','-1','true'].includes(String(t.oneway))||t.junction==='roundabout'||t.highway==='motorway'
     const major=/^(trunk|primary|motorway)$/.test(t.highway)
     const n=Number(t.lanes)||(+t['lanes:forward']+ +t['lanes:backward'])
     const known=Number.isInteger(n)&&n>0&&n<=12
     const lanes=known?n:null
     const w=parseFloat(t.width),width=w>=2&&w<=55?w:known?n*(major?3.55:3.15):/service|link/.test(t.highway)?4:major?10:6
-    const elevated=(t.bridge&&t.bridge!=='no')||+t.layer>0
-    const road={id,coords:c,width,lanes,known,one,reverse:t.oneway==='-1',name:t.name,bridge:!!elevated,level:elevated?+t.layer||1:0,t}
+    const tunnel=t.tunnel==='yes'||+t.layer<0
+    const elevated=!tunnel&&((t.bridge&&t.bridge!=='no')||+t.layer>0)
+    const road={id,coords:c,width,lanes,known,one,reverse:t.oneway==='-1',name:t.name,tunnel,bridge:!!elevated,level:tunnel?Math.min(-1,+t.layer||-1):elevated?+t.layer||1:0,t}
     roads.push(road)
     c.forEach((q,i)=>{const k=q.join()+':'+road.level;nodes.set(k,(nodes.get(k)||0)+(i&&i<c.length-1?2:1));clearance.set(k,Math.max(clearance.get(k)||0,width*.65+1.5))})
   }
   gradeGraph(roads)
   const index=roadIndex(roads)
   for(const r of roads){
+    if(r.tunnel)continue
     const {coords:c,width:w,known,one,t}=r,n=r.lanes||1
     function add(kind,coordinates,type='LineString'){
       features.push({type:'Feature',properties:{kind,known,way:r.id,level:r.level},geometry:{type,coordinates}})
@@ -104,7 +106,7 @@ async function r7Refresh(){
     activeWays=nearbyWays(p)
     const {roads,features,index}=buildRoads(activeWays);nearRoad=index
     roadCenter=roads.length?p:null;r7Anchor=roadCenter;r7Roads=roads;r7Data.features=features.filter(f=>f.properties.level===0);roadEpoch++;unionDecks(roadEpoch,r7Data.features)
-    r7Layers();scheduleFacadeRefresh(true)
+    updateRoadHeight();r7Layers();scheduleFacadeRefresh(true)
     if(routesData.length)renderRoutesOnMap()
   }catch(e){logMsg('R9',e.name)}finally{roadPending=false}
 }
@@ -113,7 +115,7 @@ function matchPoint(p,bearing,name,level){
   if(!roadCenter||simDistance(p,roadCenter)>750)return null
   const candidates=[]
   for(const r of r7Roads){
-    if(level===true&&!r.bridge)continue
+    if(r.tunnel||level===true&&!r.bridge)continue
     if(r.level!==0&&level==null&&!name)continue
     if(level!=null&&Boolean(level)!==r.bridge)continue
     if(name&&r.name&&!roadNameEquivalent(name,r.name,p))continue
@@ -144,6 +146,7 @@ function displayRoute(r){
     while(r.spans?.[span+1]?.start<=i)span++
     const s=r.spans?.[span],a=routeBearing(c[i-1],p),b=routeBearing(p,c[i+1])
     if(Math.cos((a-b)*Math.PI/180)<.96)return p
+    if(s?.tunnel)return p
     const hit=matchPoint(p,b,s?.name,s?.bridge)
     return hit&&hit.d<(s?.name?3.6:1.6)?hit.q:p
   })
@@ -174,17 +177,35 @@ function unionDecks(epoch,features){
     unionWorker.postMessage({epoch,decks:features.filter(f=>f.properties.kind==='deck').map(f=>f.geometry.coordinates[0])})
   }catch(e){unionStatus=e.name}
 }
+// Resolve grade using the travel direction and current provider span. When
+// alternatives overlap on different levels, prefer ground unless identified.
 function carDeck(p,b,span){
-  if(!nearRoad||span?.bridge===false)return 0
-  let hit,ground=false
+  if(!nearRoad)return 0
+  let hit,ground=false,ambiguous=false
   nearRoad(p,({r,i,dx,dy},d,t)=>{
-    if(d>r.width/2+.65)return
+    if(d>r.width/2+.8)return
     const cos=Math.cos(Math.atan2(dx,dy)-b*Math.PI/180)
-    if((r.one?(r.reverse?-cos:cos):Math.abs(cos))<.86)return
-    if(!r.bridge){ground=true;return}
-    if(!hit||d<hit.d)hit={d,z:elevation(r,i,t)}
+    if((r.one?(r.reverse?-cos:cos):Math.abs(cos))<.84)return
+    if(!r.level){ground=true;return}
+    if(span?.bridge===true&&!r.bridge||span?.tunnel===true&&!r.tunnel)return
+    if(span?.bridge===false&&r.bridge||span?.tunnel===false&&r.tunnel)return
+    if(span?.name&&r.name&&!roadNameEquivalent(span.name,r.name,p)&&!span.bridge&&!span.tunnel)return
+    const z=elevation(r,i,t)
+    if(hit&&Math.abs(hit.d-d)<1.5&&Math.abs(hit.z-z)>2)ambiguous=true
+    if(!hit||d<hit.d)hit={d,z}
   })
-  return ground&&!span?.bridge?0:hit?.z||0
+  if(ambiguous||ground&&!span?.bridge&&!span?.tunnel&&hit?.d>1.2)return 0
+  return hit?.z||0
+}
+let roadHeight=0
+function updateRoadHeight(){
+  const span=routeSpanAt(currentCarPos)
+  const last=roadHeight
+  roadHeight=carDeck(currentCarPos,currentHeading,span)
+  if((last<-.3)!==(roadHeight<-.3)){
+    document.body.classList.toggle('underground',roadHeight<-.3)
+    scheduleFacadeRefresh(true)
+  }
 }
 function infrastructure(local,surface,quad){
   let count=0
@@ -197,17 +218,28 @@ function infrastructure(local,surface,quad){
     surface(...[A,B,C,D].map(p=>[...p,z]),col)
     for(const [p,q] of [[A,B],[B,C],[C,D],[D,A]])quad(p,q,z-h,z,col.map(x=>x*.68))
   }
-  const bridgeByCoords=new Map(r7Roads.filter(r=>r.bridge).map(r=>[r.coords,r]))
+  const bridgeByCoords=new Map(r7Roads.filter(r=>r.level!==0).map(r=>[r.coords,r]))
   for(const e of activeWays){
     const rail=e.tags.railway==='subway'&&e.tags.bridge==='yes'
     const road=bridgeByCoords.get(e.c)
     if(!rail&&!road)continue
+    const tunnel=!!road?.tunnel
+    if(tunnel&&roadHeight>=-.3)continue
+    if(!tunnel&&roadHeight<-.3)continue // cutaway while following the underground level
     const width=rail?4.4:road.width
+    const right=r7Offset(e.c,-width/2).map(local),left=r7Offset(e.c,width/2).map(local)
     let nextPier=25,dist=0
     for(let i=1;i<e.c.length;i++){
       const p=e.c[i-1],q=e.c[i],a=local(p),b=local(q),len=simDistance(p,q)
       if(len<.1)continue
-      const at=(d,o)=>[a[0]+((b[0]-a[0])*d-(b[1]-a[1])*o)/len,a[1]+((b[1]-a[1])*d+(b[0]-a[0])*o)/len]
+      const at=(d,o)=>{
+        const t=d/len,w=.5+o/width
+        return [0,1].map(k=>{
+          const u=right[i-1][k]+w*(left[i-1][k]-right[i-1][k])
+          const v=right[i][k]+w*(left[i][k]-right[i][k])
+          return u+(v-u)*t
+        })
+      }
       const height=d=>rail?13:elevation(road,i,d/len)
       while(nextPier<dist+len){
         const d=nextPier-dist,h=height(d)
@@ -217,8 +249,9 @@ function infrastructure(local,surface,quad){
         }
         nextPier+=rail?32:54
       }
-      for(let d=0;d<len;d+=9){
-        const end=Math.min(len,d+9)
+      const stride=rail?24:9
+      for(let d=0;d<len;d+=stride){
+        const end=Math.min(len,d+stride)
         const range=Math.hypot(...at(d,0))
         if(range>(qualityTier<2?400:540))continue
         const strip=(o,w,z,col,to=end)=>{
@@ -228,6 +261,12 @@ function infrastructure(local,surface,quad){
         strip(0,width,0,rail?concrete:dayScene?[.27,.32,.37]:[.043,.067,.091])
         for(const side of [-1,1]){
           const o=side*width/2
+          if(tunnel){
+            surface([...at(d,o),height(d)],[...at(end,o),height(end)],[...at(end,o),height(end)+3],[...at(d,o),height(d)+3],[.10,.16,.22])
+            strip(o,.18,2.9,[.9,.73,.41],Math.min(end,d+5))
+            strip(o-side*.15,.15,.07,white)
+            continue
+          }
           surface([...at(d,o),height(d)],[...at(end,o),height(end)],[...at(end,o),height(end)-1.2],[...at(d,o),height(d)-1.2],concrete)
           strip(o,.25,1,steel)
           if(!rail){
@@ -277,19 +316,21 @@ function infrastructure(local,surface,quad){
   }
   const r=routesData[selectedRouteIdx]
   if(r&&count){
-    const c=routeCurve(r).line,routeColor=new THREE.Color(routeInk(selectedRouteIdx)).toArray()
+    const curve=routeCurve(r),c=curve.line,routeColor=new THREE.Color(routeInk(selectedRouteIdx)).toArray()
     for(let i=1;i<c.length;i++){
       const a=c[i-1],b=c[i],dir=routeBearing(a,b),len=simDistance(a,b)
       if(!roadCenter||simDistance(a,roadCenter)>900||len>2000)continue
-      for(let d=0;d<len;d+=8){
-        const p=lerpPoint(a,b,d/len),q=lerpPoint(a,b,Math.min(1,(d+8)/len)),z=carDeck(p,dir)
-        if(z>.2){
-          const A=local(p),B=local(q),h=carDeck(q,dir)||z
+      const sourceIndex=curve.indices[i-1]
+      const span=r.spans?.find(s=>sourceIndex>=s.start&&sourceIndex<s.end)
+      for(let d=0;d<len;d+=6){
+        const p=lerpPoint(a,b,d/len),q=lerpPoint(a,b,Math.min(1,(d+6)/len)),z=carDeck(p,dir,span)
+        if(z>.12||z<-.12&&roadHeight<-.3){
+          const A=local(p),B=local(q),h=carDeck(q,dir,span)
           const dx=B[0]-A[0],dy=B[1]-A[1],l=Math.hypot(dx,dy)
           if(l<.01)continue
           const pt=(t,o)=>[A[0]+t*dx-o*dy/l,A[1]+t*dy+o*dx/l,z+t*(h-z)+.22]
           surface(pt(-.01,-.86),pt(1.01,-.86),pt(1.01,.86),pt(-.01,.86),routeColor)
-          if(d%40===0&&l>5){
+          if(d%36===0&&l>4){
             const mark=(t,o)=>{const a=pt(t,o);a[2]+=.08;return a}
             for(const side of [-1,1])surface(mark(.22,side*.56),mark(.4,0),mark(.48,0),mark(.3,side*.56),white)
           }
@@ -528,21 +569,21 @@ function treeExclusion(local){
 function routeCurve(r){
   const points=displayRoute(r),cache=displayCache.get(r)
   if(cache.curve)return cache.curve
-  const corners=new Map(),line=[]
+  const corners=new Map(),line=[],indices=[]
   for(let i=0;i<points.length;i++){
     const p=points[i]
-    if(!i||i===points.length-1||!roadCenter||simDistance(p,roadCenter)>850){line.push(p);continue}
+    if(!i||i===points.length-1||!roadCenter||simDistance(p,roadCenter)>850){line.push(p);indices.push(i);continue}
     const a=points[i-1],b=points[i+1],u=simDistance(a,p),v=simDistance(p,b)
     const dot=Math.cos((routeBearing(a,p)-routeBearing(p,b))*Math.PI/180)
-    if(u<2||v<2||dot<.7||dot>.99995){line.push(p);continue}
+    if(u<2||v<2||dot<.7||dot>.99995){line.push(p);indices.push(i);continue}
     // Midpoint deviation is half the trim distance times sin(turn/2), at most 0.85 m.
     const trim=Math.min(21,.48*u,.48*v,1.7/Math.sqrt((1-dot)/2))
     const l=lerpPoint(p,a,trim/u),h=lerpPoint(p,b,trim/v)
     const at=t=>lerpPoint(lerpPoint(l,p,t),lerpPoint(p,h,t),t)
     corners.set(i,{left:trim/u,right:trim/v,at})
-    for(let j=0;j<=6;j++)line.push(at(j/6))
+    for(let j=0;j<=6;j++){line.push(at(j/6));indices.push(j<3?i-1:i)}
   }
-  cache.curve={line,position(i,t){
+  cache.curve={line,indices,position(i,t){
     const start=corners.get(i),end=corners.get(i+1)
     if(start&&t<start.right)return start.at(.5+.5*t/start.right)
     if(end&&1-t<end.left)return end.at(.5-.5*(1-t)/end.left)

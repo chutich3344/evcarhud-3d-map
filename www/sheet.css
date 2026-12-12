@@ -54,3 +54,5 @@ body:not(.driving) .planned[data-snap="1"]{height:230px}
 body:not(.driving) .planned[data-snap="0"]{height:139px}
 @media(max-height:540px){body:not(.driving) .planned[data-snap="1"]{height:205px}}
 @media(max-width:520px){.planned .rcard{min-height:71px}.planned .rcard-sub{font-weight:500}.planned .rcard.active{border-width:2px}}
+#tunnel-indicator{display:none}
+body.underground #tunnel-indicator{display:block;position:fixed;left:50%;transform:translateX(-50%);bottom:165px;z-index:12;background:#142337e6;color:#ffdd92;border:1px solid #ffdd9244;border-radius:10px;padding:6px 12px;font-size:13px;pointer-events:none}
