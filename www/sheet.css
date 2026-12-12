@@ -28,3 +28,29 @@ body:not(.driving) .planned[data-snap="2"] #r6-detail{display:block;flex:1;overf
 .planned .action-row button{min-height:46px}
 body.day .planned .rcard{color:#fff}
 @media(max-width:760px){.planned .rcard{display:block;padding:5px}.planned .rcard-sub{font-size:11px}.planned .rcard-main{font-size:14px}.planned .sheet-title{font-size:16px}}
+.planned .sheet-top{touch-action:none;user-select:none}
+.planned .rcard{border-radius:14px;border-width:2px}
+.planned .rcard.active{background:linear-gradient(120deg,#104e46,#113735)!important}
+.planned .rcard-main{font-size:20px;letter-spacing:-.4px}
+.planned #r6-detail{margin:8px 0 12px}
+#r6-steps button{position:relative;gap:12px;min-height:62px}
+#r6-steps button span:first-child{display:grid;place-items:center;width:38px;height:38px;border-radius:50%;background:#13ba921a;font-weight:700}
+#r6-steps button span:nth-child(2){font-weight:600}
+#r6-steps button span:last-child{color:#a8bbd1;font-weight:600}
+body.day #r6-steps button span:last-child{color:#43566c}
+#r6-steps button:last-child span:first-child{color:#fb7185;background:#fa657520}
+body:not(.driving) .planned[data-snap="2"]{z-index:200}
+@media(max-width:760px){.planned .rcard-main{font-size:15px}.planned .sheet-sub{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:70vw}}
+@media(prefers-reduced-motion:reduce){body:not(.driving) .planned{transition:none}}
+.planned .rcard.active {background:#142338!important;box-shadow:inset 0 3px 0 var(--route-ink)}
+.planned .rcard.active .rcard-main {color:var(--route-ink)}
+.planned .rcard.active .rcard-lbl {font-weight:800}
+.planned .rcard{min-width:0}
+@media(max-width:600px){.planned .rcard-sub{font-size:10px}.planned .sheet-title{font-size:16px}.planned .sheet-sub{max-width:65vw}}
+body.route-preview:not(.driving) .speed-hud {bottom:var(--sheet-offset,252px)}
+body.route-preview:not(.driving) .right-tools{max-height:calc(100vh - var(--sheet-offset,252px) - 148px);overflow-y:auto;scrollbar-width:none;top:148px;transform:none}
+body.route-preview:not(.driving) .right-tools>*{flex-shrink:0}
+body:not(.driving) .planned[data-snap="1"]{height:230px}
+body:not(.driving) .planned[data-snap="0"]{height:139px}
+@media(max-height:540px){body:not(.driving) .planned[data-snap="1"]{height:205px}}
+@media(max-width:520px){.planned .rcard{min-height:71px}.planned .rcard-sub{font-weight:500}.planned .rcard.active{border-width:2px}}

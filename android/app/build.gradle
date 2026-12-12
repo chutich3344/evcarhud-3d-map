@@ -16,8 +16,8 @@ android {
         applicationId "com.evcarhud.map3d"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 469
-        versionName "4.6.9"
+        versionCode 471
+        versionName "4.7.0"
 	manifestPlaceholders = [
     HERE_ACCESS_KEY_ID: hereProperties.getProperty('HERE_ACCESS_KEY_ID', ''),
     HERE_ACCESS_KEY_SECRET: hereProperties.getProperty('HERE_ACCESS_KEY_SECRET', '')

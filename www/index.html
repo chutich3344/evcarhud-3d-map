@@ -3,10 +3,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>EVCARHUD 3D Map v4.6.9 · V92R8</title>
+  <title>EVCARHUD 3D Map v4.7.0 · V92R9</title>
   <link href="lib/maplibre-gl.css" rel="stylesheet"><link href="sheet.css" rel="stylesheet">
   <script src="lib/maplibre-gl.js"></script><script src="here.local.js"></script>
-  <script src="three.min.js"></script><script src="reality.js"></script>
+  <script src="three.min.js"></script><script src="geometry9.js"></script><script src="reality.js"></script>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
     html, body, #map {
@@ -208,7 +208,7 @@
   <section id="arrival-notice" hidden><strong id="arrival-text"></strong><div><button id="arrival-dismiss">OK</button></div></section>
   <section id="history-replay" hidden><div id="replay-status"></div><button id="replay-pause">Tạm dừng</button><button id="replay-stop">Thoát phát lại</button></section>
   <section id="trip-history" hidden></section>
-  <div class="ver-badge">v4.6.9 • V92R8</div>
+  <div class="ver-badge">v4.7.0 • V92R9</div>
 
   <div class="top-panel">
     <div class="search-row">
@@ -233,7 +233,7 @@
   <div id="road-banner" class="road-banner"></div>
 
   <div id="gear-drawer" class="gear-drawer">
-    <section style="padding:12px;margin:8px 0;border:1px solid #52677b;border-radius:10px;background:#142638;color:#e2e8f0"><strong>EVCarHUD V92R8</strong><br><small>v4.6.9 · Road & Lane First</small><br><small>HERE SDK Explore 4.28.2 · Local test</small></section>
+    <section style="padding:12px;margin:8px 0;border:1px solid #52677b;border-radius:10px;background:#142638;color:#e2e8f0"><strong>EVCarHUD V92R9</strong><br><small>v4.7.0 · Road & Lane First</small><br><small>HERE SDK Explore 4.28.2 · Local test</small></section>
     <section style="margin:8px 0;padding:8px;border:1px solid #52677b;border-radius:10px">
     <label for="engine-pref">Bản đồ mặc định</label> <select id="engine-pref" style="background:#24374b;color:white;padding:8px"><option value="HERE">HERE Native</option><option value="OSM">Reality 3D (OSM + HERE)</option></select>
     <label style="display:block;margin-top:8px"><input type="checkbox" id="route-flow" checked> Luồng sáng tuyến đường</label>
@@ -247,7 +247,7 @@
       <small>Chỉ chỉnh khi xe đứng yên. FPS là số khung MapLibre render, không phải FPS GPU đo trực tiếp. Nhiệt độ: chưa hỗ trợ.</small>
     </section>
     <div class="drawer-head">
-      <strong style="font-size:13px;">⚙ CÀI ĐẶT · QUYỀN GPS · AUTO-LOG (v4.6.9 • V92R8)</strong>
+      <strong style="font-size:13px;">⚙ CÀI ĐẶT · QUYỀN GPS · AUTO-LOG (v4.7.0 • V92R9)</strong>
       <button type="button" id="btn-drawer-close" class="btn-close">Đóng</button>
     </div>
     <div class="drawer-actions">
@@ -293,7 +293,7 @@
   </div>
 
   <script>
-    const APP_VERSION = "v4.6.9";
+    const APP_VERSION = "v4.7.0";
     const DEFAULT_POS = [106.7061, 10.7819];
 
     const logs = [];
@@ -375,7 +375,7 @@
           try {
             const mc=maplibregl.MercatorCoordinate.fromLngLat(currentCarPos,.18+(is3D?carDeck(currentCarPos,currentHeading):0));
             // Enlarge the icon for readability, not physical vehicle dimensions.
-            const sc=mc.meterInMercatorCoordinateUnits()*Math.max(1.25,Math.min(24,(driveCameraActive()?12:10)*Math.pow(2,17.0-map.getZoom())));
+            const sc=mc.meterInMercatorCoordinateUnits()*Math.max(1.55,Math.min(24,(driveCameraActive()?12:10)*Math.pow(2,17.0-map.getZoom())));
             carArrowMesh.position.set(mc.x,mc.y,mc.z);
             carArrowMesh.scale.set(sc,-sc,sc);
             carArrowMesh.rotation.z=currentHeading*Math.PI/180;
@@ -587,7 +587,7 @@
       const compact=driveCameraActive(),seen=new Set(),v=[],colors=[],idx=[];
       let count=0,facadeCount=0;
       const premium=qualityTier>=2;
-      const budget=[0,24000,56000,88000][qualityTier];
+      const budget=[0,15000,38000,60000][qualityTier];
       cityTrees=0;
       if(!budget&&!activeWays.some(e=>e.tags.bridge==="yes")){cityTriangles=0;updateQualityStats();if(facadeMesh){threeScene.remove(facadeMesh);facadeMesh.geometry.dispose();facadeMesh.material.dispose();facadeMesh=null;}facadeAnchor=anchor;map.triggerRepaint();return;}
       function quad(a,b,z0,z1,color){
@@ -822,7 +822,7 @@
     function animateFollow(t){
       cameraFrame=0;
       if(document.documentElement.classList.contains("here-v80")||!cameraTarget||!followCar||!driveCameraActive()){cameraTick=0;qualityWindow=0;qualityFrameCount=0;return;}
-      if(cameraTick&&t-cameraTick<32){cameraFrame=requestAnimationFrame(animateFollow);return;}
+      if(cameraTick&&t-cameraTick<24){cameraFrame=requestAnimationFrame(animateFollow);return;}
       const dt=cameraTick?Math.min(.12,(t-cameraTick)/1000):.033;cameraTick=t;measureCityFrame();
       const q=cameraTarget, center=map.getCenter(),k=1-Math.exp(-dt*5);
       const delta=((q.bearing-map.getBearing()+540)%360)-180;
@@ -1003,7 +1003,7 @@
         for (const prefix of ["alt-route-layer-casing-", "alt-route-layer-", "route-lane-left-", "route-lane-right-", "route-lane-center-"]) {
           const lid = prefix + i;
           try {
-            if (map.getLayer(lid)) map.moveLayer(lid, arrowId);
+            if (map.getLayer(lid)) map.moveLayer(lid, map.getLayer("selected-route-casing")?"selected-route-casing":arrowId);
           } catch (_) {}
         }
       }
@@ -1025,28 +1025,28 @@
         }
         return;
       }
-      const palette = ["#16a34a", "#d97706", "#a855f7"];
+      const palette = routePalette;
       const r = routesData[selectedRouteIdx];
-      const line = (coords) => ({type:"Feature",properties:{},geometry:{type:"LineString",coordinates:coords}});
+      const line = (coords,index) => ({type:"Feature",properties:{routeIndex:index},geometry:{type:"LineString",coordinates:coords}});
       const empty = {type:"FeatureCollection",features:[]};
       try {
         for (let i=0;i<3;i++) {
           const id="alt-route-src-"+i;
           const alt=routesData[i];
-          const data=alt && !isNavigating && !isSimulating && i!==selectedRouteIdx && alt.coords.length>=2 ? line(routeCurve(alt).line) : empty;
+          const data=alt && !isNavigating && !isSimulating && i!==selectedRouteIdx && alt.coords.length>=2 ? line(routeCurve(alt).line,i) : empty;
           if (!map.getSource(id)) map.addSource(id,{type:"geojson",data});
           else map.getSource(id).setData(data);
           const lid="alt-route-layer-"+i;
-          if (!map.getLayer(lid)) map.addLayer({id:lid,type:"line",source:id,layout:{"line-cap":"round","line-join":"round"},paint:{"line-color":palette[i],"line-width":7,"line-opacity":0.78}},map.getLayer("selected-route-casing")?"selected-route-casing":undefined);
+          if (!map.getLayer(lid)) map.addLayer({id:lid,type:"line",source:id,layout:{"line-cap":"round","line-join":"round"},paint:{"line-color":palette[i],"line-width":7,"line-opacity":0.58}},map.getLayer("selected-route-casing")?"selected-route-casing":undefined);
           map.setPaintProperty(lid,"line-color",palette[i]);
         }
         const id="selected-route-src";
-        const data=r && r.coords.length>=2 ? line(routeCurve(r).line) : empty;
+        const data=r && r.coords.length>=2 ? line(routeCurve(r).line,selectedRouteIdx) : empty;
         if (!map.getSource(id)) map.addSource(id,{type:"geojson",data});
         else map.getSource(id).setData(data);
         const specs=[
-          ["selected-route-casing","#143c32",13,0],
-          ["selected-route-main","#20cf72",10,0],
+          ["selected-route-casing","#102131",15,0],
+          ["selected-route-main",routeInk(selectedRouteIdx),11,0],
           ["selected-route-left","#e2e8f0",0.5,-3],
           ["selected-route-right","#e2e8f0",0.5,3],
           ["selected-route-dash","#dcfce7",0,0]
@@ -1058,7 +1058,8 @@
           const carLayer=map.getLayer("evcarhud-3d-arrow-layer");
           map.moveLayer(lid,carLayer?"evcarhud-3d-arrow-layer":undefined);
         }
-        addRouteArrows(id);
+        ensureRouteLayersOnTop();addRouteArrows(id);
+        if(map.getLayer("evcarhud-3d-arrow-layer"))map.moveLayer("r6-route-arrows","evcarhud-3d-arrow-layer");
         scheduleFacadeRefresh(true); map.triggerRepaint();
         logMsg("ROUTE","Rendered "+(r?r.coords.length:0)+" points");
       } catch (err) {
@@ -1072,16 +1073,17 @@
       if (!container) return;
       container.innerHTML = "";
       const labels = ["● Tuyến 1", "● Tuyến 2", "● Tuyến 3"];
-      const colors = ["#16a34a", "#d97706", "#a855f7"];
+      const colors = routePalette;
       routesData.slice(0, 3).forEach((r, i) => {
         const mins = Math.max(1, Math.round(r.duration / 60));
         const km = (r.distance / 1000).toFixed(1);
         const btn = document.createElement("button");
         btn.type = "button";
         btn.className = "rcard" + (i === selectedRouteIdx ? " active" : "");
+        btn.style.setProperty('--route-ink',colors[i]);btn.setAttribute('aria-pressed',String(i===selectedRouteIdx));
         btn.style.background = i===selectedRouteIdx ? colors[i]+"22" : "";
         btn.style.borderColor = i === selectedRouteIdx ? colors[i] : "rgba(148, 163, 184, 0.22)";
-        btn.innerHTML = '<div class="rcard-lbl" style="color:' + colors[i] + '">' + (i===0?'★ Tuyến 1':labels[i]) + '</div><div class="rcard-main">' + mins + ' phút</div><div class="rcard-sub">' + km + ' km · ' + (r.provider==='HERE'?'HERE':r.provider==='OSRM'?'OSRM':'Khác') + '</div>';
+        btn.innerHTML = '<div class="rcard-lbl" style="color:' + colors[i] + '">' + (i===selectedRouteIdx?'✓ Tuyến '+(i+1):labels[i]) + '</div><div class="rcard-main">' + mins + ' phút</div><div class="rcard-sub">' + km + ' km · ' + (r.provider==='HERE'?'HERE':r.provider==='OSRM'?'OSRM':'Khác') + '</div>';
         btn.onclick = () => { if (isSimulating || simRouteRef) stopSimulation(true); selectedRouteIdx = i; renderRouteCards(); renderRoutesOnMap(); updateSheetSummary(); };
         container.appendChild(btn);
       });
@@ -1134,7 +1136,7 @@
       // HERE supports explicit text search; the existing app key is used.
       const near=lastRealPos||currentCarPos;
       const params=new URLSearchParams({q,at:near[1]+","+near[0],in:"countryCode:VNM",lang:"vi-VN",limit:"3",apiKey:HERE_API_KEY});
-      const data=await fetchJsonBounded("https://geocode.search.hereapi.com/v1/geocode?"+params,signal,6500);
+      const data=await fetchJsonBounded("https://geocode.search.hereapi.com/v1/geocode?"+params,signal,14000);
       const items=(data.items||[]).filter(x=>Number.isFinite(x.position?.lng)&&Number.isFinite(x.position?.lat)).map(x=>({lng:x.position.lng,lat:x.position.lat,label:x.address?.label||x.title,kind:x.resultType||"",access:x.access?.[0]}));
       if(items.length){geoCache.set(key,{at:Date.now(),items});if(geoCache.size>60)geoCache.delete(geoCache.keys().next().value);}
       return items;
@@ -1262,7 +1264,7 @@
         cancelExploreResume();followCar=false;document.getElementById("btn-follow").classList.remove("active");
         const bounds=new maplibregl.LngLatBounds();
         routesData.forEach(r=>r.coords.forEach(c=>bounds.extend(c)));
-        map.fitBounds(bounds,{pitch:0,bearing:routeBearing([sLng,sLat],[destLng,destLat]),padding:{top:165,bottom:270,left:48,right:64},duration:350});
+        map.fitBounds(bounds,{pitch:0,bearing:routeBearing([sLng,sLat],[destLng,destLat]),padding:{top:Math.min(165,innerHeight*.25),bottom:Math.min(250,innerHeight*.42),left:48,right:64},duration:350});
       }catch(e){
         if(requestId===routeRequestId){sub.textContent="Tìm kiếm chưa thành công • kiểm tra mạng và thử lại.";logMsg("SEARCH_ERR",String(e));}
       }finally{
@@ -1497,6 +1499,7 @@
     }
     function stopSimulation(resetPos) {
       isSimulating = false;
+      if(!resetPos)renderRoutesOnMap();
       if (simTimer) { clearInterval(simTimer); simTimer = null; }
       const btnTry = document.getElementById("btn-try");
       if (btnTry) btnTry.textContent = (simIndex > 0 || simSegmentM > 0) && !resetPos ? "▶ Tiếp tục" : "▶ Thử";
@@ -1547,7 +1550,9 @@
           }
           simSegmentM += remaining;
           const t=simSegmentM/len, pt=routeCurve(r).position(simIndex,t);
-          const brg=routeBearing(pt,routeCurve(r).position(simIndex,Math.min(1,t+0.05)));
+          const lookAhead=Math.min(1,t+5/len);
+          const ahead=routeCurve(r).position(simIndex,lookAhead);
+          const brg=routeBearing(pt,ahead);
           setCarPosition(pt,SIM_SPEED_KMH,brg,false);
           if(now-simLastRoadUpdate>=500){updateRoadNameByCoord(pt[0],pt[1]);simLastRoadUpdate=now;}
           return;
@@ -1583,7 +1588,7 @@
     map = new maplibregl.Map({
       container: "map",
       style: "https://tiles.openfreemap.org/styles/liberty",
-      center: DEFAULT_POS, zoom: 16.2, pitch: 55, pixelRatio: Math.min(window.devicePixelRatio||1,1.35), maxPitch: 75, bearing: 0, antialias: false
+      center: DEFAULT_POS, zoom: 16.2, pitch: 55, pixelRatio: Math.min(window.devicePixelRatio||1,1.0), maxPitch: 75, bearing: 0, antialias: false
     });
 
     map.on("load", () => {
@@ -1672,7 +1677,7 @@
       document.getElementById("btn-start").textContent = isNavigating ? "■ Kết thúc" : "▲ Bắt đầu";
       applyCity3DTheme();
       if (isNavigating) {
-        clearHistoryOverlay();resetGuide();arrivalStage=0;arrivalFixes=0;arrivalSide="";document.getElementById("arrival-notice").hidden=true;startTrip();
+        renderRoutesOnMap();clearHistoryOverlay();resetGuide();arrivalStage=0;arrivalFixes=0;arrivalSide="";document.getElementById("arrival-notice").hidden=true;startTrip();
         if(lastRealPos){currentCarPos=lastRealPos.slice();currentHeading=lastRealHeading;}
         updateRoadNameByCoord(currentCarPos[0], currentCarPos[1]);
         const match=nearestRouteSegment(currentCarPos);
@@ -1724,7 +1729,7 @@
 
     let flowRoute=null,flowCum=[],flowStart=0;
     setInterval(()=>{
-      const r=routesData[selectedRouteIdx],enabled=document.getElementById('route-flow').checked&&!document.hidden;
+      const r=routesData[selectedRouteIdx],enabled=document.getElementById('route-flow').checked&&!document.hidden&&(isNavigating||isSimulating);
       let pts=[];
       if(enabled&&r?.coords?.length>1){
         if(flowRoute!==r){flowRoute=r;flowCum=[0];for(let i=1;i<r.coords.length;i++)flowCum.push(flowCum[i-1]+simDistance(r.coords[i-1],r.coords[i]));flowStart=performance.now();}
@@ -1751,7 +1756,7 @@
       const quality=document.getElementById("here-quality");quality.checked=localStorage.getItem("ev-quality")==="on";quality.onchange=()=>{localStorage.setItem("ev-quality",quality.checked?"on":"off");if(native)bridge.command(quality.checked?"quality-on":"quality-off");};
       const mode=document.createElement('button');mode.id='here-v80-mode';mode.className='tool-btn';mode.textContent='Reality';
       document.querySelector('.right-tools').appendChild(mode);
-      const note=document.createElement('div');note.id='here-v80-note';note.hidden=true;note.textContent='HERE V92R8 • Đang chờ GPS';document.body.appendChild(note);
+      const note=document.createElement('div');note.id='here-v80-note';note.hidden=true;note.textContent='HERE V92R9 • Đang chờ GPS';document.body.appendChild(note);
       function bounds(){
         const selectors='.top-panel,.right-tools,.bottom-sheet,.gear-drawer,#trip-history,#arrival-notice,#history-replay,.speed-hud';
         const rects=[...document.querySelectorAll(selectors)].filter(e=>e.getClientRects().length&&getComputedStyle(e).visibility!=='hidden').map(e=>{const r=e.getBoundingClientRect();return [r.left/innerWidth,r.top/innerHeight,r.right/innerWidth,r.bottom/innerHeight];});
@@ -1787,9 +1792,9 @@
           bridge.position(lastRealPos[1],lastRealPos[0],lastRealSpeed,lastRealHeading,isNavigating||(freeDrive&&!routesData.length));sent=lastGpsTime;
         }
         lastSim=isSimulating||paused;
-        if(native){const fresh=lastRealPos&&Date.now()-lastGpsTime<=15000;const status=(paused?'HERE V92R8 • Tạm dừng':isSimulating?'HERE V92R8 • Mô phỏng':fresh?'HERE V92R8 • GPS thực':lastRealPos?'HERE V92R8 • GPS cũ – vị trí cuối':'HERE V92R8 • Đang chờ GPS')+routeError;const shown=previewBridge?"V92R8 • MẪU CẦU GIẢ ĐỊNH – KHÔNG DẪN ĐƯỜNG":status;if(note.textContent!==shown)note.textContent=shown;if(!fresh&&!isSimulating&&!paused)bridge.stale();}
+        if(native){const fresh=lastRealPos&&Date.now()-lastGpsTime<=15000;const status=(paused?'HERE V92R9 • Tạm dừng':isSimulating?'HERE V92R9 • Mô phỏng':fresh?'HERE V92R9 • GPS thực':lastRealPos?'HERE V92R9 • GPS cũ – vị trí cuối':'HERE V92R9 • Đang chờ GPS')+routeError;const shown=previewBridge?"V92R9 • MẪU CẦU GIẢ ĐỊNH – KHÔNG DẪN ĐƯỜNG":status;if(note.textContent!==shown)note.textContent=shown;if(!fresh&&!isSimulating&&!paused)bridge.stale();}
       },200);
-      document.getElementById('bridge-preview').onclick=()=>{if(!native||isNavigating||isSimulating||simRouteRef||!lastRealPos||Date.now()-lastGpsTime>15000||lastRealSpeed>2){statusEl.textContent='Cần HERE, GPS mới và xe đứng yên, không dẫn đường';return;}previewBridge=true;bridge.command('bridge-preview');document.getElementById('gear-drawer').classList.remove('show');note.textContent='V92R8 • MẪU CẦU GIẢ ĐỊNH';};
+      document.getElementById('bridge-preview').onclick=()=>{if(!native||isNavigating||isSimulating||simRouteRef||!lastRealPos||Date.now()-lastGpsTime>15000||lastRealSpeed>2){statusEl.textContent='Cần HERE, GPS mới và xe đứng yên, không dẫn đường';return;}previewBridge=true;bridge.command('bridge-preview');document.getElementById('gear-drawer').classList.remove('show');note.textContent='V92R9 • MẪU CẦU GIẢ ĐỊNH';};
       document.getElementById('bridge-clear').onclick=()=>{previewBridge=false;bridge.command('bridge-clear');};
       mode.onclick=()=>choose(native?"OSM":"HERE");
       const commands={'btn-zoom-in':'in','btn-zoom-out':'out','btn-north':'north'};

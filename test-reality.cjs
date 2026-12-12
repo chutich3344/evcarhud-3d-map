@@ -2,7 +2,7 @@
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict')
 const html=fs.readFileSync('www/index.html','utf8')
 new vm.Script(html.match(/<script>([\s\S]*?)<\/script>/)[1])
-const js=fs.readFileSync('www/reality.js','utf8')
+const js=fs.readFileSync('www/geometry9.js','utf8')+'\n'+fs.readFileSync('www/reality.js','utf8')
 const offset=html.slice(html.indexOf('function r7Offset'),html.indexOf('function r7Offset')+html.slice(html.indexOf('function r7Offset')).indexOf('\n    }')+6)
 const context=vm.createContext({fetch:async()=>({json:()=>[]}),assert,console,data:JSON.parse(fs.readFileSync('www/corridor.json','utf8'))})
 vm.runInContext(offset+'\n'+js,context)
@@ -39,5 +39,24 @@ assert(buildRoads([round]).features.length>4)
 const t=one(6,10);t.c=[[106.001,10],[106.001,10.0003]]
 const junction=buildRoads([one(1,10),t])
 assert(junction.features.filter(f=>f.properties.kind==='lane').length>4)
+let isNavigating=false,isSimulating=false
+assert.deepEqual([0,1,2].map(routeInk),['#20cf72','#ff9d24','#b36afa'])
+isSimulating=true;assert.equal(routeInk(2),routePalette[0])
+isSimulating=false;isNavigating=true;assert.equal(routeInk(1),routePalette[0])
+const short=paintIntervals([[106,10],[106.00003,10],[106.00022,10]],[10,0,0])
+assert(!short[1]&&short[2][0]>.25)
+const roadA=one(11,10),roadB=one(12,10.00005)
+roadA.c=[0,1,2,3,4].map(i=>[106+i*.00012,10])
+roadB.c=roadA.c.map(([x,y])=>[x,y+.00005])
+for(const road of [roadA,roadB])road.tags.name='A'
+r7Roads.splice(0,r7Roads.length,...buildRoads([roadA,roadB]).roads)
+const trip={coords:roadA.c.map(([x,y],i)=>[x,y+(i===2?.000029:.000004)]),spans:[{name:'A',start:0,end:4,bridge:false}]}
+const aligned=trip.coords.slice()
+alignRuns(trip,aligned)
+assert(Math.abs(aligned[2][1]-10)<1e-8)
+const reverse={...trip,coords:[...trip.coords].reverse()}
+const reversed=reverse.coords.slice()
+alignRuns(reverse,reversed)
+assert.deepEqual(reversed,reverse.coords)
 console.log({ways:data.length,roads:roads.length,tagged:roads.filter(r=>r.known).length,features:features.length})
 `,context)

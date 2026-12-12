@@ -1,7 +1,12 @@
-// V92R8. Lane geometry is for visualization only. Never feed it into maneuver guidance.
+// Preview identity follows the sorted card index. Guidance always uses green.
+const routePalette=Object.freeze(['#20cf72','#ff9d24','#b36afa'])
+function routeInk(index){
+  return isNavigating||isSimulating?routePalette[0]:routePalette[index]||routePalette[0]
+}
+// V92R9. Lane geometry is for visualization only. Never feed it into maneuver guidance.
 let corridor=[], activeWays=[], roadCenter=null, roadEpoch=0, roadPending=false
 const roadsReady=fetch('corridor.json').then(r=>r.json()).then(a=>corridor=a).catch(()=>[])
-const meters=(a,b)=>[(a[0]-b[0])*109350,(a[1]-b[1])*110600]
+const meters=(a,b)=>[(a[0]-b[0])*111320*Math.cos(b[1]*Math.PI/180),(a[1]-b[1])*110600]
 const lerpPoint=(a,b,t)=>a.map((x,i)=>x+(b[i]-x)*t)
 function nearbyWays(p){
   const ways=corridor.filter(e=>e.c.some(q=>Math.abs(q[0]-p[0])<.0065&&Math.abs(q[1]-p[1])<.0065))
@@ -27,14 +32,17 @@ function buildRoads(ways){
     const major=/^(trunk|primary|motorway)$/.test(t.highway)
     const n=Number(t.lanes)||(+t['lanes:forward']+ +t['lanes:backward'])
     const known=Number.isInteger(n)&&n>0&&n<=12
-    const lanes=known?n:/service|link/.test(t.highway)?1:major?(one?3:4):2
-    const w=Number(t.width),width=w/lanes>=2.4&&w/lanes<=5?w:lanes*(major?3.55:3.15)
-    const road={id,coords:c,width,lanes,known,one,reverse:t.oneway==='-1',name:t.name,bridge:t.bridge==='yes',level:+t.layer||0,t}
+    const lanes=known?n:null
+    const w=parseFloat(t.width),width=w>=2&&w<=55?w:known?n*(major?3.55:3.15):/service|link/.test(t.highway)?4:major?10:6
+    const elevated=(t.bridge&&t.bridge!=='no')||+t.layer>0
+    const road={id,coords:c,width,lanes,known,one,reverse:t.oneway==='-1',name:t.name,bridge:!!elevated,level:elevated?+t.layer||1:0,t}
     roads.push(road)
     c.forEach((q,i)=>{const k=q.join()+':'+road.level;nodes.set(k,(nodes.get(k)||0)+(i&&i<c.length-1?2:1));clearance.set(k,Math.max(clearance.get(k)||0,width*.65+1.5))})
   }
+  gradeGraph(roads)
+  const index=roadIndex(roads)
   for(const r of roads){
-    const {coords:c,width:w,lanes:n,known,one,t}=r
+    const {coords:c,width:w,known,one,t}=r,n=r.lanes||1
     function add(kind,coordinates,type='LineString'){
       features.push({type:'Feature',properties:{kind,known,way:r.id,level:r.level},geometry:{type,coordinates}})
     }
@@ -45,24 +53,31 @@ function buildRoads(ways){
       const k=q.join()+':'+r.level
       return nodes.get(k)>2?Math.min(16,clearance.get(k)):0
     })
+    const ranges=paintIntervals(c,junction)
     for(let j=0;j<=n;j++){
       const edge=!j||j===n
-      const center=!one&&j===(+t['lanes:forward']||n/2)
+      // Offset runs from the right edge to the left in OSM way direction.
+      const forward=Number(t['lanes:forward']),backward=Number(t['lanes:backward'])
+      const split=forward>0?forward:backward>0?n-backward:n%2===0?n/2:null
+      const center=!one&&j===split
       const line=r7Offset(c,w*(j/n-.5)+(j===0?.16:j===n?-.16:0))
       let part=[]
-      function finish(){if(part.length>1)add(edge?'edge':center?'median':'lane',part);part=[]}
+      function finish(){
+        if(part.length>1)clipStripe(part,r,index,pts=>add(edge?'edge':center?'median':'lane',pts))
+        part=[]
+      }
       for(let i=1;i<c.length;i++){
-        const d=simDistance(line[i-1],line[i])
-        const l=junction[i-1],h=junction[i]
-        if(d<=l+h){finish();continue}
-        if(!part.length)part.push(lerpPoint(line[i-1],line[i],l/d))
-        part.push(lerpPoint(line[i-1],line[i],1-h/d))
-        if(h)finish()
+        if(!ranges[i]){finish();continue}
+        const [lo,hi]=ranges[i]
+        if(lo)finish()
+        if(!part.length)part.push(lerpPoint(line[i-1],line[i],lo))
+        part.push(lerpPoint(line[i-1],line[i],hi))
+        if(hi<1)finish()
       }
       finish()
     }
   }
-  return {roads,features}
+  return {roads,features,index}
 }
 function r7Layers(){
   const src='reality-roads'
@@ -87,11 +102,11 @@ async function r7Refresh(){
   try{
     await roadsReady
     activeWays=nearbyWays(p)
-    const {roads,features}=buildRoads(activeWays)
-    roadCenter=roads.length?p:null;r7Anchor=roadCenter;r7Roads=roads;r7Data.features=features;roadEpoch++
+    const {roads,features,index}=buildRoads(activeWays);nearRoad=index
+    roadCenter=roads.length?p:null;r7Anchor=roadCenter;r7Roads=roads;r7Data.features=features.filter(f=>f.properties.level===0);roadEpoch++;unionDecks(roadEpoch,r7Data.features)
     r7Layers();scheduleFacadeRefresh(true)
     if(routesData.length)renderRoutesOnMap()
-  }catch(e){logMsg('R8',e.name)}finally{roadPending=false}
+  }catch(e){logMsg('R9',e.name)}finally{roadPending=false}
 }
 // Conservative matching. Keep original coordinates at ambiguous crossings and unmatched levels.
 function matchPoint(p,bearing,name,level){
@@ -132,20 +147,44 @@ function displayRoute(r){
     const hit=matchPoint(p,b,s?.name,s?.bridge)
     return hit&&hit.d<(s?.name?3.6:1.6)?hit.q:p
   })
+  alignRuns(r,points)
   for(const s of r.spans||[])matchBridgeSpan(r,s,points)
   displayCache.set(r,{epoch:roadEpoch,points})
   return points
 }
 
 // Dimensions above ground are illustrative. Horizontal geometry from OSM.
-const saigon=r=>r.bridge&&/^Cầu Sài Gòn/.test(r.name)
-function deckZ(r,p){
-  if(!saigon(r))return 0
-  return Math.min(12,simDistance(p,r.coords[0])*.065,simDistance(p,r.coords.at(-1))*.065)
+let nearRoad=null,unionWorker=null,unionStatus='idle'
+function unionDecks(epoch,features){
+  try{
+    if(!unionWorker){
+      unionWorker=new Worker('union-worker.js')
+      unionWorker.onmessage=({data})=>{
+        if(data.epoch!==roadEpoch)return
+        if(data.error){unionStatus=data.error;return}
+        const lines=r7Data.features.filter(f=>f.properties.kind!=='deck')
+        for(const coordinates of data.merged)lines.push({type:'Feature',properties:{kind:'deck',level:0},geometry:{type:'Polygon',coordinates}})
+        r7Data.features=lines
+        map.getSource('reality-roads')?.setData(r7Data)
+        unionStatus='merged:'+data.merged.length
+      }
+      unionWorker.onerror=()=>{unionStatus='worker-error'}
+    }
+    unionStatus='pending'
+    unionWorker.postMessage({epoch,decks:features.filter(f=>f.properties.kind==='deck').map(f=>f.geometry.coordinates[0])})
+  }catch(e){unionStatus=e.name}
 }
-function carDeck(p,b){
-  const hit=matchPoint(p,b,null,true)
-  return hit?deckZ(hit.r,hit.q):0
+function carDeck(p,b,span){
+  if(!nearRoad||span?.bridge===false)return 0
+  let hit,ground=false
+  nearRoad(p,({r,i,dx,dy},d,t)=>{
+    if(d>r.width/2+.65)return
+    const cos=Math.cos(Math.atan2(dx,dy)-b*Math.PI/180)
+    if((r.one?(r.reverse?-cos:cos):Math.abs(cos))<.86)return
+    if(!r.bridge){ground=true;return}
+    if(!hit||d<hit.d)hit={d,z:elevation(r,i,t)}
+  })
+  return ground&&!span?.bridge?0:hit?.z||0
 }
 function infrastructure(local,surface,quad){
   let count=0
@@ -158,20 +197,21 @@ function infrastructure(local,surface,quad){
     surface(...[A,B,C,D].map(p=>[...p,z]),col)
     for(const [p,q] of [[A,B],[B,C],[C,D],[D,A]])quad(p,q,z-h,z,col.map(x=>x*.68))
   }
+  const bridgeByCoords=new Map(r7Roads.filter(r=>r.bridge).map(r=>[r.coords,r]))
   for(const e of activeWays){
     const rail=e.tags.railway==='subway'&&e.tags.bridge==='yes'
-    const road=r7Roads.find(r=>r.id===e.id)
-    if(!rail&&(!road||!saigon(road)))continue
+    const road=bridgeByCoords.get(e.c)
+    if(!rail&&!road)continue
     const width=rail?4.4:road.width
     let nextPier=25,dist=0
     for(let i=1;i<e.c.length;i++){
       const p=e.c[i-1],q=e.c[i],a=local(p),b=local(q),len=simDistance(p,q)
       if(len<.1)continue
       const at=(d,o)=>[a[0]+((b[0]-a[0])*d-(b[1]-a[1])*o)/len,a[1]+((b[1]-a[1])*d+(b[0]-a[0])*o)/len]
-      const height=d=>rail?13:deckZ(road,lerpPoint(p,q,d/len))
+      const height=d=>rail?13:elevation(road,i,d/len)
       while(nextPier<dist+len){
         const d=nextPier-dist,h=height(d)
-        if(h>3&&Math.hypot(...at(d,0))<600){
+        if(h>3&&Math.hypot(...at(d,0))<(qualityTier<2?380:520)){
           beam(at(d,-.8),at(d,.8),2.3,h-.7,h-.7,concrete)
           beam(at(d,-width*.4),at(d,width*.4),2.6,1.2,h-.6,steel)
         }
@@ -179,7 +219,8 @@ function infrastructure(local,surface,quad){
       }
       for(let d=0;d<len;d+=9){
         const end=Math.min(len,d+9)
-        if(Math.hypot(...at(d,0))>640)continue
+        const range=Math.hypot(...at(d,0))
+        if(range>(qualityTier<2?400:540))continue
         const strip=(o,w,z,col,to=end)=>{
           const pt=(s,l)=>[...at(s,l),height(s)+z]
           surface(pt(d,o-w/2),pt(to,o-w/2),pt(to,o+w/2),pt(d,o+w/2),col)
@@ -188,33 +229,55 @@ function infrastructure(local,surface,quad){
         for(const side of [-1,1]){
           const o=side*width/2
           surface([...at(d,o),height(d)],[...at(end,o),height(end)],[...at(end,o),height(end)-1.2],[...at(d,o),height(d)-1.2],concrete)
-          strip(o,.23,1,steel)
-          beam(at(d,o),at(d+.18,o),.2,1,height(d)+1,steel)
+          strip(o,.25,1,steel)
+          if(!rail){
+            surface([...at(d,o),height(d)],[...at(end,o),height(end)],[...at(end,o),height(end)+.55],[...at(d,o),height(d)+.55],concrete)
+            if(range<120)for(let k=d+3;k<end;k+=3)beam(at(k,o),at(k+.14,o),.16,.53,height(k)+1,steel)
+          }
+          if(range<240)beam(at(d,o),at(d+.18,o),.2,1,height(d)+1,steel)
           strip(rail?side*.75:o-side*.22,.16,.08,rail?steel:white)
         }
-        if(!rail)for(let j=1;j<road.lanes;j++)strip(width*(j/road.lanes-.5),.16,.09,white,Math.min(end,d+3.5))
+        if(!rail&&road.known)for(let j=1;j<road.lanes;j++)strip(width*(j/road.lanes-.5),.16,.09,white,Math.min(end,d+3.5))
         count++
       }
       dist+=len
     }
   }
-  const station=activeWays.find(e=>e.id===1046206881)
-  if(station&&Math.hypot(...local(station.c[0]))<520){
-    const a=local(station.c[1]),b=local(lerpPoint(station.c[4],station.c[5],.5))
-    const pt=(t,y)=>[a[0]+(b[0]-a[0])*t+.19*y,a[1]+(b[1]-a[1])*t+.982*y]
-    beam(a,b,21,1.5,13.25,steel)
+  for(const station of activeWays){
+    if(station.tags.building!=='train_station'||station.c.length<4||Math.hypot(...local(station.c[0]))>520)continue
+    const pts=station.c.slice(0,-1).map(local)
+    const mean=k=>pts.reduce((acc,p)=>acc+p[k],0)/pts.length
+    const x=mean(0),y=mean(1)
+    let xx=0,yy=0,xy=0
+    for(const [u,v] of pts){xx+=(u-x)**2;yy+=(v-y)**2;xy+=(u-x)*(v-y)}
+    const theta=Math.atan2(2*xy,xx-yy)/2,ux=Math.cos(theta),uy=Math.sin(theta)
+    const along=pts.map(([u,v])=>u*ux+v*uy),across=pts.map(([u,v])=>v*ux-u*uy)
+    const min=Math.min(...along),max=Math.max(...along),left=Math.min(...across),right=Math.max(...across)
+    const pt=(t,o)=>{
+      const d=min+(max-min)*t,k=(left+right)/2+o*(right-left)/21
+      return [ux*d-uy*k,uy*d+ux*k]
+    }
+    beam(pt(0,0),pt(1,0),right-left,1.5,13.25,steel)
     for(let i=0;i<16;i++){
       for(const s of [-1,1]){
         beam(pt(i/16,s*9),pt(i/16+.006,s*9),.45,6,19,steel)
         if(i%3===0)beam(pt(i/16,s*5),pt(i/16+.018,s*5),2,12,12,concrete)
       }
     }
+    for(const side of [-1,1]){
+      for(let i=0;i<16;i++){
+        const start=pt(i/16,side*9.1),end=pt((i+1)/16,side*9.1)
+        quad(start,end,13.3,14.4,concrete)
+        if(i%4!==1)quad(start,end,14.5,17.8,[.08,.23,.31])
+      }
+      beam(pt(0,side*10),pt(1,side*10),.4,.38,18.95,[.05,.48,.62])
+    }
     for(let i=-11;i<11;i++)beam(pt(0,i),pt(1,i),1.08,.45,21-i*i*.017,i%5?[.37,.58,.67]:steel)
     count++
   }
   const r=routesData[selectedRouteIdx]
   if(r&&count){
-    const c=routeCurve(r).line
+    const c=routeCurve(r).line,routeColor=new THREE.Color(routeInk(selectedRouteIdx)).toArray()
     for(let i=1;i<c.length;i++){
       const a=c[i-1],b=c[i],dir=routeBearing(a,b),len=simDistance(a,b)
       if(!roadCenter||simDistance(a,roadCenter)>900||len>2000)continue
@@ -225,7 +288,7 @@ function infrastructure(local,surface,quad){
           const dx=B[0]-A[0],dy=B[1]-A[1],l=Math.hypot(dx,dy)
           if(l<.01)continue
           const pt=(t,o)=>[A[0]+t*dx-o*dy/l,A[1]+t*dy+o*dx/l,z+t*(h-z)+.22]
-          surface(pt(-.01,-.86),pt(1.01,-.86),pt(1.01,.86),pt(-.01,.86),[.012,.65,.22])
+          surface(pt(-.01,-.86),pt(1.01,-.86),pt(1.01,.86),pt(-.01,.86),routeColor)
           if(d%40===0&&l>5){
             const mark=(t,o)=>{const a=pt(t,o);a[2]+=.08;return a}
             for(const side of [-1,1])surface(mark(.22,side*.56),mark(.4,0),mark(.48,0),mark(.3,side*.56),white)
@@ -284,16 +347,39 @@ function createNavigationArrow(){
       for(let i=0;i<5;i++)box(.024,.046,.46,dark,s*1.07,y,.4).rotation.x=i*Math.PI/5
     }
   }
+  // Roof rails, satin sill trims, rear diffuser, bumper reflectors and split rear glass.
+  const satin=paint(0x657684,.48)
+  box(1.54,.055,.045,satin,0,-2.346,.59)
+  box(.53,.055,.035,dark,0,-2.06,1.24)
+  box(.145,.035,.052,alloy,0,-2.369,.91)
+  for(const side of [-1,1]){
+    box(.045,1.92,.055,satin,side*.63,-.56,1.801)
+    box(.07,1.96,.09,dark,side*.981,0,.404)
+    box(.24,.05,.05,red,side*.682,-2.322,.524)
+    box(.155,.055,.038,glow(0xff907d),side*.67,-2.371,.982)
+    box(.055,.105,.058,alloy,side*.8,-1.96,1.465)
+    for(const y of [-.84,.42])box(.028,.23,.033,satin,side*.965,y,1.018)
+    for(const y of [-1.47,1.46]){
+      const arch=add(new THREE.TorusGeometry(.425,.042,6,22,Math.PI),dark,side*.99,y,.393)
+      arch.rotation.set(Math.PI/2,Math.PI/2,0,'ZXY')
+    }
+  }
+  const panorama=add(new THREE.SphereGeometry(1,24,12),glass,0,-.45,1.787)
+  panorama.scale.set(.565,.865,.053)
+  box(1.1,.047,.024,dark,0,-.81,1.836)
+  box(.76,.088,.043,dark,0,-2.092,1.216)
+  box(.18,.18,.065,snow,0,-1.56,1.817)
   const shadow=add(new THREE.CircleGeometry(1,48),new THREE.MeshBasicMaterial({color:0x07141d,opacity:.38,transparent:true,side:THREE.DoubleSide}),0,-.08,.02)
   shadow.scale.set(1.35,2.66,1)
   add(new THREE.RingGeometry(2.55,2.62,96),glow(0x22ddfa),0,0,.045)
-  return g
+  return batchVehicle(g)
 }
 let stepPin
 function routeSheet(r){
   const sheet=document.querySelector('.bottom-sheet'),list=document.querySelector('#r6-steps')
-  stepPin?.remove();stepPin=null;list.replaceChildren()
+  stepPin?.remove();stepPin=null;list.replaceChildren();list.parentElement.scrollTop=0
   sheet.classList.toggle('planned',!!r)
+  document.body.classList.toggle('route-preview',!!r)
   if(!r){delete sheet.dataset.snap;return}
   document.querySelector("#route-cards").style.gridTemplateColumns="repeat("+Math.min(3,routesData.length)+",1fr)"
   sheet.dataset.snap ||= '1'
@@ -301,7 +387,10 @@ function routeSheet(r){
   for(const {at,step} of model.steps){
     const btn=document.createElement('button'),[icon,text]=maneuverLabel(step)
     btn.type='button'
-    for(const value of [icon,text+' · '+(step.nextName||step.name||step.instruction||'Tiếp tục'),guideDistance(step.distance||0)]){
+    const arrival=step.maneuver?.type==='arrive'
+    const road=step.nextName||step.name
+    const title=arrival?'Đến điểm đích':road?text+' · '+road:step.instruction||text
+    for(const value of [icon,title,arrival?'':guideDistance(step.distance||0)]){
       const cell=document.createElement('span');cell.textContent=value;btn.appendChild(cell)
     }
     btn.onclick=()=>{
@@ -318,28 +407,50 @@ function routeSheet(r){
 function enableSheet(){
   const sheet=document.querySelector('.bottom-sheet'),handle=document.querySelector('#grip')
   let drag
-  handle.onpointerdown=e=>{
-    handle.setPointerCapture(e.pointerId)
-    drag={y:e.clientY,h:sheet.offsetHeight,s:+sheet.dataset.snap}
-    sheet.classList.add('dragging')
+  const head=sheet.querySelector('.sheet-top')
+  const observer=new ResizeObserver(()=>{
+    const h=sheet.offsetHeight
+    document.body.style.setProperty('--sheet-offset',(h+26)+'px')
+  })
+  observer.observe(sheet)
+  function snap(n){
+    sheet.dataset.snap=String(Math.max(0,Math.min(2,n)))
+    handle.setAttribute('aria-expanded',String(+sheet.dataset.snap>0))
+    handle.title=['Mở phương án','Mở chi tiết','Thu gọn'][+sheet.dataset.snap]
   }
-  handle.onpointermove=e=>{
-    if(!drag)return
-    sheet.style.height=Math.min(innerHeight-24,Math.max(126,drag.h+drag.y-e.clientY))+'px'
+  for(const area of [head,handle]){
+    area.onpointerdown=e=>{
+      if(!sheet.classList.contains('planned')||driveCameraActive()||!e.isPrimary||drag||e.target.closest('#btn-close-route'))return
+      area.setPointerCapture(e.pointerId)
+      drag={id:e.pointerId,y:e.clientY,h:sheet.offsetHeight,s:+sheet.dataset.snap,t:e.timeStamp}
+      sheet.classList.add('dragging')
+    }
+    area.onpointermove=e=>{
+      if(drag?.id!==e.pointerId)return
+      sheet.style.height=Math.min(innerHeight-24,Math.max(142,drag.h+drag.y-e.clientY))+'px'
+    }
+    area.onpointerup=area.onpointercancel=area.onlostpointercapture=e=>{
+      if(drag?.id!==e.pointerId)return
+      const dy=e.clientY-drag.y,delta=Math.abs(dy),speed=delta/Math.max(1,e.timeStamp-drag.t)
+      let n=drag.s
+      if(e.type==='pointerup'){
+        if(delta<5&&area===handle)n=(n+1)%3
+        else if(delta>innerHeight*.55)n=dy<0?2:0
+        else if(delta>30||(delta>10&&speed>.45))n-=Math.sign(dy)
+      }
+      drag=null;sheet.classList.remove('dragging');sheet.style.height='';snap(n)
+    }
   }
-  handle.onlostpointercapture=e=>{
-    if(!drag)return
-    const dy=e.clientY-drag.y
-    sheet.dataset.snap=String(Math.max(0,Math.min(2,Math.abs(dy)<6?(drag.s+1)%3:Math.abs(dy)>innerHeight*.54?(dy<0?2:0):drag.s-Math.sign(dy))))
-    drag=null;sheet.classList.remove('dragging');sheet.style.height=''
-  }
-  handle.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();sheet.dataset.snap=(+sheet.dataset.snap+1)%3}}
+  handle.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();snap((+sheet.dataset.snap+1)%3)}}
   map.on('click',e=>{
     if(isNavigating||isSimulating||!routesData.length)return
     const {x,y}=e.point
     const layers=routesData.map((_,i)=>'alt-route-layer-'+i).filter(id=>map.getLayer(id))
     if(!layers.length)return
-    const hit=map.queryRenderedFeatures([[x-9,y-9],[x+9,y+9]],{layers})[0]
+    // Prefer a direct hit on the visible selected line over a hidden alternative.
+    const top=map.queryRenderedFeatures(e.point,{layers:[...layers,'selected-route-main']})[0]
+    if(top?.layer.id==='selected-route-main')return
+    const hit=top||map.queryRenderedFeatures([[x-9,y-9],[x+9,y+9]],{layers})[0]
     if(hit)document.querySelectorAll('.rcard')[+hit.layer.id.split('-').pop()]?.click()
   })
 }
@@ -350,7 +461,7 @@ function matchBridgeSpan(r,s,out){
   const sample=r.coords.slice(s.start,s.end+1)
   const options=[]
   for(const road of r7Roads){
-    if(!saigon(road)||road.name!==s.name)continue
+    if(!road.bridge||road.name!==s.name)continue
     const projected=[]
     let sum=0,prev=-1
     for(const [i,p] of sample.entries()){
@@ -373,11 +484,10 @@ function matchBridgeSpan(r,s,out){
   options[0].projected.forEach((p,i)=>out[s.start+i]=p)
 }
 function roadNameEquivalent(a,b,p){
-  const clean=x=>normText(x).replace(/^duong /,'')
+  const clean=x=>normText(x).replace(/^[đd]uong /,'')
   const x=clean(a),y=clean(b)
   if(x===y)return true
-  return p[0]>106.731&&p[0]<106.754&&p[1]>10.799&&p[1]<10.806&&
-    new Set([x,y,'xa lo ha noi','vo nguyen giap']).size===2
+  return false
 }
 function addRouteArrows(source){
   if(map.getLayer('r6-route-arrows'))return
@@ -426,7 +536,7 @@ function routeCurve(r){
     const dot=Math.cos((routeBearing(a,p)-routeBearing(p,b))*Math.PI/180)
     if(u<2||v<2||dot<.7||dot>.99995){line.push(p);continue}
     // Midpoint deviation is half the trim distance times sin(turn/2), at most 0.85 m.
-    const trim=Math.min(15,.38*u,.38*v,1.7/Math.sqrt((1-dot)/2))
+    const trim=Math.min(21,.48*u,.48*v,1.7/Math.sqrt((1-dot)/2))
     const l=lerpPoint(p,a,trim/u),h=lerpPoint(p,b,trim/v)
     const at=t=>lerpPoint(lerpPoint(l,p,t),lerpPoint(p,h,t),t)
     corners.set(i,{left:trim/u,right:trim/v,at})
@@ -439,4 +549,81 @@ function routeCurve(r){
     return lerpPoint(points[i],points[i+1],t)
   }}
   return cache.curve
+}
+
+// Compare consecutive directed samples against entire named ways. A close
+// point on a parallel branch is insufficient to move the displayed route.
+function alignRuns(r,out){
+  if(!r.spans?.length||!roadCenter)return
+  const runs=[]
+  const localSpans=r.spans.filter(span=>!span.bridge&&span.name&&span.start<r.coords.length&&
+    r.coords.slice(span.start,span.end).some(p=>simDistance(p,roadCenter)<900))
+  for(const road of r7Roads){
+    if(!road.name||road.bridge||road.level!==0||!road.one)continue
+    const c=road.reverse?[...road.coords].reverse():road.coords
+    const xs=c.map(q=>q[0]),ys=c.map(q=>q[1])
+    const west=Math.min(...xs)-.00009,east=Math.max(...xs)+.00009,south=Math.min(...ys)-.00009,north=Math.max(...ys)+.00009
+    let seq=[]
+    function finish(){
+      if(seq.length>=3){
+        const rms=Math.sqrt(seq.reduce((v,q)=>v+q.d*q.d,0)/seq.length)
+        if(rms<=3.2)runs.push({seq,rms,road})
+      }
+      seq=[]
+    }
+    for(const span of localSpans){
+      if(span.bridge||!span.name)continue
+      for(let i=span.start;i<span.end&&i<out.length-1;i++){
+        const p=r.coords[i]
+        if(p[0]<west||p[0]>east||p[1]<south||p[1]>north||!roadNameEquivalent(span.name,road.name,p))continue
+        const dir=routeBearing(r.coords[Math.max(i-1,0)],r.coords[i+1])
+        let best
+        for(let j=1;j<c.length;j++){
+          const a=c[j-1],b=c[j]
+          if(Math.cos((dir-routeBearing(a,b))*Math.PI/180)<.88)continue
+          const [x,y]=meters(p,a),[u,v]=meters(b,a),t=Math.min(1,Math.max(0,(x*u+y*v)/(u*u+v*v)))
+          const d=Math.hypot(x-u*t,y-v*t)
+          if(d<8&&(!best||d<best.d))best={d,q:lerpPoint(a,b,t),i,at:j+t}
+        }
+        if(!best)continue
+        const prev=seq.at(-1)
+        if(prev&&(prev.i!==i-1||best.at<=prev.at))finish()
+        seq.push(best)
+      }
+    }
+    finish()
+  }
+  const claimed=new Set()
+  runs.sort((a,b)=>a.rms-b.rms)
+  for(const run of runs){
+    const indices=new Set(run.seq.map(q=>q.i))
+    if(run.seq.some(q=>claimed.has(q.i)))continue
+    const ambiguous=runs.some(other=>other!==run&&Math.abs(other.rms-run.rms)<1.25&&
+      other.seq.filter(q=>indices.has(q.i)).length>=3)
+    for(const {i,q} of run.seq){
+      claimed.add(i)
+      out[i]=ambiguous||simDistance(q,r.coords[i])>4?r.coords[i]:q
+    }
+  }
+}
+// Measure cutbacks along the complete way, including short intermediate segments.
+function paintIntervals(c,junction){
+  const dist=[0],blocked=[]
+  for(let i=1;i<c.length;i++)dist.push(dist[i-1]+simDistance(c[i-1],c[i]))
+  for(let i=0;i<c.length;i++){
+    const radius=junction[i]
+    if(!radius)continue
+    const lo=dist[i]-radius,hi=dist[i]+radius
+    if(blocked.length&&blocked.at(-1)[1]>=lo)blocked.at(-1)[1]=Math.max(blocked.at(-1)[1],hi)
+    else blocked.push([lo,hi])
+  }
+  return dist.map((d,i)=>{
+    if(!i)return null
+    let a=dist[i-1],b=d
+    for(const [lo,hi] of blocked){
+      if(lo<=a&&hi>a)a=hi
+      if(hi>=b&&lo<b)b=lo
+    }
+    return b-a>.25?[(a-dist[i-1])/(d-dist[i-1]),(b-dist[i-1])/(d-dist[i-1])]:null
+  })
 }
