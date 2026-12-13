@@ -72,6 +72,11 @@ function gpsBlendDuration(distance,kmh){
   if(distance<=20)return Math.max(350,350+distance*35)
   return Math.min(30000,1050+(distance-20)*1000/Math.max(8,kmh/3.6+8))
 }
+function gpsInterpolationDuration(distance,kmh,hz){
+  const base=gpsBlendDuration(distance,kmh)
+  if(kmh<5||!Number.isFinite(hz)||hz<=0)return base
+  return Math.max(base,Math.min(1500,1000/hz))
+}
 // Stop paint inside another carriageway of the same grade. Never cut a
 // ground street at a crossing whose only other participant is elevated.
 function clipStripe(coords,road,query,emit){

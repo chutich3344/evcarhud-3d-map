@@ -24,4 +24,7 @@ assert.equal(routeForwardPath(turn.coords,end.point,start.point,end,start),null)
 assert(gpsBlendDuration(100,36)>5000);
 assert.equal(gpsBlendDuration(10000,36),30000);
 assert(gpsBlendDuration(5,0)<1000);
+assert.equal(gpsInterpolationDuration(10,36,1),1000);
+assert.equal(gpsInterpolationDuration(5,0,1),gpsBlendDuration(5,0));
+assert.equal(gpsInterpolationDuration(100,36,1),gpsBlendDuration(100,36));
 `,ctx);console.log('Road coverage and duplicate checks passed');
