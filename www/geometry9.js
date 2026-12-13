@@ -8,7 +8,7 @@ function roadIndex(roads){
     for(let i=1;i<c.length;i++){
       const x=X(c[i-1]),y=Y(c[i-1]),u=X(c[i]),v=Y(c[i]),dx=u-x,dy=v-y,len=Math.hypot(dx,dy)
       if(len<.05)continue
-      const segment={r,i,x,y,dx,dy,len},w=r.width/2+6
+      const segment={r,i,x,y,dx,dy,len},w=r.width/2+18
       for(let a=B(Math.min(x,u)-w);a<=B(Math.max(x,u)+w);a++)
         for(let b=B(Math.min(y,v)-w);b<=B(Math.max(y,v)+w);b++){
           const k=a+':'+b
@@ -27,6 +27,23 @@ function roadIndex(roads){
     }
     return false
   }
+}
+// Only snap to the route when the underlying carriageway is unambiguous.
+// Missing geometry or nearby parallel/stacked candidates leave GPS untouched.
+function gpsSnapSafe(query,point,routePoint,heading,accuracy){
+  if(typeof query!=='function'||!Number.isFinite(heading))return false
+  const candidates=new Map(),radius=Math.min(18,Math.max(6,accuracy))
+  query(point,({r,dx,dy},d)=>{
+    if(d>radius||d>r.width/2+accuracy)return
+    const cos=Math.cos(Math.atan2(dx,dy)-heading*Math.PI/180)
+    if((r.one?(r.reverse?-cos:cos):Math.abs(cos))<.707)return
+    if(!candidates.has(r)||d<candidates.get(r))candidates.set(r,d)
+  })
+  const ranked=[...candidates].sort((a,b)=>a[1]-b[1])
+  if(!ranked.length||ranked.length>1&&ranked[1][1]-ranked[0][1]<Math.max(3,accuracy*.5))return false
+  const road=ranked[0][0];let routeOnRoad=false
+  query(routePoint,({r},d)=>{if(r===road&&d<=r.width/2+1){routeOnRoad=true;return true}})
+  return routeOnRoad
 }
 // Stop paint inside another carriageway of the same grade. Never cut a
 // ground street at a crossing whose only other participant is elevated.

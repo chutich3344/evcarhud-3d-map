@@ -57,6 +57,14 @@ const roadA=one(11,10),roadB=one(12,10.00005)
 roadA.c=[0,1,2,3,4].map(i=>[106+i*.00012,10])
 roadB.c=roadA.c.map(([x,y])=>[x,y+.00005])
 for(const road of [roadA,roadB])road.tags.name='A'
+const onlyA=buildRoads([roadA]).roads,parallel=buildRoads([roadA,roadB]).roads
+const mid=[106.0002,10.000001]
+assert(gpsSnapSafe(roadIndex(onlyA),mid,[106.0002,10],90,8))
+assert(!gpsSnapSafe(roadIndex(onlyA),mid,[106.0002,10],270,8))
+assert(!gpsSnapSafe(roadIndex(parallel),[106.0002,10.000025],[106.0002,10],90,10))
+const elevated={...roadA,id:15,tags:{...roadA.tags,bridge:'yes',layer:'1'}}
+assert(!gpsSnapSafe(roadIndex(buildRoads([roadA,elevated]).roads),mid,[106.0002,10],90,8))
+assert(!gpsSnapSafe(null,mid,[106.0002,10],90,8))
 r7Roads.splice(0,r7Roads.length,...buildRoads([roadA,roadB]).roads)
 const trip={coords:roadA.c.map(([x,y],i)=>[x,y+(i===2?.000029:.000004)]),spans:[{name:'A',start:0,end:4,bridge:false}]}
 const aligned=trip.coords.slice()

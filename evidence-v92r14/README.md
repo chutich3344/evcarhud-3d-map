@@ -16,3 +16,10 @@ Kết hợp đường OSM đóng gói và vector tile, bỏ qua tile gần trùn
 
 ## Chưa đạt hoặc chưa kiểm chứng
 Chưa có ground truth để đo 50% lệch tuyến hoặc 70% vạch chồng chéo. Map matching topology, đường gom song song, cầu/hầm, sai tuyến và reroute cần kiểm thử thực địa. Hình học có thể còn trùng, HERE/OSM lệch nhau, xe hoặc tuyến có thể sai làn. Chưa chứng minh khắc phục mất lane toàn quốc. Chưa có kết quả 30 phút, GPS thật, FPS OPPO, nhiệt hoặc 30% điểm tổng hợp. R15/R16 chưa được thực hiện.
+
+## Kiểm thử bổ sung map matching
+Giới hạn bán kính gắn GPS vào tuyến còn tối đa 6m, yêu cầu đang chuyển động, heading phù hợp và hình học đường có ứng viên rõ ràng. Nếu thiếu dữ liệu, có đường song song hoặc hai tầng mơ hồ, giữ tọa độ GPS và vẫn kiểm tra đi sai tuyến. Kiểm thử tổng hợp trong WebView cho một đường hợp lệ true, ngược chiều false, hai đường song song false, thiếu dữ liệu false. Unit test thêm cầu chồng đường cùng vị trí false. Không xác nhận phân làn thực tế.
+
+Ba fix tổng hợp lệch khoảng 109m được đánh dấu raw-uncertain. Lần thứ ba kích hoạt tính lại tuyến từ tọa độ GPS, hàm routing được thay bằng stub nên chưa kiểm thử mạng HERE. [Log](offroute.json). Kiểm thử nội suy GPS trực tiếp trong WebView 19 frame, heading 359 qua 1 độ, một cập nhật khi đứng yên. [Log](gps-motion-final.json).
+
+Mẫu cuối có 191 cập nhật trên 191 frame, p95 khoảng cập nhật 81,8ms, số frame dài hơn 50ms 54/190. So với R12 68/168, tỷ lệ giảm khoảng 29,8%, chưa đạt 30%, các mẫu đều ngắn và có thể dao động. [Mẫu](r14-match-motion.json).

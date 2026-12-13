@@ -928,7 +928,8 @@
     motionOverlay.style.cssText='position:fixed;z-index:9999;top:70px;left:8px;background:#101827e8;color:white;padding:6px;font:11px monospace;pointer-events:none;white-space:pre';document.body.appendChild(motionOverlay);
     document.getElementById('motion-debug-toggle').addEventListener('change',e=>{motionOverlay.hidden=!e.target.checked;motionDebug.lastFrame=0;if(e.target.checked)requestAnimationFrame(debugFrame);});
     function debugFrame(t){if(motionOverlay.hidden){motionDebug.lastFrame=0;return;}if(motionDebug.lastFrame){const dt=t-motionDebug.lastFrame;motionDebug.frameMs=dt;motionDebug.fps=1000/dt;if(dt>50)motionDebug.dropped++;}motionDebug.lastFrame=t;requestAnimationFrame(debugFrame)}
-    setInterval(()=>{if(motionOverlay.hidden)return;const m=nearestRouteSegment(currentCarPos);motionOverlay.textContent=`GPS ${motionDebug.hz===null?'--':motionDebug.hz.toFixed(2)} Hz  age ${lastGpsTime?((Date.now()-lastGpsTime)/1000).toFixed(1):'--'} s  acc ${motionDebug.accuracy??'--'} m\nlatency ${motionDebug.latency??'--'} ms  FPS ${motionDebug.fps?.toFixed(1)??'--'}  frame ${motionDebug.frameMs?.toFixed(1)??'--'} ms\nlong frames ${motionDebug.dropped}  heading ${currentHeading.toFixed(0)}°  GPS ${lastRealSpeed.toFixed(1)} km/h\nroute error ${m?m.distance.toFixed(1):'--'} m  roads ${activeWays.length}  tiles ${roadLoadState}\nRAM / nhiệt độ: không hỗ trợ`;},500);
+    setInterval(()=>{if(motionOverlay.hidden)return;const m=nearestRouteSegment(currentCarPos);motionOverlay.textContent=`GPS ${motionDebug.hz===null?'--':motionDebug.hz.toFixed(2)} Hz  age ${lastGpsTime?((Date.now()-lastGpsTime)/1000).toFixed(1):'--'} s  acc ${motionDebug.accuracy??'--'} m\nlatency ${motionDebug.latency??'--'} ms  FPS ${motionDebug.fps?.toFixed(1)??'--'}  frame ${motionDebug.frameMs?.toFixed(1)??'--'} ms\nlong frames ${motionDebug.dropped}  heading ${currentHeading.toFixed(0)}°  GPS ${lastRealSpeed.toFixed(1)} km/h\nroute error ${m?m.distance.toFixed(1):'--'} m  ${gpsMatchState}  roads ${activeWays.length}  tiles ${roadLoadState}\nRAM / nhiệt độ: không hỗ trợ`;},500);
+    let gpsMatchState='no-fix';
     let lastGpsTime = 0, lastRealSpeed = 0, lastRealPos=null, lastRealHeading=0, gpsStarting = false, gpsWatchActive = false;
     let gpsWatchId=null, gpsWatchKind=null, gpsWatchStarted=0, gpsRecovering=false, gpsRetryDelay=20000;
     const validTravel=gpsGate()
@@ -972,7 +973,9 @@
       const match=nearestRouteSegment(raw);
       const gpsHeading=rawHeading;
       const headingError=match&&gpsHeading!==null?Math.abs(((match.heading-gpsHeading+540)%360)-180):0;
-      const snap=isNavigating&&accuracy<=25&&match&&match.distance<=Math.min(18,Math.max(8,accuracy))&&(kmh<5||headingError<45);
+      // Keep the measured GPS position when the route or road identity is uncertain.
+      const snap=isNavigating&&kmh>=5&&accuracy<=25&&gpsHeading!==null&&match&&match.distance<=Math.min(6,Math.max(2,accuracy*.45))&&headingError<45&&gpsSnapSafe(nearRoad,raw,match.point,gpsHeading,accuracy);
+      gpsMatchState=snap?'route-match':isNavigating?'raw-uncertain':'raw';
       let displayPos=snap?match.point:raw
       if(snap&&routesData[selectedRouteIdx]){
         const r=routesData[selectedRouteIdx],i=match.index
