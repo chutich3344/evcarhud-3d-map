@@ -55,3 +55,6 @@ Các số này không chứng minh 30% cải thiện tổng hợp hoặc FPS đi
 Ảnh so sánh Nguyễn Văn Linh dùng lệnh đặt chỉ số mô phỏng tới đoạn 28, không phải ảnh quá trình hướng dẫn liên tục. Video mô phỏng [tuyến Quận 7 4x](q7-video.mp4) chạy từ đầu tới đoạn 28, gồm Nguyễn Hữu Thọ và tới đoạn HERE ghi tên Nguyễn Văn Linh. Các file q7/inner 1x/4x là log từng lần đo.
 
 Đo hàm trên một mẫu R14, setCarPosition trung bình 0,655ms, tối đa 15,1ms, chưa bao gồm thời gian GPU toàn khung. Thử tỉ lệ canvas 0,76 và 0,60 cho 215 và 195 frame trong các mẫu ngắn, không chứng minh hạ độ phân giải cải thiện. Không đổi chất lượng theo kết quả này.
+
+## Chạy trọn tuyến Quận 7
+Mô phỏng 4x đi đến gần cuối tuyến HERE 3,37km, 56 mẫu cách nhau khoảng một giây, chỉ số đoạn tối đa 51/53 rồi ứng dụng kết thúc hành trình. 49 mẫu báo ready và 7 báo loading, 56/56 mẫu không có thông tin số làn trong đường đang dựng. Khoảng cách lớn nhất tới tim đường gần nhất là 4,28m. 0 mẫu nằm ngoài bề rộng ước tính của đường gần nhất và 0 mẫu thiếu ứng viên, nhưng phép đo không xét hướng, tầng hay độ cũ dữ liệu, bề rộng có thể do mặc định. Kết quả không chứng minh xe ở đúng làn hoặc hoàn thành tiêu chí 50%. [Log](q7-full.json).
