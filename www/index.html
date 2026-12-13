@@ -1714,7 +1714,7 @@
     map.on("moveend", () => { if (trafficVisible && !driveCameraActive()) refreshLiveTraffic(false); });
     map.on("render",()=>{renderCount++;});
     map.on("idle",()=>scheduleFacadeRefresh(false));
-    enableSheet();map.on("moveend",()=>{if(!followCar||!driveCameraActive())r7Refresh()});map.on("load",r7Refresh);setInterval(r7Refresh,1800);
+    enableSheet();map.on("moveend",()=>{if(!followCar||!driveCameraActive())r7Refresh()});map.on("load",r7Refresh);map.on("sourcedata",e=>{if(e.sourceId==='openmaptiles'&&e.isSourceLoaded)roadRevision++});setInterval(r7Refresh,1800);
     map.on("style.load",()=>{try{r7Layers();}catch(e){logMsg("R7_LANE",e.message);}});
     setInterval(()=>{if(is3D)scheduleFacadeRefresh(false);},2500);
     // Temporary map exploration must not permanently disable navigation follow.

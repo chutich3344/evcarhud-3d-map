@@ -4,7 +4,7 @@ function routeInk(index){
   return isNavigating||isSimulating?routePalette[0]:routePalette[index]||routePalette[0]
 }
 // V92R9. Lane geometry is for visualization only. Never feed it into maneuver guidance.
-let corridor=[], activeWays=[], roadCenter=null, roadEpoch=0, roadPending=false, roadSourceLoaded=false, roadLoadState='waiting'
+let corridor=[], activeWays=[], roadCenter=null, roadEpoch=0, roadPending=false, roadSourceLoaded=false, roadLoadState='waiting', roadRevision=0, roadAppliedRevision=-1
 const roadsReady=fetch('corridor.json').then(r=>r.json()).then(a=>corridor=a).catch(()=>[])
 const meters=(a,b)=>[(a[0]-b[0])*111320*Math.cos(b[1]*Math.PI/180),(a[1]-b[1])*110600]
 const lerpPoint=(a,b,t)=>a.map((x,i)=>x+(b[i]-x)*t)
@@ -21,7 +21,7 @@ function nearbyWays(p){
       seen.add(k)
       // Avoid painting the same carriageway twice when an OSM corridor and a
       // vector tile cover it. Compare segment direction, level and distance.
-      const m=lerpPoint(c[0],c[c.length-1],.5),dir=routeBearing(c[0],c[c.length-1]);
+      const mid=Math.floor((c.length-1)/2),m=lerpPoint(c[mid],c[mid+1],.5),dir=routeBearing(c[mid],c[mid+1]);
       const covered=ways.some(w=>{
         const wl=w.tags.tunnel==='yes'?-1:w.tags.bridge==='yes'?1:0;
         const tl=t.brunnel==='tunnel'?-1:t.brunnel==='bridge'?1:0;
@@ -32,7 +32,7 @@ function nearbyWays(p){
           const [x,y]=meters(m,a),[dx,dy]=meters(b,a),n=dx*dx+dy*dy;
           if(n<1)continue;
           const u=Math.max(0,Math.min(1,(x*dx+y*dy)/n));
-          if(Math.hypot(x-u*dx,y-u*dy)<8)return true;
+          if(Math.hypot(x-u*dx,y-u*dy)<2)return true;
         }
         return false;
       });
@@ -117,16 +117,17 @@ async function r7Refresh(){
   if(document.hidden||!map||map.getZoom()<16||roadPending||!map.getSource('openmaptiles'))return
   const p=map.getCenter().toArray()
   const loaded=map.isSourceLoaded('openmaptiles');
-  if(roadCenter&&simDistance(roadCenter,p)<170&&(roadSourceLoaded||!loaded))return
+  if(roadCenter&&simDistance(roadCenter,p)<170&&(roadSourceLoaded||!loaded)&&roadAppliedRevision===roadRevision)return
   roadPending=true
   roadLoadState=loaded?'processing':'loading'
+  const revision=roadRevision
   try{
     await roadsReady
     const nextWays=nearbyWays(p)
     const {roads,features,index}=buildRoads(nextWays)
     // Keep the last successful geometry while the source has no usable roads.
     if(!roads.length){roadLoadState=loaded?'no-road-data':'loading';if(r7Roads.length)return}
-    activeWays=nextWays;nearRoad=index;roadSourceLoaded=loaded
+    activeWays=nextWays;nearRoad=index;roadSourceLoaded=loaded;roadAppliedRevision=revision
     if(roads.length)roadLoadState=loaded?'ready':'loading'
     roadCenter=roads.length?p:null;r7Anchor=roadCenter;r7Roads=roads;r7Data.features=features.filter(f=>f.properties.level===0);roadEpoch++;unionDecks(roadEpoch,r7Data.features)
     updateRoadHeight();if(!map.getSource('reality-roads')||unionStatus!=='pending')r7Layers();scheduleFacadeRefresh(true)

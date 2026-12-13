@@ -12,7 +12,7 @@ Kết hợp đường OSM đóng gói và vector tile, bỏ qua tile gần trùn
 - Mô phỏng 1x/2x/4x trên một tuyến, đồng hồ 50km/h, segment sau mỗi lần thử 4/6/11. Chưa xác nhận tỷ lệ quãng đường chính xác do đoạn có chiều dài khác nhau.
 - Cùng giả lập, một tuyến, 1x, khoảng 10s, [R12](r12-motion.json) 118 cập nhật xe / 169 frame, [R14](r14-motion.json) 180 / 180. P95 khoảng cách cập nhật 210,7ms so với 99,2ms. Frame lớn hơn 50ms 68/168 so với 71/179, chưa đạt mục tiêu giảm 30%. Các mẫu ngắn và không chứng minh giảm giật GPS thực.
 - [Ảnh R12](r12-fixed.png) và [R14](r14-fixed.png) cùng center 106.72313,10.79794, zoom 19.3085, pitch 58.0588, bearing 79.5135 và padding 300/0/0/0. Ảnh chỉ là một góc và không chứng minh độ chính xác làn thực tế. [Video R14](r14-video.mp4).
-- Điểm thử 106.699,10.737 trên Nguyễn Văn Linh không có đường trong corridor OSM đóng gói bán kính 500m. Lúc kiểm tra tile từ nguồn ngoài chưa tải được, bản đồ trống. Không thể đánh giá độ phủ hoặc độ đúng số làn tại đó. Nguồn tile chỉ có thể vẽ thông tin làn nếu thực sự có thuộc tính đáng tin cậy.
+- Điểm thử 106.699,10.737 gần đường Nguyễn Hữu Thọ, không phải điểm đã xác nhận trên Nguyễn Văn Linh. Tại lần đầu tile chưa tải, ảnh bản đồ trống. Lần sau có tile sau khi khôi phục kết nối. Xem phần đính chính và điểm Nguyễn Văn Linh đã xác nhận bên dưới.
 
 ## Chưa đạt hoặc chưa kiểm chứng
 Chưa có ground truth để đo 50% lệch tuyến hoặc 70% vạch chồng chéo. Map matching topology, đường gom song song, cầu/hầm, sai tuyến và reroute cần kiểm thử thực địa. Hình học có thể còn trùng, HERE/OSM lệch nhau, xe hoặc tuyến có thể sai làn. Chưa chứng minh khắc phục mất lane toàn quốc. Chưa có kết quả 30 phút, GPS thật, FPS OPPO, nhiệt hoặc 30% điểm tổng hợp. R15/R16 chưa được thực hiện.
@@ -35,3 +35,23 @@ Phép đếm giao cắt hình học nghiêm ngặt giữa các đoạn vạch c�
 
 ## APK checkpoint giữ HERE sau hiệu chỉnh debug
 Kết quả trên APK cuối, 183 cập nhật xe / 183 frame trong mẫu mô phỏng 1x. Khoảng frame trung bình 55,2ms, p95 83,2ms, 67/182 khoảng frame trên 50ms, so với R12 68/168. Tỷ lệ giảm khoảng 9%, chưa đạt giảm 30%. Đây là một phép đo 10 giây trên giả lập SwiftShader. GPS nội suy và đi sai tuyến bằng dữ liệu tổng hợp chạy lại trên APK này. [Log frame](r14-saved-motion.json), [log GPS](gps-motion-saved.json), [log reroute](offroute-saved.json).
+
+## Đính chính vị trí và kiểm thử tile
+Điểm 106.699,10.737 là khu vực Nguyễn Hữu Thọ. Đã kiểm tra lại tại 106.70681,10.72848 thuộc đoạn tuyến HERE ghi tên Nguyễn Văn Linh. Khi tile tải xong, có 245 đường được dựng nhưng 0 đường có thuộc tính số làn. Ảnh so sánh cùng tâm, zoom 19,3085, nghiêng 58,0588°, hướng 90°, padding 300/0/0/0 [R12](r12-nvl-fixed.png), [R14](r14-nvl-fixed.png). Ảnh đặt chỉ số mô phỏng trực tiếp để cố định camera, phần tên đường và chỉ dẫn có thể chưa cập nhật, không dùng để đánh giá chỉ dẫn. Chưa biết vạch làn thực tế.
+
+Sửa bộ lọc loại trùng gây mất đường song song cách 5,5m trong ca tổng hợp. Ngưỡng 2m vẫn là heuristic, có thể bỏ sót trùng hoặc gộp nhầm ở tình huống khác. Dữ liệu cũ được giữ nếu tile mới rỗng. Khi tile hoàn tất tại cùng vị trí, thay đổi revision sẽ kích hoạt cập nhật. Unit test xác nhận và 8 giây đứng yên trong giả lập epoch không tăng. Chưa xác nhận chuyển tile trên mọi tuyến.
+
+Cùng AVD, hai tuyến HERE riêng biệt, mỗi mẫu khoảng 10 giây, không quay, ứng dụng chạy tuần tự, cùng tuyến/hệ số. Tile và tải hệ thống có thể khác ở mỗi lần, mỗi trường hợp chỉ có một mẫu.
+
+| Tuyến, tốc độ | R12 FPS | R14 FPS | R12 p95 khung ms | R14 p95 khung ms | R12 % khung >50ms | R14 % khung >50ms |
+|---|---:|---:|---:|---:|---:|---:|
+| Nguyễn Hữu Thọ – Nguyễn Văn Linh, 1x | 21,0 | 23,4 | 66,7 | 50,1 | 19,0 | 9,8 |
+| Cùng tuyến, 4x | 18,2 | 19,1 | 83,4 | 100,0 | 27,3 | 21,8 |
+| Nội đô, 1x | 21,1 | 20,9 | 66,7 | 66,7 | 19,3 | 17,1 |
+| Nội đô, 4x | 20,2 | 20,1 | 83,3 | 83,4 | 24,4 | 20,3 |
+
+Các số này không chứng minh 30% cải thiện tổng hợp hoặc FPS điện thoại. Hai tuyến thử đã được chọn để kiểm tra, không khẳng định trùng lộ trình trong video gốc.
+
+Ảnh so sánh Nguyễn Văn Linh dùng lệnh đặt chỉ số mô phỏng tới đoạn 28, không phải ảnh quá trình hướng dẫn liên tục. Video mô phỏng [tuyến Quận 7 4x](q7-video.mp4) chạy từ đầu tới đoạn 28, gồm Nguyễn Hữu Thọ và tới đoạn HERE ghi tên Nguyễn Văn Linh. Các file q7/inner 1x/4x là log từng lần đo.
+
+Đo hàm trên một mẫu R14, setCarPosition trung bình 0,655ms, tối đa 15,1ms, chưa bao gồm thời gian GPU toàn khung. Thử tỉ lệ canvas 0,76 và 0,60 cho 215 và 195 frame trong các mẫu ngắn, không chứng minh hạ độ phân giải cải thiện. Không đổi chất lượng theo kết quả này.

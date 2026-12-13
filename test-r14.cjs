@@ -8,7 +8,7 @@ const simDistance=(a,b)=>Math.hypot(...meters(a,b)),r7Roads=[];
 const osm={id:1,c:[[106,10],[106.001,10]],tags:{highway:'primary',lanes:'2'}};
 corridor=[osm];
 const feature=(id,c)=>({id,properties:{class:'primary'},geometry:{type:'LineString',coordinates:c}});
-const map={querySourceFeatures:()=>[feature(2,[[106,10],[106.001,10]]),feature(3,[[106,10.0004],[106.001,10.0004]])]};
+const map={querySourceFeatures:()=>[feature(2,[[106,10],[106.001,10]]),feature(3,[[106,10.00005],[106.001,10.00005]])]};
 let w=nearbyWays([106.0005,10]);assert.equal(w.length,2);assert.equal(w[0].id,1);assert.equal(w[1].id,3);assert.equal(w[1].tags.lanes,undefined);
 roadCenter=[106.001,10];
 const turn={coords:[[106,10],[106.001,10],[106.001,10.001]],spans:[]};
