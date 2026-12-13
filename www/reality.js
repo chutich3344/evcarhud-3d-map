@@ -67,7 +67,18 @@ function buildRoads(ways){
     }
     const a=r7Offset(c,-w/2),b=r7Offset(c,w/2)
     // Use a shared strip edge at bends. Split at junctions to leave the crossing unpainted.
-    for(let i=1;i<c.length;i++)add('deck',[[a[i-1],a[i],b[i],b[i-1],a[i-1]]],'Polygon')
+    for(let i=1;i<c.length;i++){
+      let ring=[a[i-1],a[i],b[i],b[i-1],a[i-1]]
+      // Tight bends and very short segments can make offset strip edges cross.
+      // Replace only invalid strips with the segment's own perpendicular strip.
+      const cross=(p,q,r)=>(q[0]-p[0])*(r[1]-p[1])-(q[1]-p[1])*(r[0]-p[0])
+      const intersects=(p,q,r,s)=>cross(p,q,r)*cross(p,q,s)<0&&cross(r,s,p)*cross(r,s,q)<0
+      if(intersects(ring[0],ring[1],ring[2],ring[3])||intersects(ring[1],ring[2],ring[3],ring[0])){
+        const segment=[c[i-1],c[i]],left=r7Offset(segment,-w/2),right=r7Offset(segment,w/2)
+        ring=[left[0],left[1],right[1],right[0],left[0]]
+      }
+      add('deck',[ring],'Polygon')
+    }
     const junction=c.map(q=>{
       const k=q.join()+':'+r.level
       return nodes.get(k)>2?Math.min(16,clearance.get(k)):0

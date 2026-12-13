@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>EVCARHUD 3D Map v4.12.0 · V92R14</title>
+  <title>EVCARHUD 3D Map v4.12.1 · V92R14.1</title>
   <link href="lib/maplibre-gl.css" rel="stylesheet"><link href="sheet.css" rel="stylesheet">
   <script src="lib/maplibre-gl.js"></script><script src="here.local.js"></script>
   <script src="three.min.js"></script><script src="geometry9.js"></script><script src="reality.js"></script>
@@ -208,7 +208,7 @@
   <section id="arrival-notice" hidden><strong id="arrival-text"></strong><div><button id="arrival-dismiss">OK</button></div></section>
   <section id="history-replay" hidden><div id="replay-status"></div><button id="replay-pause">Tạm dừng</button><button id="replay-stop">Thoát phát lại</button></section>
   <section id="trip-history" hidden></section>
-  <div class="ver-badge">v4.12.0 • V92R14</div>
+  <div class="ver-badge">v4.12.1 • V92R14.1</div>
 
   <div class="top-panel">
     <div class="search-row">
@@ -233,7 +233,7 @@
   <div id="road-banner" class="road-banner"></div>
 
   <div id="gear-drawer" class="gear-drawer">
-    <section style="padding:12px;margin:8px 0;border:1px solid #52677b;border-radius:10px;background:#142638;color:#e2e8f0"><strong>EVCarHUD V92R14</strong><br><small>v4.12.0 · Road & Lane First</small><br><small>HERE SDK Explore 4.28.2 · Local test</small></section>
+    <section style="padding:12px;margin:8px 0;border:1px solid #52677b;border-radius:10px;background:#142638;color:#e2e8f0"><strong>EVCarHUD V92R14.1</strong><br><small>v4.12.1 · Road & Lane First</small><br><small>HERE SDK Explore 4.28.2 · Local test</small></section>
     <section style="margin:8px 0;padding:8px;border:1px solid #52677b;border-radius:10px">
     <label for="engine-pref">Bản đồ mặc định</label> <select id="engine-pref" style="background:#24374b;color:white;padding:8px"><option value="HERE">HERE Native</option><option value="OSM">Reality 3D (OSM + HERE)</option></select>
     <label style="display:block;margin-top:8px"><input type="checkbox" id="route-flow" checked> Luồng sáng tuyến đường</label>
@@ -247,7 +247,7 @@
       <small>Chỉ chỉnh khi xe đứng yên. FPS là số khung MapLibre render, không phải FPS GPU đo trực tiếp. Nhiệt độ: chưa hỗ trợ.</small>
     </section>
     <div class="drawer-head">
-      <strong style="font-size:13px;">⚙ CÀI ĐẶT · QUYỀN GPS · AUTO-LOG (v4.12.0 • V92R14)</strong>
+      <strong style="font-size:13px;">⚙ CÀI ĐẶT · QUYỀN GPS · AUTO-LOG (v4.12.1 • V92R14.1)</strong>
       <button type="button" id="btn-drawer-close" class="btn-close">Đóng</button>
     </div>
     <div class="drawer-actions">
@@ -293,7 +293,7 @@
   </div>
 
   <script>
-    const APP_VERSION = "v4.12.0";
+    const APP_VERSION = "v4.12.1";
     const DEFAULT_POS = [106.7061, 10.7819];
 
     const logs = [];
@@ -1177,6 +1177,7 @@
       container.innerHTML = "";
       const labels = ["● Tuyến 1", "● Tuyến 2", "● Tuyến 3"];
       const colors = routePalette;
+      if(window.evRouteAudit){window.evRouteAudit.cardsExpected=Math.min(3,routesData.length);}
       routesData.slice(0, 3).forEach((r, i) => {
         const mins = Math.max(1, Math.round(r.duration / 60));
         const km = (r.distance / 1000).toFixed(1);
@@ -1190,6 +1191,7 @@
         btn.onclick = () => { if (isSimulating || simRouteRef) stopSimulation(true); selectedRouteIdx = i; renderRouteCards(); renderRoutesOnMap(); updateSheetSummary(); };
         container.appendChild(btn);
       });
+      if(window.evRouteAudit){window.evRouteAudit.cardsRendered=container.children.length;logMsg("ROUTE_CARDS",String(container.children.length));}
     }
 
     function updateSheetSummary() {
@@ -1291,36 +1293,55 @@
       return {coords,steps,spans,distance,duration,provider:"HERE"};
     }
     let routingDiagnostic="";
-    function distinctRoute(a,b){
+    function routeOverlap(a,b){
       const sample=(r)=>{const out=[];let d=0,next=0;for(let i=1;i<r.coords.length;i++){const p=r.coords[i-1],q=r.coords[i],len=simDistance(p,q);while(len>0&&next<=d+len){const t=(next-d)/len;out.push([p[0]+(q[0]-p[0])*t,p[1]+(q[1]-p[1])*t]);next+=100;}d+=len;}return out;};
-      const x=sample(a),y=sample(b);if(!x.length||!y.length)return false;
+      const x=sample(a),y=sample(b);if(!x.length||!y.length)return {a:0,b:0,distinct:false};
       const overlap=(p,q)=>p.filter(v=>q.some(w=>simDistance(v,w)<85)).length/p.length;
-      return Math.min(overlap(x,y),overlap(y,x))<.88;
+      const left=overlap(x,y),right=overlap(y,x);
+      return {a:left,b:right,distinct:Math.min(left,right)<.88};
     }
+    function distinctRoute(a,b){return routeOverlap(a,b).distinct;}
+    function routeAuditError(e){const m=String(e?.message||'');if(e?.name==='TimeoutError'||/timeout/i.test(m))return 'timeout';const h=m.match(/\bHTTP\s+(\d{3})\b/i);return h?'HTTP '+h[1]:e?.name||'Error';}
     async function getDrivingRoutes(start,end,signal){
       routingDiagnostic="";
-      const found=[];
-      const accept=(r)=>{if(r.coords.length>=2&&simDistance(r.coords[0],start)<=150&&simDistance(r.coords[r.coords.length-1],end)<=150&&found.every(x=>x.provider===r.provider ? x.coords.length!==r.coords.length||x.coords.some((p,i)=>simDistance(p,r.coords[i])>2) : distinctRoute(x,r)))found.push(r);};
+      const found=[],audit={requested:{hereAlternatives:2,hereMaxRoutes:3,osrmAlternatives:3,transport:"car",mode:"fast"},thresholds:{sampleMeters:100,nearMeters:85,overlap:.88,endpointMeters:150},routingResponseCache:"not-used",hereAttempts:0,hereReceived:0,osrmAttempted:false,osrmReceived:0,candidates:[],errors:[],returned:0};
+      window.evRouteAudit=audit;
+      const accept=(r)=>{
+        let reason="accepted";
+        if(r.coords.length<2)reason="too-few-points";
+        else if(simDistance(r.coords[0],start)>150)reason="origin-over-150m";
+        else if(simDistance(r.coords[r.coords.length-1],end)>150)reason="destination-over-150m";
+        else if(!found.every(x=>x.provider===r.provider ? x.coords.length!==r.coords.length||x.coords.some((p,i)=>simDistance(p,r.coords[i])>2) : distinctRoute(x,r)))reason="duplicate";
+        const entry={provider:r.provider,reason,distance:Math.round(r.distance||0),duration:Math.round(r.duration||0)};
+        if(reason==='duplicate'){const other=found.find(x=>x.provider!==r.provider&&!distinctRoute(x,r));if(other){const overlap=routeOverlap(other,r);entry.overlap={existing:overlap.a,candidate:overlap.b};}}
+        audit.candidates.push(entry);
+        if(reason==="accepted")found.push(r);
+      };
       const requestHere=async(extra)=>{
+        audit.hereAttempts++;
         const params=new URLSearchParams({transportMode:"car",routingMode:"fast",origin:start[1]+","+start[0],destination:end[1]+","+end[0],alternatives:"2",return:"polyline,summary,actions,instructions",lang:"vi-VN",apiKey:HERE_API_KEY.trim(),...extra});
         const data=await fetchJsonBounded("https://router.hereapi.com/v8/routes?"+params,signal,isNavigating?8000:45000);
-        for(const r of data.routes||[]){try{accept(normalizeHereRoute(r));}catch(e){logMsg("HERE_PARSE",String(e));}}
+        audit.hereReceived+=(data.routes||[]).length;
+        for(const r of data.routes||[]){try{accept(normalizeHereRoute(r));}catch(e){audit.candidates.push({provider:"HERE",reason:"parse-error"});logMsg("HERE_PARSE",e.name);}}
         if(!found.length)throw Error("No valid HERE route");
       };
       try{await requestHere({spans:"maxSpeed,streetAttributes,names"});}
-      catch(e){if(signal.aborted)throw e;routingDiagnostic="HERE "+String(e.message||e);logMsg("HERE_ROUTING",routingDiagnostic);
+      catch(e){audit.errors.push({provider:"HERE",name:routeAuditError(e)});if(signal.aborted)throw e;routingDiagnostic="HERE "+String(e.message||e);logMsg("HERE_ROUTING",routingDiagnostic);
         if(!/HTTP (401|403|429)|abort|timeout/i.test(routingDiagnostic)){
-          try{await requestHere({spans:"maxSpeed,streetAttributes"});routingDiagnostic="HERE cơ bản";}catch(err){if(signal.aborted)throw err;routingDiagnostic+=" / "+String(err.message||err);logMsg("HERE_ROUTING",routingDiagnostic);}
+          try{await requestHere({spans:"maxSpeed,streetAttributes"});routingDiagnostic="HERE cơ bản";}catch(err){audit.errors.push({provider:"HERE-retry",name:routeAuditError(err)});if(signal.aborted)throw err;routingDiagnostic+=" / "+String(err.message||err);logMsg("HERE_ROUTING",routingDiagnostic);}
         }
       }
       if(found.length<2&&!signal.aborted){
+        audit.osrmAttempted=true;
         try{
           const url="https://router.project-osrm.org/route/v1/driving/"+start.join(",")+";"+end.join(",")+"?overview=full&geometries=geojson&alternatives=3&steps=true";
           const data=await fetchJsonBounded(url,signal,8500);
-          if(Number(data.waypoints?.[1]?.distance)>150)throw Error("Endpoint too far");
-          for(const rt of data.routes||[]){if(found.length>=3)break;accept({coords:rt.geometry.coordinates,distance:rt.distance,duration:rt.duration,steps:(rt.legs||[]).flatMap(l=>l.steps||[]),provider:"OSRM"});}
-        }catch(e){if(signal.aborted)throw e;logMsg("OSRM_ROUTING",String(e.message||e));}
+          audit.osrmReceived=(data.routes||[]).length;audit.osrmWaypointDistance=Number(data.waypoints?.[1]?.distance)||0;
+          if(Number(data.waypoints?.[1]?.distance)>150){audit.errors.push({provider:"OSRM",name:"waypoint-over-150m"});throw Error("Endpoint too far");}
+          for(const rt of data.routes||[]){if(found.length>=3){audit.candidates.push({provider:"OSRM",reason:"limit-3"});continue}accept({coords:rt.geometry.coordinates,distance:rt.distance,duration:rt.duration,steps:(rt.legs||[]).flatMap(l=>l.steps||[]),provider:"OSRM"});}
+        }catch(e){audit.errors.push({provider:"OSRM",name:routeAuditError(e)});if(signal.aborted)throw e;logMsg("OSRM_ROUTING",String(e.message||e));}
       }
+      audit.returned=Math.min(3,found.length);logMsg("ROUTE_AUDIT",JSON.stringify(audit));
       if(!found.length)throw Error("No suitable route: "+routingDiagnostic);
       logMsg("ROUTING",found.map(r=>r.provider).join("+")+" / "+routingDiagnostic);
       return found.slice(0,3);
@@ -1358,6 +1379,7 @@
         routesData=found;
         const learned=await verifiedLearnedRoute([sLng,sLat],[destLng,destLat],routesData[0],controller.signal);
         if(requestId!==routeRequestId)return;
+        if(window.evRouteAudit)window.evRouteAudit.learnedRoute=learned?'available':'none';
         if(learned&&routesData.length<3)routesData=[learned,...routesData];
         routesData.sort((a,b)=>a.duration-b.duration||a.distance-b.distance);
         activeDestination=[destLng,destLat];offRouteCount=0;selectedRouteIdx=0;
@@ -1885,7 +1907,7 @@
       const quality=document.getElementById("here-quality");quality.checked=localStorage.getItem("ev-quality")==="on";quality.onchange=()=>{localStorage.setItem("ev-quality",quality.checked?"on":"off");if(native)bridge.command(quality.checked?"quality-on":"quality-off");};
       const mode=document.createElement('button');mode.id='here-v80-mode';mode.className='tool-btn';mode.textContent='Reality';
       document.querySelector('.right-tools').appendChild(mode);
-      const note=document.createElement('div');note.id='here-v80-note';note.hidden=true;note.textContent='HERE V92R14 • Đang chờ GPS';document.body.appendChild(note);
+      const note=document.createElement('div');note.id='here-v80-note';note.hidden=true;note.textContent='HERE V92R14.1 • Đang chờ GPS';document.body.appendChild(note);
       function bounds(){
         const selectors='.top-panel,.right-tools,.bottom-sheet,.gear-drawer,#trip-history,#arrival-notice,#history-replay,.speed-hud';
         const rects=[...document.querySelectorAll(selectors)].filter(e=>e.getClientRects().length&&getComputedStyle(e).visibility!=='hidden').map(e=>{const r=e.getBoundingClientRect();return [r.left/innerWidth,r.top/innerHeight,r.right/innerWidth,r.bottom/innerHeight];});
@@ -1921,9 +1943,9 @@
           bridge.position(lastRealPos[1],lastRealPos[0],lastRealSpeed,lastRealHeading,isNavigating||(freeDrive&&!routesData.length));sent=lastGpsTime;
         }
         lastSim=isSimulating||paused;
-        if(native){const fresh=lastRealPos&&Date.now()-lastGpsTime<=15000;const status=(paused?'HERE V92R14 • Tạm dừng':isSimulating?'HERE V92R14 • Mô phỏng':fresh?'HERE V92R14 • GPS thực':lastRealPos?'HERE V92R14 • GPS cũ – vị trí cuối':'HERE V92R14 • Đang chờ GPS')+routeError;const shown=previewBridge?"V92R14 • MẪU CẦU GIẢ ĐỊNH – KHÔNG DẪN ĐƯỜNG":status;if(note.textContent!==shown)note.textContent=shown;if(!fresh&&!isSimulating&&!paused)bridge.stale();}
+        if(native){const fresh=lastRealPos&&Date.now()-lastGpsTime<=15000;const status=(paused?'HERE V92R14.1 • Tạm dừng':isSimulating?'HERE V92R14.1 • Mô phỏng':fresh?'HERE V92R14.1 • GPS thực':lastRealPos?'HERE V92R14.1 • GPS cũ – vị trí cuối':'HERE V92R14.1 • Đang chờ GPS')+routeError;const shown=previewBridge?"V92R14.1 • MẪU CẦU GIẢ ĐỊNH – KHÔNG DẪN ĐƯỜNG":status;if(note.textContent!==shown)note.textContent=shown;if(!fresh&&!isSimulating&&!paused)bridge.stale();}
       },200);
-      document.getElementById('bridge-preview').onclick=()=>{if(!native||isNavigating||isSimulating||simRouteRef||!lastRealPos||Date.now()-lastGpsTime>15000||lastRealSpeed>2){statusEl.textContent='Cần HERE, GPS mới và xe đứng yên, không dẫn đường';return;}previewBridge=true;bridge.command('bridge-preview');document.getElementById('gear-drawer').classList.remove('show');note.textContent='V92R14 • MẪU CẦU GIẢ ĐỊNH';};
+      document.getElementById('bridge-preview').onclick=()=>{if(!native||isNavigating||isSimulating||simRouteRef||!lastRealPos||Date.now()-lastGpsTime>15000||lastRealSpeed>2){statusEl.textContent='Cần HERE, GPS mới và xe đứng yên, không dẫn đường';return;}previewBridge=true;bridge.command('bridge-preview');document.getElementById('gear-drawer').classList.remove('show');note.textContent='V92R14.1 • MẪU CẦU GIẢ ĐỊNH';};
       document.getElementById('bridge-clear').onclick=()=>{previewBridge=false;bridge.command('bridge-clear');};
       mode.onclick=()=>choose(native?"OSM":"HERE");
       const commands={'btn-zoom-in':'in','btn-zoom-out':'out','btn-north':'north'};
@@ -1944,5 +1966,6 @@
       let tries=0;const timer=setInterval(()=>{if(bridge.isReady()){clearInterval(timer);switchMode(pref.value==='HERE');}else if(++tries>80)clearInterval(timer);},250);
     })();
   </script>
+  <script src="geometry-debug.js"></script>
 </body>
 </html>
