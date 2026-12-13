@@ -51,6 +51,12 @@ final class Track {
         return result;
     }
 
+    static boolean usable(long age, double accuracy, boolean cached, boolean acquiring) {
+        if (age < 0 || accuracy <= 0 || !Double.isFinite(accuracy)) return false;
+        return cached ? age <= 2500 && accuracy <= 20
+                      : age < 5000 && accuracy <= (acquiring ? 30 : 60);
+    }
+
     static double duration(long intervalMs) {
         return Math.max(250, Math.min(2000, intervalMs));
     }

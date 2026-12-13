@@ -10,10 +10,62 @@ import android.util.Log;
 /** VF7 regression probe. Start with an emulator GPS fix and a recent destination. */
 public final class GestureProbe extends Instrumentation {
     Drive app;
+    boolean comparison;
+    void capture(String label) throws Exception {
+        SystemClock.sleep(1800);
+        runOnMainSync(()->{
+            var c=app.map.getCamera().getState();
+            Log.i("EVProbe",String.format(java.util.Locale.ROOT,
+                "scene=%s lat=%.7f lng=%.7f bearing=%.2f tilt=%.2f range=%.2f panel=%dx%d",
+                label,c.targetCoordinates.latitude,c.targetCoordinates.longitude,c.orientationAtTarget.bearing,
+                c.orientationAtTarget.tilt,c.distanceToTargetInMeters,app.panel.getWidth(),app.panel.getHeight()));
+        });
+        var bitmap=getUiAutomation().takeScreenshot();
+        try(var file=getTargetContext().openFileOutput("compare-"+label+".png",0)){
+            bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,file);
+        }
+        bitmap.recycle();
+    }
+    void freeze(int mode){
+        runOnMainSync(()->{
+            app.paused=true;app.manualMode=mode;app.highway=mode==2;app.highwayBlend=app.highway?1:0;
+            app.progress=Math.min(120,app.total*.35);
+            app.pos=app.along(app.progress);
+            app.heading=Drive.direction(app.along(app.progress-2),app.along(app.progress+5));
+            app.zoom=1;app.pitch=74;app.nextSkyCheck=Long.MAX_VALUE;
+            app.simButton.setText("▶ Tiếp");
+            app.camera();app.nextSkyCheck=Long.MAX_VALUE;
+        });
+    }
+    void compare() throws Exception {
+        runOnMainSync(()->{
+            app.heading=221.1;app.targetHeading=221.1;app.zoom=1;app.pitch=74;
+            app.camera();app.nextSkyCheck=Long.MAX_VALUE;
+        });
+        capture("idle");
+        runOnMainSync(()->app.saved("Lịch sử",false));
+        waitFor(()->app.points!=null,"recent destination");
+        capture("routes");
+        runOnMainSync(()->app.simulate());
+        freeze(1);capture("night");
+        freeze(2);capture("highway");
+        runOnMainSync(()->app.tilt.performClick());
+        capture("2d");
+        runOnMainSync(()->{app.tilt.performClick();app.theme.performClick();});
+        waitFor(()->!app.loading,"day");
+        freeze(1);capture("day");
+        runOnMainSync(()->app.theme.performClick());
+        waitFor(()->!app.loading,"night");
+        freeze(1);
+        runOnMainSync(()->{app.paused=false;app.manualMode=0;Log.i("EVProbe","benchmark begin");});
+        SystemClock.sleep(8500);
+        Log.i("EVProbe","benchmark end");
+    }
+
     long down;
     boolean ok;
     double beforeRange, beforeBearing, beforeProgress;
-    @Override public void onCreate(Bundle args) { super.onCreate(args); start(); }
+    @Override public void onCreate(Bundle args) { super.onCreate(args); comparison=args!=null&&args.containsKey("compare"); start(); }
     void check(boolean pass, String label) {
         Log.i("EVProbe",(pass?"PASS ":"FAIL ")+label);
         if(!pass)ok=false;
@@ -61,6 +113,7 @@ public final class GestureProbe extends Instrumentation {
         try{
             app=(Drive)startActivitySync(new Intent(getTargetContext(),Drive.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             waitFor(()->app.ready&&app.fresh(),"GPS or scene");
+            if(comparison){compare();summary.putString("result","DONE");finish(-1,summary);return;}
             runOnMainSync(()->app.saved("Lịch sử",false));
             waitFor(()->app.points!=null,"recent destination");
             SystemClock.sleep(8400);
