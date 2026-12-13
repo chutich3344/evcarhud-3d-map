@@ -9,7 +9,8 @@ const roadsReady=fetch('corridor.json').then(r=>r.json()).then(a=>corridor=a).ca
 const meters=(a,b)=>[(a[0]-b[0])*111320*Math.cos(b[1]*Math.PI/180),(a[1]-b[1])*110600]
 const lerpPoint=(a,b,t)=>a.map((x,i)=>x+(b[i]-x)*t)
 function nearbyWays(p){
-  const ways=corridor.filter(e=>e.c.some(q=>Math.abs(q[0]-p[0])<.0065&&Math.abs(q[1]-p[1])<.0065))
+  const radius=driveCameraActive()&&qualityPenalty>0 ? .0048 : .0065
+  const ways=corridor.filter(e=>e.c.some(q=>Math.abs(q[0]-p[0])<radius&&Math.abs(q[1]-p[1])<radius))
   if(ways.some(e=>e.tags.highway&&e.c.some(q=>Math.hypot(...meters(q,p))<180)))return ways
   const seen=new Set(), tiles=[]
   for(const f of map.querySourceFeatures('openmaptiles',{sourceLayer:'transportation'})){
@@ -33,7 +34,7 @@ function buildRoads(ways){
     const n=Number(t.lanes)||(+t['lanes:forward']+ +t['lanes:backward'])
     const known=Number.isInteger(n)&&n>0&&n<=12
     const lanes=known?n:null
-    const w=parseFloat(t.width),width=w>=2&&w<=55?w:known?n*(major?3.55:3.15):/service|link/.test(t.highway)?4:major?10:6
+    const w=/^\d+(?:\.\d+)?\s*m?$/.test(String(t.width))?parseFloat(t.width):NaN,width=w>=2&&w<=55?w:known?n*(major?3.55:3.15):/service|link/.test(t.highway)?4:major?10:6
     const tunnel=t.tunnel==='yes'||+t.layer<0
     const elevated=!tunnel&&((t.bridge&&t.bridge!=='no')||+t.layer>0)
     const road={id,coords:c,width,lanes,known,one,reverse:t.oneway==='-1',name:t.name,tunnel,bridge:!!elevated,level:tunnel?Math.min(-1,+t.layer||-1):elevated?+t.layer||1:0,t}
@@ -44,7 +45,7 @@ function buildRoads(ways){
   const index=roadIndex(roads)
   for(const r of roads){
     if(r.tunnel)continue
-    const {coords:c,width:w,known,one,t}=r,n=r.lanes||1
+    const {coords:c,width:w,known,one,t}=r,n=known&&w/r.lanes>=2&&w/r.lanes<=6?r.lanes:1
     function add(kind,coordinates,type='LineString'){
       features.push({type:'Feature',properties:{kind,known,way:r.id,level:r.level},geometry:{type,coordinates}})
     }
@@ -97,7 +98,7 @@ function r7Layers(){
   }
 }
 async function r7Refresh(){
-  if(!map||map.getZoom()<16||roadPending||!map.getSource('openmaptiles'))return
+  if(document.hidden||!map||map.getZoom()<16||roadPending||!map.getSource('openmaptiles'))return
   const p=map.getCenter().toArray()
   if(roadCenter&&simDistance(roadCenter,p)<170)return
   roadPending=true
@@ -106,7 +107,7 @@ async function r7Refresh(){
     activeWays=nearbyWays(p)
     const {roads,features,index}=buildRoads(activeWays);nearRoad=index
     roadCenter=roads.length?p:null;r7Anchor=roadCenter;r7Roads=roads;r7Data.features=features.filter(f=>f.properties.level===0);roadEpoch++;unionDecks(roadEpoch,r7Data.features)
-    updateRoadHeight();r7Layers();scheduleFacadeRefresh(true)
+    updateRoadHeight();if(!map.getSource('reality-roads')||unionStatus!=='pending')r7Layers();scheduleFacadeRefresh(true)
     if(routesData.length)renderRoutesOnMap()
   }catch(e){logMsg('R9',e.name)}finally{roadPending=false}
 }
@@ -164,14 +165,14 @@ function unionDecks(epoch,features){
       unionWorker=new Worker('union-worker.js')
       unionWorker.onmessage=({data})=>{
         if(data.epoch!==roadEpoch)return
-        if(data.error){unionStatus=data.error;return}
+        if(data.error){unionStatus=data.error;r7Layers();return}
         const lines=r7Data.features.filter(f=>f.properties.kind!=='deck')
         for(const coordinates of data.merged)lines.push({type:'Feature',properties:{kind:'deck',level:0},geometry:{type:'Polygon',coordinates}})
         r7Data.features=lines
         map.getSource('reality-roads')?.setData(r7Data)
         unionStatus='merged:'+data.merged.length
       }
-      unionWorker.onerror=()=>{unionStatus='worker-error'}
+      unionWorker.onerror=()=>{unionStatus='worker-error';unionWorker.terminate();unionWorker=null;r7Layers()}
     }
     unionStatus='pending'
     unionWorker.postMessage({epoch,decks:features.filter(f=>f.properties.kind==='deck').map(f=>f.geometry.coordinates[0])})
@@ -243,17 +244,17 @@ function infrastructure(local,surface,quad){
       const height=d=>rail?13:elevation(road,i,d/len)
       while(nextPier<dist+len){
         const d=nextPier-dist,h=height(d)
-        if(h>3&&Math.hypot(...at(d,0))<(qualityTier<2?380:520)){
+        if(h>3&&Math.hypot(...at(d,0))<(qualityTier<2?290:520)){
           beam(at(d,-.8),at(d,.8),2.3,h-.7,h-.7,concrete)
           beam(at(d,-width*.4),at(d,width*.4),2.6,1.2,h-.6,steel)
         }
         nextPier+=rail?32:54
       }
-      const stride=rail?24:9
+      const stride=rail?28:9
       for(let d=0;d<len;d+=stride){
         const end=Math.min(len,d+stride)
         const range=Math.hypot(...at(d,0))
-        if(range>(qualityTier<2?400:540))continue
+        if(range>(qualityTier<2?320:520))continue
         const strip=(o,w,z,col,to=end)=>{
           const pt=(s,l)=>[...at(s,l),height(s)+z]
           surface(pt(d,o-w/2),pt(to,o-w/2),pt(to,o+w/2),pt(d,o+w/2),col)
@@ -271,12 +272,12 @@ function infrastructure(local,surface,quad){
           strip(o,.25,1,steel)
           if(!rail){
             surface([...at(d,o),height(d)],[...at(end,o),height(end)],[...at(end,o),height(end)+.55],[...at(d,o),height(d)+.55],concrete)
-            if(range<120)for(let k=d+3;k<end;k+=3)beam(at(k,o),at(k+.14,o),.16,.53,height(k)+1,steel)
+            if(range<75&&qualityTier>1)for(let k=d+3;k<end;k+=3)beam(at(k,o),at(k+.14,o),.16,.53,height(k)+1,steel)
           }
-          if(range<240)beam(at(d,o),at(d+.18,o),.2,1,height(d)+1,steel)
+          if(range<(qualityTier===1?120:240))beam(at(d,o),at(d+.18,o),.2,1,height(d)+1,steel)
           strip(rail?side*.75:o-side*.22,.16,.08,rail?steel:white)
         }
-        if(!rail&&road.known)for(let j=1;j<road.lanes;j++)strip(width*(j/road.lanes-.5),.16,.09,white,Math.min(end,d+3.5))
+        if(!rail&&road.known&&width/road.lanes>=2&&width/road.lanes<=6)for(let j=1;j<road.lanes;j++)strip(width*(j/road.lanes-.5),.16,.09,white,Math.min(end,d+3.5))
         count++
       }
       dist+=len
@@ -442,7 +443,7 @@ function routeSheet(r){
     btn.type='button'
     const arrival=step.maneuver?.type==='arrive'
     const road=step.nextName||step.name
-    const title=arrival?'Đến điểm đích':road?text+' · '+road:step.instruction||text
+    const title=arrival?'Đến điểm đích':road?text+' · '+road:(step.instruction||text).replace(/\. Đi thêm [\d.,]+ (m|km)\.?$/i,'')
     for(const value of [icon,title,arrival?'':guideDistance(step.distance||0)]){
       const cell=document.createElement('span');cell.textContent=value;btn.appendChild(cell)
     }
@@ -587,9 +588,9 @@ function routeCurve(r){
     if(!i||i===points.length-1||!roadCenter||simDistance(p,roadCenter)>850){line.push(p);indices.push(i);continue}
     const a=points[i-1],b=points[i+1],u=simDistance(a,p),v=simDistance(p,b)
     const dot=Math.cos((routeBearing(a,p)-routeBearing(p,b))*Math.PI/180)
-    if(u<2||v<2||dot<.7||dot>.99995){line.push(p);indices.push(i);continue}
+    if(u<2||v<2||dot<-.10||dot>.99995){line.push(p);indices.push(i);continue}
     // Midpoint deviation is half the trim distance times sin(turn/2), at most 0.85 m.
-    const trim=Math.min(21,.48*u,.48*v,1.7/Math.sqrt((1-dot)/2))
+    const trim=Math.min(21,.48*u,.48*v,(dot<.7?1.25:1.7)/Math.sqrt((1-dot)/2))
     const l=lerpPoint(p,a,trim/u),h=lerpPoint(p,b,trim/v)
     const at=t=>lerpPoint(lerpPoint(l,p,t),lerpPoint(p,h,t),t)
     corners.set(i,{left:trim/u,right:trim/v,at})

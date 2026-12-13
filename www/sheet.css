@@ -96,3 +96,6 @@ body.driving .right-tools>*{flex-shrink:0}
   body.driving .road-banner.show{max-width:calc(100vw - 30px);font-size:15px}
   body.driving .right-tools{max-height:calc(100vh - 280px)}
 }
+#gps-loss{position:fixed;z-index:40;top:100px;left:50%;transform:translateX(-50%);padding:7px 14px;background:#493214;color:#ffe0a1;font-size:13px;border-radius:20px;pointer-events:none}
+body:not(.driving) #gps-loss{top:158px}
+body.driving .maplibregl-canvas{touch-action:none}

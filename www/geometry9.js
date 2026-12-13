@@ -163,3 +163,25 @@ function contactShadow(){
   const texture=new THREE.CanvasTexture(canvas)
   return new THREE.MeshBasicMaterial({map:texture,transparent:true,depthWrite:false,side:THREE.DoubleSide})
 }
+// A single position outlier must not relocate the camera or trigger rerouting.
+// Recovery after a long outage needs a second mutually consistent sample.
+function gpsGate(){
+  let last=null,suspect=null
+  return (p,ts,acc,kmh,now)=>{
+    if(!Number.isFinite(ts)||ts>now+2000||now-ts>15000||last&&ts<=last.ts)return false
+    const candidate={p,ts,acc,kmh}
+    if(last){
+      const gap=(ts-last.ts)/1000,d=simDistance(last.p,p)
+      const maxRate=Math.min(65,Math.max(18,last.kmh/3.6+12,kmh/3.6+10))
+      const possible=d<=Math.min(12,gap)*maxRate+Math.min(45,last.acc+acc)+8
+      if(!possible){
+        if(!suspect||ts<=suspect.ts||ts-suspect.ts>8500||acc>30||
+           simDistance(suspect.p,p)>maxRate*(ts-suspect.ts)/1000+Math.max(12,acc)){
+          suspect=candidate
+          return false
+        }
+      }
+    }
+    last=candidate;suspect=null;return true
+  }
+}

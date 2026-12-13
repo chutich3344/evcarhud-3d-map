@@ -1,0 +1,13 @@
+time_ms,rate,segment,fps,tier,triangles,trees,three,follow,union,zoom,pitch
+113131,1,37,24.9,1,5610,1,true,true,merged:4,19.31,58.1
+115190,1,38,23.4,1,5610,1,true,true,merged:4,19.31,58.1
+117361,2,40,24.3,1,5610,1,true,true,merged:4,19.31,58.1
+119457,2,41,24.4,1,5390,0,true,true,merged:4,19.31,58.1
+121582,4,43,17.5,1,5376,0,true,true,merged:4,19.31,58.1
+123708,4,45,23,1,5376,0,true,true,pending,19.39,55.2
+125733,4,48,22.5,1,6322,0,true,true,merged:4,19.31,58.1
+127824,4,52,17.7,1,7874,0,true,true,merged:4,19.31,58.1
+129911,4,57,21.3,1,7874,0,true,true,merged:4,19.31,58.1
+132001,4,60,22.7,1,1140,0,true,true,merged:4,19.31,58.1
+134089,4,61,24.9,1,232,3,true,true,merged:4,19.31,58.1
+136146,4,61,23.2,1,3636,3,true,true,merged:6,19.31,58.1
