@@ -4,14 +4,13 @@ function routeInk(index){
   return isNavigating||isSimulating?routePalette[0]:routePalette[index]||routePalette[0]
 }
 // V92R9. Lane geometry is for visualization only. Never feed it into maneuver guidance.
-let corridor=[], activeWays=[], roadCenter=null, roadEpoch=0, roadPending=false
+let corridor=[], activeWays=[], roadCenter=null, roadEpoch=0, roadPending=false, roadSourceLoaded=false, roadLoadState='waiting'
 const roadsReady=fetch('corridor.json').then(r=>r.json()).then(a=>corridor=a).catch(()=>[])
 const meters=(a,b)=>[(a[0]-b[0])*111320*Math.cos(b[1]*Math.PI/180),(a[1]-b[1])*110600]
 const lerpPoint=(a,b,t)=>a.map((x,i)=>x+(b[i]-x)*t)
 function nearbyWays(p){
   const radius=driveCameraActive()&&qualityPenalty>0 ? .0048 : .0065
   const ways=corridor.filter(e=>e.c.some(q=>Math.abs(q[0]-p[0])<radius&&Math.abs(q[1]-p[1])<radius))
-  if(ways.some(e=>e.tags.highway&&e.c.some(q=>Math.hypot(...meters(q,p))<180)))return ways
   const seen=new Set(), tiles=[]
   for(const f of map.querySourceFeatures('openmaptiles',{sourceLayer:'transportation'})){
     const t=f.properties
@@ -20,10 +19,27 @@ function nearbyWays(p){
       const k=JSON.stringify(c)
       if(seen.has(k)||!c.some(q=>Math.hypot(...meters(q,p))<750))continue
       seen.add(k)
-      tiles.push({c,id:f.id,tags:{...t,highway:t.class,bridge:t.brunnel==='bridge'?'yes':'no',tunnel:t.brunnel==='tunnel'?'yes':'no'}})
+      // Avoid painting the same carriageway twice when an OSM corridor and a
+      // vector tile cover it. Compare segment direction, level and distance.
+      const m=lerpPoint(c[0],c[c.length-1],.5),dir=routeBearing(c[0],c[c.length-1]);
+      const covered=ways.some(w=>{
+        const wl=w.tags.tunnel==='yes'?-1:w.tags.bridge==='yes'?1:0;
+        const tl=t.brunnel==='tunnel'?-1:t.brunnel==='bridge'?1:0;
+        if(wl!==tl)return false;
+        for(let i=1;i<w.c.length;i++){
+          const a=w.c[i-1],b=w.c[i],diff=Math.abs(Math.cos((routeBearing(a,b)-dir)*Math.PI/180));
+          if(diff<.97)continue;
+          const [x,y]=meters(m,a),[dx,dy]=meters(b,a),n=dx*dx+dy*dy;
+          if(n<1)continue;
+          const u=Math.max(0,Math.min(1,(x*dx+y*dy)/n));
+          if(Math.hypot(x-u*dx,y-u*dy)<8)return true;
+        }
+        return false;
+      });
+      if(!covered)tiles.push({c,id:f.id,tags:{...t,highway:t.class,bridge:t.brunnel==='bridge'?'yes':'no',tunnel:t.brunnel==='tunnel'?'yes':'no'}})
     }
   }
-  return tiles
+  return ways.concat(tiles)
 }
 function buildRoads(ways){
   const roads=[],features=[],nodes=new Map(),clearance=new Map()
@@ -100,16 +116,22 @@ function r7Layers(){
 async function r7Refresh(){
   if(document.hidden||!map||map.getZoom()<16||roadPending||!map.getSource('openmaptiles'))return
   const p=map.getCenter().toArray()
-  if(roadCenter&&simDistance(roadCenter,p)<170)return
+  const loaded=map.isSourceLoaded('openmaptiles');
+  if(roadCenter&&simDistance(roadCenter,p)<170&&(roadSourceLoaded||!loaded))return
   roadPending=true
+  roadLoadState=loaded?'processing':'loading'
   try{
     await roadsReady
-    activeWays=nearbyWays(p)
-    const {roads,features,index}=buildRoads(activeWays);nearRoad=index
+    const nextWays=nearbyWays(p)
+    const {roads,features,index}=buildRoads(nextWays)
+    // Keep the last successful geometry while the source has no usable roads.
+    if(!roads.length){roadLoadState=loaded?'no-road-data':'loading';if(r7Roads.length)return}
+    activeWays=nextWays;nearRoad=index;roadSourceLoaded=loaded
+    if(roads.length)roadLoadState=loaded?'ready':'loading'
     roadCenter=roads.length?p:null;r7Anchor=roadCenter;r7Roads=roads;r7Data.features=features.filter(f=>f.properties.level===0);roadEpoch++;unionDecks(roadEpoch,r7Data.features)
     updateRoadHeight();if(!map.getSource('reality-roads')||unionStatus!=='pending')r7Layers();scheduleFacadeRefresh(true)
     if(routesData.length)renderRoutesOnMap()
-  }catch(e){logMsg('R9',e.name)}finally{roadPending=false}
+  }catch(e){roadLoadState='error';logMsg('R9',e.name)}finally{roadPending=false}
 }
 // Conservative matching. Keep original coordinates at ambiguous crossings and unmatched levels.
 function matchPoint(p,bearing,name,level){
@@ -588,7 +610,9 @@ function routeCurve(r){
     if(!i||i===points.length-1||!roadCenter||simDistance(p,roadCenter)>850){line.push(p);indices.push(i);continue}
     const a=points[i-1],b=points[i+1],u=simDistance(a,p),v=simDistance(p,b)
     const dot=Math.cos((routeBearing(a,p)-routeBearing(p,b))*Math.PI/180)
-    if(u<2||v<2||dot<-.10||dot>.99995){line.push(p);indices.push(i);continue}
+    // Preserve sharp HERE maneuvers. Rounding a junction corner can cross
+    // a curb or median when lane geometry is unknown.
+    if(u<2||v<2||dot<.8||dot>.99995){line.push(p);indices.push(i);continue}
     // Midpoint deviation is half the trim distance times sin(turn/2), at most 0.85 m.
     const trim=Math.min(21,.48*u,.48*v,(dot<.7?1.25:1.7)/Math.sqrt((1-dot)/2))
     const l=lerpPoint(p,a,trim/u),h=lerpPoint(p,b,trim/v)

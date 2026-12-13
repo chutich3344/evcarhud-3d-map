@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>EVCARHUD 3D Map v4.11.0 · V92R13</title>
+  <title>EVCARHUD 3D Map v4.12.0 · V92R14</title>
   <link href="lib/maplibre-gl.css" rel="stylesheet"><link href="sheet.css" rel="stylesheet">
   <script src="lib/maplibre-gl.js"></script><script src="here.local.js"></script>
   <script src="three.min.js"></script><script src="geometry9.js"></script><script src="reality.js"></script>
@@ -208,7 +208,7 @@
   <section id="arrival-notice" hidden><strong id="arrival-text"></strong><div><button id="arrival-dismiss">OK</button></div></section>
   <section id="history-replay" hidden><div id="replay-status"></div><button id="replay-pause">Tạm dừng</button><button id="replay-stop">Thoát phát lại</button></section>
   <section id="trip-history" hidden></section>
-  <div class="ver-badge">v4.11.0 • V92R13</div>
+  <div class="ver-badge">v4.12.0 • V92R14</div>
 
   <div class="top-panel">
     <div class="search-row">
@@ -233,7 +233,7 @@
   <div id="road-banner" class="road-banner"></div>
 
   <div id="gear-drawer" class="gear-drawer">
-    <section style="padding:12px;margin:8px 0;border:1px solid #52677b;border-radius:10px;background:#142638;color:#e2e8f0"><strong>EVCarHUD V92R13</strong><br><small>v4.11.0 · Road & Lane First</small><br><small>HERE SDK Explore 4.28.2 · Local test</small></section>
+    <section style="padding:12px;margin:8px 0;border:1px solid #52677b;border-radius:10px;background:#142638;color:#e2e8f0"><strong>EVCarHUD V92R14</strong><br><small>v4.12.0 · Road & Lane First</small><br><small>HERE SDK Explore 4.28.2 · Local test</small></section>
     <section style="margin:8px 0;padding:8px;border:1px solid #52677b;border-radius:10px">
     <label for="engine-pref">Bản đồ mặc định</label> <select id="engine-pref" style="background:#24374b;color:white;padding:8px"><option value="HERE">HERE Native</option><option value="OSM">Reality 3D (OSM + HERE)</option></select>
     <label style="display:block;margin-top:8px"><input type="checkbox" id="route-flow" checked> Luồng sáng tuyến đường</label>
@@ -247,7 +247,7 @@
       <small>Chỉ chỉnh khi xe đứng yên. FPS là số khung MapLibre render, không phải FPS GPU đo trực tiếp. Nhiệt độ: chưa hỗ trợ.</small>
     </section>
     <div class="drawer-head">
-      <strong style="font-size:13px;">⚙ CÀI ĐẶT · QUYỀN GPS · AUTO-LOG (v4.11.0 • V92R13)</strong>
+      <strong style="font-size:13px;">⚙ CÀI ĐẶT · QUYỀN GPS · AUTO-LOG (v4.12.0 • V92R14)</strong>
       <button type="button" id="btn-drawer-close" class="btn-close">Đóng</button>
     </div>
     <div class="drawer-actions">
@@ -293,7 +293,7 @@
   </div>
 
   <script>
-    const APP_VERSION = "v4.11.0";
+    const APP_VERSION = "v4.12.0";
     const DEFAULT_POS = [106.7061, 10.7819];
 
     const logs = [];
@@ -928,9 +928,9 @@
     motionOverlay.style.cssText='position:fixed;z-index:9999;top:70px;left:8px;background:#101827e8;color:white;padding:6px;font:11px monospace;pointer-events:none;white-space:pre';document.body.appendChild(motionOverlay);
     document.getElementById('motion-debug-toggle').addEventListener('change',e=>{motionOverlay.hidden=!e.target.checked;motionDebug.lastFrame=0;if(e.target.checked)requestAnimationFrame(debugFrame);});
     function debugFrame(t){if(motionOverlay.hidden){motionDebug.lastFrame=0;return;}if(motionDebug.lastFrame){const dt=t-motionDebug.lastFrame;motionDebug.frameMs=dt;motionDebug.fps=1000/dt;if(dt>50)motionDebug.dropped++;}motionDebug.lastFrame=t;requestAnimationFrame(debugFrame)}
-    setInterval(()=>{if(motionOverlay.hidden)return;const m=nearestRouteSegment(currentCarPos);motionOverlay.textContent=`GPS ${motionDebug.hz===null?'--':motionDebug.hz.toFixed(2)} Hz  age ${lastGpsTime?((Date.now()-lastGpsTime)/1000).toFixed(1):'--'} s  acc ${motionDebug.accuracy??'--'} m\nlatency ${motionDebug.latency??'--'} ms  FPS ${motionDebug.fps?.toFixed(1)??'--'}  frame ${motionDebug.frameMs?.toFixed(1)??'--'} ms\nlong frames ${motionDebug.dropped}  heading ${currentHeading.toFixed(0)}°  GPS ${lastRealSpeed.toFixed(1)} km/h\nroute error ${m?m.distance.toFixed(1):'--'} m  roads ${activeWays.length}  tiles ${roadPending?'loading':'idle'}\nRAM / nhiệt độ: không hỗ trợ`;},500);
+    setInterval(()=>{if(motionOverlay.hidden)return;const m=nearestRouteSegment(currentCarPos);motionOverlay.textContent=`GPS ${motionDebug.hz===null?'--':motionDebug.hz.toFixed(2)} Hz  age ${lastGpsTime?((Date.now()-lastGpsTime)/1000).toFixed(1):'--'} s  acc ${motionDebug.accuracy??'--'} m\nlatency ${motionDebug.latency??'--'} ms  FPS ${motionDebug.fps?.toFixed(1)??'--'}  frame ${motionDebug.frameMs?.toFixed(1)??'--'} ms\nlong frames ${motionDebug.dropped}  heading ${currentHeading.toFixed(0)}°  GPS ${lastRealSpeed.toFixed(1)} km/h\nroute error ${m?m.distance.toFixed(1):'--'} m  roads ${activeWays.length}  tiles ${roadLoadState}\nRAM / nhiệt độ: không hỗ trợ`;},500);
     let lastGpsTime = 0, lastRealSpeed = 0, lastRealPos=null, lastRealHeading=0, gpsStarting = false, gpsWatchActive = false;
-    let gpsWatchId=null, gpsWatchKind=null, gpsWatchStarted=0, gpsRecovering=false;
+    let gpsWatchId=null, gpsWatchKind=null, gpsWatchStarted=0, gpsRecovering=false, gpsRetryDelay=20000;
     const validTravel=gpsGate()
     let gpsEpoch=0,staleGPS=false
     function gpsStaleness(){
@@ -951,7 +951,7 @@
       if(src!=='sim-gps'){
         if(!validTravel([longitude,latitude],ts,accuracy,kmh,Date.now()))return
         const received=Date.now(), prior=motionDebug.previous;motionDebug.hz=prior&&received>prior?1000/(received-prior):null;motionDebug.previous=received;motionDebug.latency=Math.max(0,received-ts);motionDebug.accuracy=Math.round(accuracy);
-        lastGpsTime=ts
+        lastGpsTime=ts;gpsRetryDelay=20000
         if(staleGPS)gpsStaleness()
       }
       const previousRealPos=lastRealPos;
@@ -1055,8 +1055,9 @@
     }
 
     async function recoverGPS(){
-      if(gpsRecovering||gpsStarting||document.hidden||Date.now()-Math.max(lastGpsTime,gpsWatchStarted)<20000)return;
+      if(gpsRecovering||gpsStarting||document.hidden||Date.now()-Math.max(lastGpsTime,gpsWatchStarted)<gpsRetryDelay)return;
       gpsRecovering=true;gpsWatchStarted=Date.now();
+      gpsRetryDelay=Math.min(160000,gpsRetryDelay*2);
       try{
         const old=gpsWatchId
         ++gpsEpoch
@@ -1869,7 +1870,7 @@
       const quality=document.getElementById("here-quality");quality.checked=localStorage.getItem("ev-quality")==="on";quality.onchange=()=>{localStorage.setItem("ev-quality",quality.checked?"on":"off");if(native)bridge.command(quality.checked?"quality-on":"quality-off");};
       const mode=document.createElement('button');mode.id='here-v80-mode';mode.className='tool-btn';mode.textContent='Reality';
       document.querySelector('.right-tools').appendChild(mode);
-      const note=document.createElement('div');note.id='here-v80-note';note.hidden=true;note.textContent='HERE V92R13 • Đang chờ GPS';document.body.appendChild(note);
+      const note=document.createElement('div');note.id='here-v80-note';note.hidden=true;note.textContent='HERE V92R14 • Đang chờ GPS';document.body.appendChild(note);
       function bounds(){
         const selectors='.top-panel,.right-tools,.bottom-sheet,.gear-drawer,#trip-history,#arrival-notice,#history-replay,.speed-hud';
         const rects=[...document.querySelectorAll(selectors)].filter(e=>e.getClientRects().length&&getComputedStyle(e).visibility!=='hidden').map(e=>{const r=e.getBoundingClientRect();return [r.left/innerWidth,r.top/innerHeight,r.right/innerWidth,r.bottom/innerHeight];});
@@ -1905,9 +1906,9 @@
           bridge.position(lastRealPos[1],lastRealPos[0],lastRealSpeed,lastRealHeading,isNavigating||(freeDrive&&!routesData.length));sent=lastGpsTime;
         }
         lastSim=isSimulating||paused;
-        if(native){const fresh=lastRealPos&&Date.now()-lastGpsTime<=15000;const status=(paused?'HERE V92R13 • Tạm dừng':isSimulating?'HERE V92R13 • Mô phỏng':fresh?'HERE V92R13 • GPS thực':lastRealPos?'HERE V92R13 • GPS cũ – vị trí cuối':'HERE V92R13 • Đang chờ GPS')+routeError;const shown=previewBridge?"V92R13 • MẪU CẦU GIẢ ĐỊNH – KHÔNG DẪN ĐƯỜNG":status;if(note.textContent!==shown)note.textContent=shown;if(!fresh&&!isSimulating&&!paused)bridge.stale();}
+        if(native){const fresh=lastRealPos&&Date.now()-lastGpsTime<=15000;const status=(paused?'HERE V92R14 • Tạm dừng':isSimulating?'HERE V92R14 • Mô phỏng':fresh?'HERE V92R14 • GPS thực':lastRealPos?'HERE V92R14 • GPS cũ – vị trí cuối':'HERE V92R14 • Đang chờ GPS')+routeError;const shown=previewBridge?"V92R14 • MẪU CẦU GIẢ ĐỊNH – KHÔNG DẪN ĐƯỜNG":status;if(note.textContent!==shown)note.textContent=shown;if(!fresh&&!isSimulating&&!paused)bridge.stale();}
       },200);
-      document.getElementById('bridge-preview').onclick=()=>{if(!native||isNavigating||isSimulating||simRouteRef||!lastRealPos||Date.now()-lastGpsTime>15000||lastRealSpeed>2){statusEl.textContent='Cần HERE, GPS mới và xe đứng yên, không dẫn đường';return;}previewBridge=true;bridge.command('bridge-preview');document.getElementById('gear-drawer').classList.remove('show');note.textContent='V92R13 • MẪU CẦU GIẢ ĐỊNH';};
+      document.getElementById('bridge-preview').onclick=()=>{if(!native||isNavigating||isSimulating||simRouteRef||!lastRealPos||Date.now()-lastGpsTime>15000||lastRealSpeed>2){statusEl.textContent='Cần HERE, GPS mới và xe đứng yên, không dẫn đường';return;}previewBridge=true;bridge.command('bridge-preview');document.getElementById('gear-drawer').classList.remove('show');note.textContent='V92R14 • MẪU CẦU GIẢ ĐỊNH';};
       document.getElementById('bridge-clear').onclick=()=>{previewBridge=false;bridge.command('bridge-clear');};
       mode.onclick=()=>choose(native?"OSM":"HERE");
       const commands={'btn-zoom-in':'in','btn-zoom-out':'out','btn-north':'north'};
