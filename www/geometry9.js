@@ -66,6 +66,12 @@ function routePathPosition(path,t){
   }
   return path.points.at(-1)
 }
+// Bound how quickly a large recovery correction is displayed. This is not
+// position prediction and does not change the raw fix used for rerouting.
+function gpsBlendDuration(distance,kmh){
+  if(distance<=20)return Math.max(350,350+distance*35)
+  return Math.min(30000,1050+(distance-20)*1000/Math.max(8,kmh/3.6+8))
+}
 // Stop paint inside another carriageway of the same grade. Never cut a
 // ground street at a crossing whose only other participant is elevated.
 function clipStripe(coords,road,query,emit){

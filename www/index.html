@@ -909,15 +909,16 @@
     function cancelGpsMotion(){if(gpsMotionFrame)cancelAnimationFrame(gpsMotionFrame);gpsMotionFrame=0;gpsMotion=null;}
     function displayGpsFix(pos, speed, heading, immediate){
       cancelGpsMotion();
+      if(document.hidden)return;
       if(immediate || !currentCarPos || isSimulating){setCarPosition(pos,speed,heading,immediate);return;}
       const from=currentCarPos.slice(), start=performance.now();
       const distance=simDistance(from,pos);
       if(distance<0.05 && speed<2){setCarPosition(from,0,currentHeading,false);return;}
-      const duration=Math.max(350,Math.min(1200,350+distance*35));
+      const duration=gpsBlendDuration(distance,speed);
       const h0=currentHeading;
       const route=routesData[selectedRouteIdx];
       const path=isNavigating&&gpsMatchState==='route-match'&&route?routeForwardPath(route.coords,from,pos,nearestRouteSegment(from),nearestRouteSegment(pos)):null;
-      gpsMotion={from,to:pos.slice(),start,duration,speed,h0,heading,path};
+      gpsMotion={from,to:pos.slice(),start,duration,speed,h0,heading,path,distance};
       function step(now){
         gpsMotionFrame=0;
         const m=gpsMotion;if(!m||isSimulating||simRouteRef&&!isNavigating)return;
@@ -944,7 +945,9 @@
     let gpsEpoch=0,staleGPS=false
     function gpsStaleness(){
       staleGPS=hasRealGpsFix&&Date.now()-lastGpsTime>15000&&!isSimulating&&!simRouteRef
-      document.getElementById('gps-loss').hidden=!staleGPS
+      const correcting=!!gpsMotion&&gpsMotion.distance>40&&!isSimulating
+      const notice=document.getElementById('gps-loss');notice.hidden=!(staleGPS||correcting)
+      if(!notice.hidden)notice.textContent=staleGPS?'Đang chờ GPS · Vị trí cuối':'GPS đang đồng bộ vị trí';
       if(staleGPS)document.getElementById('speed-val').textContent='–'
     }
     setInterval(gpsStaleness,1500)
@@ -1081,7 +1084,7 @@
         gpsWatchId=null;gpsWatchActive=false;await requestPermissionsAndStartGPS();
       }catch(e){logMsg("GPS_ERR","Recovery: "+e);}finally{gpsRecovering=false;}
     }
-    setInterval(recoverGPS,5000);document.addEventListener("visibilitychange",()=>{if(!document.hidden)recoverGPS();});
+    setInterval(recoverGPS,5000);document.addEventListener("visibilitychange",()=>{if(document.hidden)cancelGpsMotion();else recoverGPS();});
 
     function clearRouteLayers() {
       if (!map) return;

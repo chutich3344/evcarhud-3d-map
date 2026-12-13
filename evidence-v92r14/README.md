@@ -67,3 +67,11 @@ Bản sao plugin Android 6.1.1 trong vendor giữ giấy phép gốc. Android se
 Trên giả lập, bơm 15 vị trí test provider cách nhau khoảng 1 giây, plugin cũ nhận 15/15 và plugin mới 15/15. Vì mock làm plugin cũ cũng nhận nhanh, phép thử không chứng minh đã giải quyết tình trạng vài giây ngoài thực tế. [Trước](native-cadence-r12.json), [sau](native-cadence-r14.json). GPS test provider khi tắt Wi-Fi và dữ liệu di động vẫn nhận 5 điểm, loại một điểm nhảy và nhận lại vị trí sau mất tín hiệu. Chưa kiểm tra GPS thực. Reroute bằng stub và mô phỏng 1x được thử lại trên APK mới.
 
 Do R13 và R14 chưa vượt các tiêu chí P0, R15 và R16 chưa được triển khai. Video 30 phút chưa hoàn tất, thử bền trước bản GPS native mới mới có 60 giây, chỉ là dữ liệu thăm dò.
+
+## Điều chỉnh khôi phục GPS lệch xa
+Giới hạn tốc độ đồng bộ hình ảnh với fix mới khi khoảng cách lớn, thời gian chuyển tối đa 30 giây, đồng thời hiện thông báo đồng bộ khi khoảng lệch vượt 40m. Khi ứng dụng xuống nền, hủy hoạt ảnh cũ để tránh áp ngay điểm cuối khi trở lại. GPS raw vẫn là đầu vào reroute. Trên WebView giả lập, điểm đích tổng hợp cách khoảng 109m tạo chuyển tiếp khoảng 6 giây. Sau 1,5 giây đã đi khoảng 16,8m và hiện thông báo, sau 9 giây đã đến điểm và hết cảnh báo. [Log](gps-recovery-correction.json). Đây là ca trực tiếp tại lớp hiển thị, không chứng minh GPS thật hoặc đường đi giữa hai điểm luôn hợp lệ. Nếu fix đến liên tục khi lệch lớn, xe hiển thị có thể trễ so với vị trí thực.
+
+Thử Android Home rồi mở lại trong giả lập khi đang chuyển tiếp, document.hidden lần lượt true/false, hoạt ảnh bị hủy và không tự nhảy tới điểm cuối, watcher vẫn báo hoạt động. [Log](gps-background.json). Chưa chứng minh nhận GPS trong nền, hồi phục sau tiến trình bị hệ thống dừng hoặc tiết kiệm pin.
+
+## Giới hạn phương pháp chấm điểm
+Trọng số bảy hạng mục đã có từ yêu cầu, nhưng thang điểm định lượng thống nhất cho từng hạng mục và ground truth mặt đường chưa được chốt trước khi sửa R13. Vì vậy không tính điểm tổng hợp hay tuyên bố cải thiện 30%. Các phép đo bổ sung về lane và route chỉ là công cụ chẩn đoán, không thay thế đánh giá độc lập. Cần xác lập tập dữ liệu có tham chiếu cùng bộ quy tắc chấm trước vòng phát triển tiếp theo.

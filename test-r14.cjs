@@ -21,4 +21,7 @@ const path=routeForwardPath(turn.coords,start.point,end.point,start,end);
 assert(path);const corner=routePathPosition(path,simDistance(start.point,turn.coords[1])/path.total);
 assert(Math.abs(corner[0]-106.001)<1e-9&&Math.abs(corner[1]-10)<1e-9);
 assert.equal(routeForwardPath(turn.coords,end.point,start.point,end,start),null);
+assert(gpsBlendDuration(100,36)>5000);
+assert.equal(gpsBlendDuration(10000,36),30000);
+assert(gpsBlendDuration(5,0)<1000);
 `,ctx);console.log('Road coverage and duplicate checks passed');
