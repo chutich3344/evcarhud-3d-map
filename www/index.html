@@ -835,12 +835,12 @@
       if(document.hidden){cameraTick=0;return;}
       if(cameraTick&&t-cameraTick<26){cameraFrame=requestAnimationFrame(animateFollow);return;}
       const dt=cameraTick?Math.min(.12,(t-cameraTick)/1000):.033;cameraTick=t;measureCityFrame();
-      const q=cameraTarget, center=map.getCenter(),k=1-Math.exp(-dt*7);
+      const q=cameraTarget, center=map.getCenter(),k=1-Math.exp(-dt*12);
       const delta=((q.bearing-map.getBearing()+540)%360)-180;
       if(!isSimulating&&simDistance([center.lng,center.lat],q.center)<.08&&Math.abs(delta)<.05&&Math.abs(q.zoom-map.getZoom())<.003&&Math.abs(q.pitch-map.getPitch())<.05){
         cameraTick=0;qualityWindow=0;qualityFrameCount=0;return
       }
-      const turn=Math.sign(delta)*Math.min(Math.abs(delta)*k,48*dt);
+      const turn=Math.sign(delta)*Math.min(Math.abs(delta)*k,120*dt);
       map.jumpTo({center:[center.lng+(q.center[0]-center.lng)*k,center.lat+(q.center[1]-center.lat)*k],bearing:map.getBearing()+turn,zoom:map.getZoom()+(q.zoom-map.getZoom())*k,pitch:map.getPitch()+(q.pitch-map.getPitch())*k,padding:q.padding});
       cameraFrame=requestAnimationFrame(animateFollow);
     }
