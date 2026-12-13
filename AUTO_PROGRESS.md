@@ -25,3 +25,27 @@ java -cp "$env:TEMP" com.evcarhud.map3d.pure.Replay
 ```
 
 AVD VF7 2560×1600 • PASS cài, cold start 3038 ms. FAIL emu geo fix (Android ghi nhận 0 mẫu), PASS retest bằng cmd location providers test GPS 5 m, nhận 10 fix. Ba cửa sổ chuyển động 180/3.000, 181/3.017, 178/3.000 callback/số giây, max 33.3 ms, camera lệch 0.29/0.22/0.23 m. PSS 163880 kB. Ảnh artifacts/gps43.png. Chưa có khoảng trời ở tilt 54°.
+
+## R14.4 • 4.12.4 (480)
+
+Bản gốc R14.2 và các bản R14.3, RC1, RC2 vẫn còn trong artifacts. Bản cuối artifacts/HERE-R14.4-debug.apk SHA256 DB5DA7E6BC349A38EE5F1A52A46E779DD7B151BD3BCABFC96295CBD8A2F50F92.
+
+- PASS JBR 17,  .\gradlew.bat :pure:assembleDebug --offline từ thư mục android, apksigner verify, AVD VF7 2560×1600 cài và mở cold 2565 ms. Replay.java PASS cả 4 ca như R14.3, thêm ngưỡng camera và giới hạn scale.
+- FAIL RC1 setScale làm xe chỉ còn vài pixel. RC2 sửa scale nhưng có ảnh không thấy xe sau khi kéo và bấm Về xe. PASS retest bản cuối, dùng hình chiếu sau cố định 16° tính một lần từ OBJ gốc khi 3D bám xe, marker HERE 3D khi xem tự do hoặc 2D. Tránh cập nhật tọa độ và hướng của marker ẩn mỗi frame. Ảnh artifacts/simFinal.png, zoomFinal.png, freeFinal.png, backFinal.png.
+- PASS HERE trả 2 tuyến tới Chợ Bến Thành, mô phỏng 1× dùng hình học tuyến đã chọn, đường Lê Thánh Tôn, biển 60 km/h và rẽ trái sang Nam Kỳ Khởi Nghĩa. Flash đổi màu 850 ms, log flash offset=6 distance=99. Chỉ dẫn chữ và thông báo trợ năng, chưa có giọng đọc TTS riêng. PASS pan và quay lại khi mô phỏng, không tự khóa khi đang xem. NOT TESTED pinch và xoay nhiều ngón trên màn hình thật.
+- PASS chỉ số thay thế cho đường chân trời, chiếu điểm cách 5 km theo hướng camera xuống màn hình, y/H 11.7% ở 195 m, 11.1% sau zoom 142.4 m. Không phải tỷ lệ pixel trời trống, tòa nhà và HUD che một phần. FAIL kiểm tra nhấn Enter trên RC1 phát sinh 2 lượt tìm kiếm, đã lọc key-up, PASS retest Ben Thanh + Enter, log suggest=0 search=1 tại 22:37:48 và 22:37:51 (artifacts/searchFinal.png).
+- PASS GPS lệch tuyến hiển thị Không khớp tuyến HERE, sau 5 giây không có mẫu báo GPS yếu và ẩn biển. Xem artifacts/driveFinal.png và staleFinal.png. Khi khớp tuyến dùng vị trí GPS vừa chiếu để báo rẽ, tránh cộng thêm độ trễ hiển thị.
+- PASS ghi số liệu ngắn trên AVD. 1071 callback/18.068 s (~59.3 Hz), khung dài nhất 33.3 ms, không khung nào quá 50 ms trong 6 cửa sổ mô phỏng. Camera lệch 0.23 m ở 5 lần đo bám xe. PSS 240817 kB, top 80.0% CPU tại một thời điểm. Không so sánh PSS với R14.3 khi chưa nạp tuyến. NOT TESTED FPS trình dựng HERE, cải thiện CPU/RAM, nhiệt, pin, GPS trên xe thật hoặc độ chính xác từng làn.
+
+| Giờ AVD | callback | s | max ms | bám | tầm m |
+|---|---:|---:|---:|---|---:|
+|22:34:14|172|3.017|33.3|có|195|
+|22:34:17|178|3.000|33.3|có|195|
+|22:34:20|181|3.017|16.7|có|142.4|
+|22:34:23|179|3.000|33.3|không|142.4|
+|22:34:26|180|3.017|33.3|có|142.4|
+|22:34:29|181|3.017|16.7|có|142.4|
+
+PASS kiểm tra khôi phục GPS. Mẫu cố ý nằm ngoài tuyến không hiện hướng rẽ. Trên AVD test provider độ chính xác 10 m, 13 mẫu i=0..12 tại (10.77657 - i×0.00010, 106.70121 - i×0.00009) mỗi khoảng 0.9 s. Ảnh artifacts/matched2.png và matched12.png hiển thị xe trên tuyến Lê Thánh Tôn, còn 251 rồi 103 m đến chỗ rẽ, giới hạn 60 km/h. Y/H 9.3%. PSS cuối chuỗi 268304 kB, chưa đo dài hạn. PASS Auto City → Xa lộ khi thử 108 km/h giả lập (artifacts/express.png), range 142.4 → 253.3 → 306.4 m, về City khi chạy chậm. Ngưỡng bật 75 và tắt dưới 62 km/h, dựa vào tốc độ, không xác nhận loại đường.
+
+Mục tiêu ≥30% đạt cho RMSE vận tốc hiển thị trong Replay.java. Không kết luận cải thiện toàn hệ thống 30%. Dừng ở bản debug thử nghiệm. Không dùng kết quả mô phỏng để nghiệm thu lái xe thực tế.

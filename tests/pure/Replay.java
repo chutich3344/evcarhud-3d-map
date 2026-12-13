@@ -50,6 +50,11 @@ public class Replay {
         check(Double.isNaN(t.match(99*m,100*m,5,a,1)));
         check(!Track.plausible(150,5,1000) && Track.plausible(150,5,6000));
         check(Track.fraction(4500,1000)==1);
+        check(Track.highway(false,76) && Track.highway(true,65));
+        check(!Track.highway(false,70) && !Track.highway(true,60));
+        check(Track.suvScale(20)==1.65 && Track.suvScale(195)>Track.suvScale(420)
+              && Track.suvScale(9000)==.65);
+        System.out.println("PASS automatic camera hysteresis and SUV zoom bounds");
         System.out.println("PASS corner, repeated vertex, off-route, poor accuracy, shortcut, outlier, stale hold");
     }
 }

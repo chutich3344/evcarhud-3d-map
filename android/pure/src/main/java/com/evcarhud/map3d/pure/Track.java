@@ -62,4 +62,12 @@ final class Track {
     static boolean plausible(double moved, double accuracy, long intervalMs) {
         return intervalMs > 5000 || moved <= 65 * intervalMs / 1000. + Math.max(12, accuracy);
     }
+
+    static boolean highway(boolean wasHighway, double speedKph) {
+        return speedKph >= (wasHighway ? 62 : 75);
+    }
+
+    static double suvScale(double range) {
+        return Math.max(.65, Math.min(1.65, 1.35*Math.sqrt(195/Math.max(1, range))));
+    }
 }
