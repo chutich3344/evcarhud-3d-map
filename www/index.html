@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>EVCARHUD 3D Map v4.10.0 · V92R12</title>
+  <title>EVCARHUD 3D Map v4.11.0 · V92R13</title>
   <link href="lib/maplibre-gl.css" rel="stylesheet"><link href="sheet.css" rel="stylesheet">
   <script src="lib/maplibre-gl.js"></script><script src="here.local.js"></script>
   <script src="three.min.js"></script><script src="geometry9.js"></script><script src="reality.js"></script>
@@ -208,7 +208,7 @@
   <section id="arrival-notice" hidden><strong id="arrival-text"></strong><div><button id="arrival-dismiss">OK</button></div></section>
   <section id="history-replay" hidden><div id="replay-status"></div><button id="replay-pause">Tạm dừng</button><button id="replay-stop">Thoát phát lại</button></section>
   <section id="trip-history" hidden></section>
-  <div class="ver-badge">v4.10.0 • V92R12</div>
+  <div class="ver-badge">v4.11.0 • V92R13</div>
 
   <div class="top-panel">
     <div class="search-row">
@@ -233,7 +233,7 @@
   <div id="road-banner" class="road-banner"></div>
 
   <div id="gear-drawer" class="gear-drawer">
-    <section style="padding:12px;margin:8px 0;border:1px solid #52677b;border-radius:10px;background:#142638;color:#e2e8f0"><strong>EVCarHUD V92R12</strong><br><small>v4.10.0 · Road & Lane First</small><br><small>HERE SDK Explore 4.28.2 · Local test</small></section>
+    <section style="padding:12px;margin:8px 0;border:1px solid #52677b;border-radius:10px;background:#142638;color:#e2e8f0"><strong>EVCarHUD V92R13</strong><br><small>v4.11.0 · Road & Lane First</small><br><small>HERE SDK Explore 4.28.2 · Local test</small></section>
     <section style="margin:8px 0;padding:8px;border:1px solid #52677b;border-radius:10px">
     <label for="engine-pref">Bản đồ mặc định</label> <select id="engine-pref" style="background:#24374b;color:white;padding:8px"><option value="HERE">HERE Native</option><option value="OSM">Reality 3D (OSM + HERE)</option></select>
     <label style="display:block;margin-top:8px"><input type="checkbox" id="route-flow" checked> Luồng sáng tuyến đường</label>
@@ -243,11 +243,11 @@
       <label for="city-quality">Chất lượng 3D</label>
       <select id="city-quality" style="width:100%;margin:8px 0;padding:10px;background:#24374b;color:white;border-radius:8px">
       <option value="auto">Auto – tự điều chỉnh</option><option value="0">Lite</option><option value="1">Automotive</option><option value="2">High</option><option value="3">Premium – test tối đa</option></select>
-      <div id="city-quality-stats" style="font-size:12px;line-height:1.6">Chờ thông số render…</div>
+      <label><input type="checkbox" id="motion-debug-toggle"> Hiện thông số GPS và chuyển động</label><div id="city-quality-stats" style="font-size:12px;line-height:1.6">Chờ thông số render…</div>
       <small>Chỉ chỉnh khi xe đứng yên. FPS là số khung MapLibre render, không phải FPS GPU đo trực tiếp. Nhiệt độ: chưa hỗ trợ.</small>
     </section>
     <div class="drawer-head">
-      <strong style="font-size:13px;">⚙ CÀI ĐẶT · QUYỀN GPS · AUTO-LOG (v4.10.0 • V92R12)</strong>
+      <strong style="font-size:13px;">⚙ CÀI ĐẶT · QUYỀN GPS · AUTO-LOG (v4.11.0 • V92R13)</strong>
       <button type="button" id="btn-drawer-close" class="btn-close">Đóng</button>
     </div>
     <div class="drawer-actions">
@@ -293,7 +293,7 @@
   </div>
 
   <script>
-    const APP_VERSION = "v4.10.0";
+    const APP_VERSION = "v4.11.0";
     const DEFAULT_POS = [106.7061, 10.7819];
 
     const logs = [];
@@ -897,8 +897,38 @@
       } catch (_) {}
     }
 
+    // GPS callbacks are irregular. Move the displayed state toward each accepted fix
+    // over a bounded interval; camera and car consume the same displayed position.
+    let gpsMotionFrame=0, gpsMotion=null;
+    function cancelGpsMotion(){if(gpsMotionFrame)cancelAnimationFrame(gpsMotionFrame);gpsMotionFrame=0;gpsMotion=null;}
+    function displayGpsFix(pos, speed, heading, immediate){
+      cancelGpsMotion();
+      if(immediate || !currentCarPos || isSimulating){setCarPosition(pos,speed,heading,immediate);return;}
+      const from=currentCarPos.slice(), start=performance.now();
+      const distance=simDistance(from,pos);
+      if(distance<0.05 && speed<2){setCarPosition(from,0,currentHeading,false);return;}
+      const duration=Math.max(350,Math.min(1200,350+distance*35));
+      const h0=currentHeading;
+      gpsMotion={from,to:pos.slice(),start,duration,speed,h0,heading};
+      function step(now){
+        gpsMotionFrame=0;
+        const m=gpsMotion;if(!m||isSimulating||simRouteRef&&!isNavigating)return;
+        const t=Math.min(1,Math.max(0,(now-m.start)/m.duration));
+        const eased=t*t*(3-2*t);
+        const pt=[m.from[0]+(m.to[0]-m.from[0])*eased,m.from[1]+(m.to[1]-m.from[1])*eased];
+        setCarPosition(pt,m.speed,smoothBearing(m.h0,m.heading,eased),false);
+        if(t<1)gpsMotionFrame=requestAnimationFrame(step);else gpsMotion=null;
+      }
+      gpsMotionFrame=requestAnimationFrame(step);
+    }
     function smoothBearing(a,b,k){return a+(((b-a+540)%360)-180)*k;}
     function routeBearing(a,b){return (Math.atan2((b[0]-a[0])*Math.cos(a[1]*Math.PI/180),b[1]-a[1])*180/Math.PI+360)%360;}
+    const motionDebug={previous:0,hz:null,latency:null,accuracy:null,frameMs:null,fps:null,dropped:0,lastFrame:0};
+    const motionOverlay=document.createElement('div');motionOverlay.hidden=true;
+    motionOverlay.style.cssText='position:fixed;z-index:9999;top:70px;left:8px;background:#101827e8;color:white;padding:6px;font:11px monospace;pointer-events:none;white-space:pre';document.body.appendChild(motionOverlay);
+    document.getElementById('motion-debug-toggle').addEventListener('change',e=>{motionOverlay.hidden=!e.target.checked;motionDebug.lastFrame=0;if(e.target.checked)requestAnimationFrame(debugFrame);});
+    function debugFrame(t){if(motionOverlay.hidden){motionDebug.lastFrame=0;return;}if(motionDebug.lastFrame){const dt=t-motionDebug.lastFrame;motionDebug.frameMs=dt;motionDebug.fps=1000/dt;if(dt>50)motionDebug.dropped++;}motionDebug.lastFrame=t;requestAnimationFrame(debugFrame)}
+    setInterval(()=>{if(motionOverlay.hidden)return;const m=nearestRouteSegment(currentCarPos);motionOverlay.textContent=`GPS ${motionDebug.hz===null?'--':motionDebug.hz.toFixed(2)} Hz  age ${lastGpsTime?((Date.now()-lastGpsTime)/1000).toFixed(1):'--'} s  acc ${motionDebug.accuracy??'--'} m\nlatency ${motionDebug.latency??'--'} ms  FPS ${motionDebug.fps?.toFixed(1)??'--'}  frame ${motionDebug.frameMs?.toFixed(1)??'--'} ms\nlong frames ${motionDebug.dropped}  heading ${currentHeading.toFixed(0)}°  GPS ${lastRealSpeed.toFixed(1)} km/h\nroute error ${m?m.distance.toFixed(1):'--'} m  roads ${activeWays.length}  tiles ${roadPending?'loading':'idle'}\nRAM / nhiệt độ: không hỗ trợ`;},500);
     let lastGpsTime = 0, lastRealSpeed = 0, lastRealPos=null, lastRealHeading=0, gpsStarting = false, gpsWatchActive = false;
     let gpsWatchId=null, gpsWatchKind=null, gpsWatchStarted=0, gpsRecovering=false;
     const validTravel=gpsGate()
@@ -920,6 +950,7 @@
       const kmh = typeof speed === "number" && speed > 0 ? speed * 3.6 : 0;
       if(src!=='sim-gps'){
         if(!validTravel([longitude,latitude],ts,accuracy,kmh,Date.now()))return
+        const received=Date.now(), prior=motionDebug.previous;motionDebug.hz=prior&&received>prior?1000/(received-prior):null;motionDebug.previous=received;motionDebug.latency=Math.max(0,received-ts);motionDebug.accuracy=Math.round(accuracy);
         lastGpsTime=ts
         if(staleGPS)gpsStaleness()
       }
@@ -966,9 +997,9 @@
         manualTouchAt = 0; followCar = true;
         const btnF = document.getElementById("btn-follow");
         if (btnF) btnF.classList.add("active");
-        setCarPosition(displayPos, kmh, stableHeading, true);
+        displayGpsFix(displayPos, kmh, stableHeading, true);
       } else {
-        setCarPosition(displayPos, kmh, stableHeading, false);
+        displayGpsFix(displayPos, kmh, stableHeading, false);
       }
       if (isNavigating) { updateRoadNameByCoord(longitude, latitude); if(src!=="sim-gps"){checkArrival(raw,kmh,accuracy,stableHeading);if(isNavigating)checkReroute(raw,accuracy,kmh,match);} }
     }
@@ -1557,7 +1588,7 @@
     function stopSimulation(resetPos) {
       isSimulating = false;
       if(!resetPos)renderRoutesOnMap();
-      if (simTimer) { clearInterval(simTimer); simTimer = null; }
+      if (simTimer) { cancelAnimationFrame(simTimer); simTimer = null; }
       const btnTry = document.getElementById("btn-try");
       if (btnTry) btnTry.textContent = (simIndex > 0 || simSegmentM > 0) && !resetPos ? "▶ Tiếp tục" : "▶ Thử";
       if (resetPos) {
@@ -1582,7 +1613,7 @@
       syncSimRate();
       simCoords = r.coords;
       if (simIndex >= simCoords.length - 1) { simIndex = 0; simSegmentM = 0; }
-      cancelExploreResume();manualDriveZoom=null;isSimulating = true; isNavigating=false; followCar = true; manualTouchAt = 0;
+      cancelGpsMotion();cancelExploreResume();manualDriveZoom=null;isSimulating = true; isNavigating=false; followCar = true; manualTouchAt = 0;
       document.getElementById("btn-3d").classList.toggle("active",is3D);document.getElementById("btn-3d").textContent=is3D?"3D":"2D";
       document.getElementById("btn-start").textContent="▲ Bắt đầu";
       document.getElementById("btn-follow").classList.add("active");
@@ -1594,9 +1625,10 @@
       setCarPosition(startPt, SIM_SPEED_KMH, routeBearing(a0,b0), true);
       updateRoadNameByCoord(startPt[0], startPt[1]);
       simLastTick = performance.now(); simLastRoadUpdate = simLastTick;
-      simTimer = setInterval(() => {
+      const simulationFrame = (now) => {
+        simTimer = null;
         if (!isSimulating) return;
-        const now = performance.now();
+        if (document.hidden) {simLastTick=now;simTimer=requestAnimationFrame(simulationFrame);return;}
         let remaining = simRate * SIM_SPEED_KMH/3.6 * Math.min(0.5, Math.max(0,(now-simLastTick)/1000));
         simLastTick = now;
         while (simIndex < simCoords.length-1) {
@@ -1608,15 +1640,18 @@
           simSegmentM += remaining;
           const t=simSegmentM/len, pt=routeCurve(r).position(simIndex,t);
           const lookAhead=Math.min(1,t+5/len);
-          const ahead=routeCurve(r).position(simIndex,lookAhead);
-          const brg=routeBearing(pt,ahead);
+          let ahead=routeCurve(r).position(simIndex,lookAhead);
+          if(simDistance(pt,ahead)<0.1&&simIndex+2<simCoords.length)ahead=routeCurve(r).position(simIndex+1,Math.min(1,5/Math.max(.01,simDistance(simCoords[simIndex+1],simCoords[simIndex+2]))));
+          const brg=simDistance(pt,ahead)>.1?routeBearing(pt,ahead):currentHeading;
           setCarPosition(pt,SIM_SPEED_KMH,brg,false);
           if(now-simLastRoadUpdate>=500){updateRoadNameByCoord(pt[0],pt[1]);simLastRoadUpdate=now;}
+          simTimer=requestAnimationFrame(simulationFrame);
           return;
         }
         setCarPosition(simCoords[simCoords.length-1],0,currentHeading,false);
         stopSimulation(true);closeAllRouteState();showArrival("Bạn đã đến điểm đến (mô phỏng).",true);
-      }, 66);
+      };
+      simTimer=requestAnimationFrame(simulationFrame);
     }
 
     function closeAllRouteState() {
@@ -1834,7 +1869,7 @@
       const quality=document.getElementById("here-quality");quality.checked=localStorage.getItem("ev-quality")==="on";quality.onchange=()=>{localStorage.setItem("ev-quality",quality.checked?"on":"off");if(native)bridge.command(quality.checked?"quality-on":"quality-off");};
       const mode=document.createElement('button');mode.id='here-v80-mode';mode.className='tool-btn';mode.textContent='Reality';
       document.querySelector('.right-tools').appendChild(mode);
-      const note=document.createElement('div');note.id='here-v80-note';note.hidden=true;note.textContent='HERE V92R12 • Đang chờ GPS';document.body.appendChild(note);
+      const note=document.createElement('div');note.id='here-v80-note';note.hidden=true;note.textContent='HERE V92R13 • Đang chờ GPS';document.body.appendChild(note);
       function bounds(){
         const selectors='.top-panel,.right-tools,.bottom-sheet,.gear-drawer,#trip-history,#arrival-notice,#history-replay,.speed-hud';
         const rects=[...document.querySelectorAll(selectors)].filter(e=>e.getClientRects().length&&getComputedStyle(e).visibility!=='hidden').map(e=>{const r=e.getBoundingClientRect();return [r.left/innerWidth,r.top/innerHeight,r.right/innerWidth,r.bottom/innerHeight];});
@@ -1870,9 +1905,9 @@
           bridge.position(lastRealPos[1],lastRealPos[0],lastRealSpeed,lastRealHeading,isNavigating||(freeDrive&&!routesData.length));sent=lastGpsTime;
         }
         lastSim=isSimulating||paused;
-        if(native){const fresh=lastRealPos&&Date.now()-lastGpsTime<=15000;const status=(paused?'HERE V92R12 • Tạm dừng':isSimulating?'HERE V92R12 • Mô phỏng':fresh?'HERE V92R12 • GPS thực':lastRealPos?'HERE V92R12 • GPS cũ – vị trí cuối':'HERE V92R12 • Đang chờ GPS')+routeError;const shown=previewBridge?"V92R12 • MẪU CẦU GIẢ ĐỊNH – KHÔNG DẪN ĐƯỜNG":status;if(note.textContent!==shown)note.textContent=shown;if(!fresh&&!isSimulating&&!paused)bridge.stale();}
+        if(native){const fresh=lastRealPos&&Date.now()-lastGpsTime<=15000;const status=(paused?'HERE V92R13 • Tạm dừng':isSimulating?'HERE V92R13 • Mô phỏng':fresh?'HERE V92R13 • GPS thực':lastRealPos?'HERE V92R13 • GPS cũ – vị trí cuối':'HERE V92R13 • Đang chờ GPS')+routeError;const shown=previewBridge?"V92R13 • MẪU CẦU GIẢ ĐỊNH – KHÔNG DẪN ĐƯỜNG":status;if(note.textContent!==shown)note.textContent=shown;if(!fresh&&!isSimulating&&!paused)bridge.stale();}
       },200);
-      document.getElementById('bridge-preview').onclick=()=>{if(!native||isNavigating||isSimulating||simRouteRef||!lastRealPos||Date.now()-lastGpsTime>15000||lastRealSpeed>2){statusEl.textContent='Cần HERE, GPS mới và xe đứng yên, không dẫn đường';return;}previewBridge=true;bridge.command('bridge-preview');document.getElementById('gear-drawer').classList.remove('show');note.textContent='V92R12 • MẪU CẦU GIẢ ĐỊNH';};
+      document.getElementById('bridge-preview').onclick=()=>{if(!native||isNavigating||isSimulating||simRouteRef||!lastRealPos||Date.now()-lastGpsTime>15000||lastRealSpeed>2){statusEl.textContent='Cần HERE, GPS mới và xe đứng yên, không dẫn đường';return;}previewBridge=true;bridge.command('bridge-preview');document.getElementById('gear-drawer').classList.remove('show');note.textContent='V92R13 • MẪU CẦU GIẢ ĐỊNH';};
       document.getElementById('bridge-clear').onclick=()=>{previewBridge=false;bridge.command('bridge-clear');};
       mode.onclick=()=>choose(native?"OSM":"HERE");
       const commands={'btn-zoom-in':'in','btn-zoom-out':'out','btn-north':'north'};
