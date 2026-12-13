@@ -16,12 +16,17 @@ final class SuvProjection {
 
     Bitmap render(AssetManager assets) throws IOException {
         Arrays.fill(depth,Double.NEGATIVE_INFINITY);
-        try (InputStream texture=assets.open("reality_suv.png");
-             BufferedReader model=new BufferedReader(new InputStreamReader(assets.open("reality_suv.obj"),"UTF-8"))) {
+        // Ground contact fades outside the rear tires. Drawn once behind the depth buffer.
+        for(int j=135;j<SIZE;j++)for(int i=0;i<SIZE;i++){
+            double r=Math.pow((i-128)/108.,2)+Math.pow((j-206)/47.,2);
+            if(r<1)pixels[j*SIZE+i]=((int)(171*(1-r))<<24)|0x071224;
+        }
+        try (InputStream texture=assets.open("touring.png");
+             BufferedReader model=new BufferedReader(new InputStreamReader(assets.open("touring.obj"),"UTF-8"))) {
             Bitmap palette=BitmapFactory.decodeStream(texture);
             // Each face of this mesh owns three consecutive vertices and a flat UV.
             double[] x=new double[3],y=new double[3],z=new double[3];
-            double angle=Math.toRadians(16),sin=Math.sin(angle),cos=Math.cos(angle);
+            double angle=Math.toRadians(20),sin=Math.sin(angle),cos=Math.cos(angle);
             int n=0,color=0;
             for(String line;(line=model.readLine())!=null;){
                 if(line.startsWith("v ")){

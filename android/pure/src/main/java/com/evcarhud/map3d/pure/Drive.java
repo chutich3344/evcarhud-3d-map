@@ -24,6 +24,7 @@ import java.net.*;
 import org.json.*;
 
 public class Drive extends Activity implements LocationListener, Choreographer.FrameCallback {
+    final SceneStyle scheme=new SceneStyle();
     MapView map;
     RoutingEngine engine;
     LocationManager gps;
@@ -164,7 +165,7 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
             engine=new RoutingEngine();
         }catch(Exception e){note("Không khởi tạo được HERE");finish();return;}
         rear=new ImageView(this);rear.setVisibility(View.INVISIBLE);
-        root.addView(rear,new FrameLayout.LayoutParams(dp(60),dp(60)));
+        root.addView(rear,new FrameLayout.LayoutParams(dp(86),dp(86)));
         network.execute(()->{
             try{
                 var bitmap=new SuvProjection().render(getAssets());
@@ -381,7 +382,7 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
                 if(!ready){waiting.setText("Không tải được bản đồ HERE  ·  Thử lại");waiting.setOnClickListener(v->{if(!loading)load();});}
                 note("Không tải được bản đồ HERE");return;
             }
-            boolean initial=!ready;ready=true;features();theme.setText(day?"Bản đồ   ·   Ngày":"Bản đồ   ·   Đêm");
+            boolean initial=!ready;ready=true;scheme.apply(map.getMapScene(),day,drive||sim);features();theme.setText(day?"Bản đồ   ·   Ngày":"Bản đồ   ·   Đêm");
             if(follow&&pos!=null)camera();
             if(initial)reveal();
             if(!routes.isEmpty())draw();
@@ -390,7 +391,8 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
     void features(){
         if(!ready)return;
         MapScene scene=map.getMapScene();
-        scene.enableFeatures(Collections.singletonMap(MapFeatures.EXTRUDED_BUILDINGS,MapFeatureModes.EXTRUDED_BUILDINGS_ALL));
+        if(traffic)scene.enableFeatures(Collections.singletonMap(MapFeatures.TRAFFIC_INCIDENTS,MapFeatureModes.TRAFFIC_INCIDENTS_ALL));
+        else scene.disableFeatures(Collections.singletonList(MapFeatures.TRAFFIC_INCIDENTS));
         if(traffic)scene.enableFeatures(Collections.singletonMap(MapFeatures.TRAFFIC_FLOW,MapFeatureModes.TRAFFIC_FLOW_WITH_FREE_FLOW));
         else scene.disableFeatures(Collections.singletonList(MapFeatures.TRAFFIC_FLOW));
         trafficButton.setTextColor(traffic?GREEN:Color.WHITE);
@@ -524,7 +526,7 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
             if((drive||sim)&&i!=selected)continue;
             try{
                 var style=new MapPolyline.SolidRepresentation(
-                    new MapMeasureDependentRenderSize(RenderSize.Unit.PIXELS,dp(i==selected?6:4)),
+                    new MapMeasureDependentRenderSize(RenderSize.Unit.PIXELS,dp(i==selected?8:4)),
                     com.here.sdk.core.Color.valueOf(i==selected?colors[i]:colors[i]&0x99ffffff),LineCap.ROUND);
                 MapPolyline p;
                 if(lines.size()==routes.size()){
@@ -559,10 +561,10 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
             vehicle.setOpacity(show||!located?0:1);
             rear.setVisibility(show?View.VISIBLE:View.INVISIBLE);
         }
-        if(show&&rear.getX()!=lastWidth*.5f-dp(30)){
-            rear.setX(lastWidth*.5f-dp(30));
+        if(show&&rear.getX()!=lastWidth*.5f-dp(43)){
+            rear.setX(lastWidth*.5f-dp(43));
         }
-        if(show)rear.setY((float)(lastHeight*principalY)-dp(36));
+        if(show)rear.setY((float)(lastHeight*principalY)-dp(48));
     }
     void updateMode(){
         highway=manualMode==0?Track.highway(highway,sim?50:fresh()?kph:0):manualMode==2;
@@ -650,7 +652,7 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
         return before!=pitch;
     }
     void active(){
-        bottom.setVisibility(View.VISIBLE);options.setVisibility(View.GONE);
+        scheme.labels(map.getMapScene(),true);bottom.setVisibility(View.VISIBLE);options.setVisibility(View.GONE);
         panel.setVisibility(View.GONE);choices.setVisibility(View.GONE);guidance.setVisibility(View.VISIBLE);
         trip.setVisibility(View.VISIBLE);fitHud();lastUi=0;
         go.setVisibility(drive?View.GONE:View.VISIBLE);rateButton.setVisibility(sim?View.VISIBLE:View.GONE);simButton.setVisibility(sim?View.VISIBLE:View.GONE);
@@ -676,7 +678,7 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
         guidance.setVisibility(View.GONE);trip.setVisibility(View.GONE);actions.setVisibility(View.GONE);fitHud();simButton.setText("▶ Thử");
         for(int i=0;i<actions.getChildCount();i++)actions.getChildAt(i).setVisibility(View.VISIBLE);
         status.setText("GPS");limit.setText("–");query.clearFocus();query.setText("");
-        track=null;matched=Double.NaN;traceRoute=onRoute=false;
+        scheme.labels(map.getMapScene(),false);track=null;matched=Double.NaN;traceRoute=onRoute=false;
         draw();originFix=pos=lastFix;heading=targetHeading;setFollow(true);camera();
     }
     static double distance(GeoCoordinates a,GeoCoordinates b){
@@ -764,7 +766,7 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
     void vehicle(){
         if(vehicle==null){
             try{
-                vehicle=new MapMarker3D(pos,new MapMarker3DModel("reality_suv.obj","reality_suv.png"),10,RenderSize.Unit.DENSITY_INDEPENDENT_PIXELS);
+                vehicle=new MapMarker3D(pos,new MapMarker3DModel("touring.obj","touring.png"),10,RenderSize.Unit.DENSITY_INDEPENDENT_PIXELS);
                 visibleFix=sim||fresh();vehicle.setOpacity(visibleFix?1:0);vehicle.setDepthCheckEnabled(false);map.getMapScene().addMapMarker3d(vehicle);
             }catch(Exception e){Log.w("EVPure","SUV unavailable");return;}
         }
@@ -807,7 +809,11 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
         if(now-lastUi>250){
             if(vehicle!=null&&visibleFix!=(sim||fresh()))syncRear();
             updateMode();
-            if(!follow&&!loading&&vehicle!=null)sizeVehicle(map.getCamera().getState().distanceToTargetInMeters);
+            if(!loading){
+                double range=map.getCamera().getState().distanceToTargetInMeters;
+                if(!follow&&vehicle!=null)sizeVehicle(range);
+                scheme.labels(map.getMapScene(),drive||sim||range>1700);
+            }
             lastUi=now;
             String speedLabel=(sim?(paused?"0":"50"):fresh()?String.valueOf(Math.round(kph)):"–")+"\nkm/h";
             if(!TextUtils.equals(speed.getText(),speedLabel)){
