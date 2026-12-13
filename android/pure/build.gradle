@@ -1,0 +1,31 @@
+apply plugin: 'com.android.application'
+
+def props = new Properties()
+rootProject.file('local.properties').withInputStream { props.load(it) }
+def rest = rootProject.file('../www/here.local.js').getText('UTF-8') =~ /HERE_API_KEY\s*=\s*['"]([A-Za-z0-9_-]+)['"]/
+if (!rest.find()) throw new GradleException("Missing local HERE web key")
+android {
+    namespace 'com.evcarhud.map3d.pure'
+    compileSdk 34
+    defaultConfig {
+        applicationId "com.evcarhud.map3d.pure"
+        minSdk 24
+        targetSdk 34
+        versionCode 478
+        versionName "4.12.2"
+        [HERE_ACCESS_KEY_ID:props.HERE_ACCESS_KEY_ID,HERE_ACCESS_KEY_SECRET:props.HERE_ACCESS_KEY_SECRET,HERE_WEB:rest.group(1)].each { k,v ->
+            if (!v) throw new GradleException("Missing HERE configuration")
+            buildConfigField 'String',k,groovy.json.JsonOutput.toJson(v)
+        }
+    }
+    buildFeatures { buildConfig true }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+dependencies {
+    implementation files('../app/libs/heresdk-explore-android-4.28.2.0.362203.aar')
+    implementation 'androidx.appcompat:appcompat:1.6.1'
+}
+

@@ -6,3 +6,5 @@ apply from: 'capacitor.settings.gradle'
 
 // Local 6.1.1 Android fork keeps the requested GPS update cadence.
 project(':capacitor-geolocation').projectDir = new File(rootDir, '../vendor/capacitor-geolocation-android')
+
+if (gradle.startParameter.taskNames.any { it.startsWith(':pure:') || it.startsWith('pure:') }) include ':pure'
