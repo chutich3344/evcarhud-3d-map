@@ -32,7 +32,8 @@ public final class GestureProbe extends Instrumentation {
             app.progress=Math.min(120,app.total*.35);
             app.pos=app.along(app.progress);
             app.heading=Drive.direction(app.along(app.progress-2),app.along(app.progress+5));
-            app.zoom=1;app.pitch=74;app.nextSkyCheck=Long.MAX_VALUE;
+            // Apply a user zoom to hold the comparison range through automatic junction focus.
+            app.rememberZoom(app.highway?420:195);app.pitch=74;app.nextSkyCheck=Long.MAX_VALUE;
             app.simButton.setText("▶ Tiếp");
             app.camera();app.nextSkyCheck=Long.MAX_VALUE;
         });
@@ -42,7 +43,7 @@ public final class GestureProbe extends Instrumentation {
             app.heading=221.1;app.targetHeading=221.1;app.zoom=1;app.pitch=74;
             app.camera();app.nextSkyCheck=Long.MAX_VALUE;
         });
-        capture("idle");
+        SystemClock.sleep(600);capture("idle");
         runOnMainSync(()->app.saved("Lịch sử",false));
         waitFor(()->app.points!=null,"recent destination");
         capture("routes");
@@ -58,7 +59,9 @@ public final class GestureProbe extends Instrumentation {
         waitFor(()->!app.loading,"night");
         freeze(1);
         runOnMainSync(()->{app.paused=false;app.manualMode=0;Log.i("EVProbe","benchmark begin");});
+        long cpu=android.os.Process.getElapsedCpuTime(),wall=SystemClock.elapsedRealtime();
         SystemClock.sleep(8500);
+        Log.i("EVProbe","cpuMs="+(android.os.Process.getElapsedCpuTime()-cpu)+" wallMs="+(SystemClock.elapsedRealtime()-wall)+" pssKB="+android.os.Debug.getPss());
         Log.i("EVProbe","benchmark end");
     }
 

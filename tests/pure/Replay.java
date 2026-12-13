@@ -73,6 +73,20 @@ public class Replay {
 
     public static void main(String[] args){
         cameraReplay();
+        check(Track.usable(2000,20,true,true)&&!Track.usable(2600,10,true,true));
+        check(!Track.usable(0,150,false,true)&&!Track.usable(0,0,false,true));
+        check(!Track.usable(-1,8,false,true)&&!Track.usable(5100,8,false,false));
+        check(Track.usable(100,7,false,true));
+        Assistance rules=new Assistance();
+        check(!rules.deviation(0,false,5,false)&&!rules.deviation(900,false,5,false));
+        check(!rules.deviation(1800,true,5,false)&&!rules.deviation(2700,false,5,false));
+        check(!rules.deviation(3800,false,30,false)&&!rules.deviation(4600,false,5,false));
+        check(!rules.deviation(5800,false,5,false)&&rules.deviation(7000,false,5,false));
+        check(!rules.deviation(9000,false,5,false)&&!rules.deviation(12000,false,5,true));
+        check(!rules.speeding(55,0)&&!rules.speeding(60,60)&&rules.speeding(63,60)&&rules.speeding(60,60)&&!rules.speeding(59,60));
+        check(rules.tone(1000)&&!rules.tone(4000)&&rules.tone(7100));
+        check(Assistance.focus(125,false)==0&&Assistance.focus(25,false)>.8&&Assistance.focus(0,true)==1);
+        System.out.println("PASS cache / acquisition / deviation debounce / overspeed / cooldown / approach");
         replay(500);replay(1000);replay(2000);replay(800,1200,1000,900,1100);
         double m=1./111320;
         Track t=new Track(new double[]{0,0,0,100*m},new double[]{0,100*m,100*m,100*m});

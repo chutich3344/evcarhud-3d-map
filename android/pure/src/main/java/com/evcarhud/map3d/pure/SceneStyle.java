@@ -8,8 +8,16 @@ import org.json.JSONObject;
 /** Changes only the HERE scheme. No replacement tiles or road geometry. */
 final class SceneStyle {
     private Boolean compact;
+    private boolean elevated=true;
+    void buildings(MapScene scene,boolean show){
+        if(show==elevated)return;
+        if(show)scene.enableFeatures(Collections.singletonMap(MapFeatures.EXTRUDED_BUILDINGS,MapFeatureModes.EXTRUDED_BUILDINGS_ALL));
+        else scene.disableFeatures(Collections.singletonList(MapFeatures.EXTRUDED_BUILDINGS));
+        elevated=show;
+        Log.i("EVPure","buildings="+show);
+    }
     void apply(MapScene scene, boolean day, boolean moving) {
-        compact=null;
+        compact=null;elevated=true;
         Map<String,String> flags=new HashMap<>();
         flags.put(MapFeatures.EXTRUDED_BUILDINGS,MapFeatureModes.EXTRUDED_BUILDINGS_ALL);
         flags.put(MapFeatures.TRAFFIC_LIGHTS,MapFeatureModes.TRAFFIC_LIGHTS_ALL);
