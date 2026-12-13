@@ -5,3 +5,4 @@
 /android/.gradle/
 /android/**/build/
 /backup-before-*/
+/artifacts/*.apk

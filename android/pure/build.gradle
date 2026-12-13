@@ -11,8 +11,8 @@ android {
         applicationId "com.evcarhud.map3d.pure"
         minSdk 24
         targetSdk 34
-        versionCode 478
-        versionName "4.12.2"
+        versionCode 479
+        versionName "4.12.3"
         [HERE_ACCESS_KEY_ID:props.HERE_ACCESS_KEY_ID,HERE_ACCESS_KEY_SECRET:props.HERE_ACCESS_KEY_SECRET,HERE_WEB:rest.group(1)].each { k,v ->
             if (!v) throw new GradleException("Missing HERE configuration")
             buildConfigField 'String',k,groovy.json.JsonOutput.toJson(v)

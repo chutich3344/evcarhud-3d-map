@@ -45,6 +45,12 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
 
     List<GeoCoordinates> points;
     double[] cumulative;
+    Track track;
+    GeoCoordinates originFix;
+    long motionStart;
+    double motionDuration=500, fromProgress, matched=Double.NaN;
+    float accuracy;
+    boolean onRoute, traceRoute;
     final TreeMap<Integer,String> turns=new TreeMap<>();
     final TreeMap<Integer,Integer> limits=new TreeMap<>();
     static final int NAVY=0xf3101c30, GREEN=0xff24d783;
@@ -247,8 +253,9 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
     void choose(int index){
         selected=index;progress=0;
         Route r=routes.get(index);points=r.getGeometry().vertices;
-        cumulative=new double[points.size()];
-        for(int i=1;i<points.size();i++)cumulative[i]=cumulative[i-1]+distance(points.get(i-1),points.get(i));
+        double[] lat=new double[points.size()],lon=new double[points.size()];
+        for(int i=0;i<lat.length;i++){lat[i]=points.get(i).latitude;lon[i]=points.get(i).longitude;}
+        track=new Track(lat,lon);cumulative=track.metres;
         total=cumulative[points.size()-1];turns.clear();limits.clear();
         int base=0;
         for(Section s:r.getSections()){
@@ -317,8 +324,12 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
     }
     void startGps(){
         if(!fresh()){note("Đang chờ GPS chính xác");return;}
-        sim=paused=false;drive=true;pos=lastFix;heading=targetHeading;active();
-        note("Theo dõi GPS trên tuyến · Explore chưa có dẫn đường từng chặng");
+        sim=paused=false;drive=true;heading=targetHeading;
+        matched=track.match(lastFix.latitude,lastFix.longitude,accuracy,Double.NaN,0);
+        traceRoute=onRoute=Double.isFinite(matched);
+        progress=fromProgress=onRoute?matched:0;
+        originFix=pos=onRoute?along(progress):lastFix;
+        active();
     }
     void clear(){
         generation++;searchId++;drive=sim=paused=false;routes=Collections.emptyList();points=null;destination=null;
@@ -326,7 +337,8 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
         banner.setVisibility(View.GONE);actions.setVisibility(View.GONE);simButton.setText("▶ Thử");
         for(int i=0;i<actions.getChildCount();i++)actions.getChildAt(i).setVisibility(View.VISIBLE);
         status.setText("EVCarHUD  •  HERE Explore");limit.setText("–");query.clearFocus();query.setText("");
-        draw();pos=lastFix;heading=targetHeading;setFollow(true);camera();
+        track=null;matched=Double.NaN;traceRoute=onRoute=false;
+        draw();originFix=pos=lastFix;heading=targetHeading;setFollow(true);camera();
     }
     static double distance(GeoCoordinates a,GeoCoordinates b){
         return Math.hypot((a.longitude-b.longitude)*Math.cos(Math.toRadians(a.latitude)),a.latitude-b.latitude)*111320;
@@ -337,7 +349,7 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
     static double direction(GeoCoordinates a,GeoCoordinates b){
         return (Math.toDegrees(Math.atan2((b.longitude-a.longitude)*Math.cos(Math.toRadians(a.latitude)),b.latitude-a.latitude))+360)%360;
     }
-    int segment(double d){return Math.max(0,Math.min(points.size()-2,-Arrays.binarySearch(cumulative,d+1e-7)-2));}
+    int segment(double d){return track.segment(d);}
     GeoCoordinates along(double d){
         int i=segment(d);
         return mix(points.get(i),points.get(i+1),Math.min(1,Math.max(0,(d-cumulative[i])/Math.max(.001,cumulative[i+1]-cumulative[i]))));
@@ -353,13 +365,26 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
     @Override public void onStatusChanged(String p,int s,Bundle b){}
     @Override public void onLocationChanged(Location l){
         long at=l.getElapsedRealtimeNanos()/1000000,age=SystemClock.elapsedRealtime()-at;
-        if(at<=fixTime||age>5000||l.getAccuracy()>60)return;
+        if(at<=fixTime||age<0||age>=5000||!l.hasAccuracy()||l.getAccuracy()>60)return;
         GeoCoordinates next=new GeoCoordinates(l.getLatitude(),l.getLongitude());
         double moved=lastFix==null?0:distance(lastFix,next);
-        double velocity=l.hasSpeed()?l.getSpeed():moved*1000/Math.max(1,at-fixTime);
+        long interval=at-fixTime;
+        if(lastFix!=null&&!Track.plausible(moved,l.getAccuracy(),interval))return;
+        double velocity=l.hasSpeed()?l.getSpeed():moved*1000/Math.max(1,interval);
         if(lastFix!=null&&velocity<.6&&moved<Math.max(3,l.getAccuracy()))next=lastFix;
         else if(velocity>.6&&l.hasBearing())targetHeading=l.getBearing();
         else if(moved>4)targetHeading=direction(lastFix,next);
+        accuracy=l.getAccuracy();
+        motionStart=SystemClock.elapsedRealtime();motionDuration=Track.duration(interval);
+        originFix=pos;
+        if(drive){
+            boolean local=onRoute&&interval<=5000;
+            matched=track.match(next.latitude,next.longitude,accuracy,local?matched:Double.NaN,velocity*interval/1000.);
+            onRoute=Double.isFinite(matched);
+            traceRoute=local&&onRoute;
+            fromProgress=progress;
+            if(onRoute&&!traceRoute)progress=matched;
+        }
         fixes++;kph=velocity*3.6;lastFix=next;fixTime=at;
         Log.i("EVPure","gps="+fixes+" ageMs="+age+" accuracy="+l.getAccuracy());
         if(!sim&&pos==null){pos=next;heading=targetHeading;if(follow)camera();}
@@ -386,21 +411,27 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
             heading=progress<1?angle:(heading+((angle-heading+540)%360-180)*(1-Math.exp(-dt*12))+360)%360;
             if(progress>=total){paused=true;simButton.setText("Đã đến");}
         }else if(!sim&&fresh()){
-            double f=1-Math.exp(-dt*5);
-            pos=pos==null||distance(pos,lastFix)<.05?lastFix:mix(pos,lastFix,f);
-            heading=(heading+((targetHeading-heading+540)%360-180)*f+360)%360;
+            double f=Track.fraction(now-motionStart,motionDuration);
+            if(drive&&traceRoute){
+                progress=fromProgress+(matched-fromProgress)*f;
+                if(f<1||progress!=fromProgress){pos=along(progress);if(f==1)fromProgress=progress;}
+            }else{
+                GeoCoordinates target=drive&&onRoute?along(matched):lastFix;
+                pos=originFix==null||originFix==target||f==1?target:mix(originFix,target,f);
+            }
+            heading=(heading+((targetHeading-heading+540)%360-180)*(1-Math.exp(-dt*5))+360)%360;
         }
         if(pos!=null&&(previous==null||distance(previous,pos)>.01)){
             previous=pos;vehicle();if(follow)camera();
         }
         if(now-lastUi>250){
             lastUi=now;speed.setText((sim?(paused?"0":"50"):fresh()?String.valueOf(Math.round(kph)):"–")+"\nkm/h");
-            if(sim){
+            if(sim||(drive&&onRoute&&fresh())){
                 int i=segment(progress);var turn=turns.higherEntry(i);var lim=limits.floorEntry(i);
                 limit.setText(lim==null||lim.getValue()==0?"–":lim.getValue().toString());
                 banner.setText(progress>=total?"Đã đến":turn==null?"Theo tuyến HERE":Math.round(cumulative[Math.min(turn.getKey(),cumulative.length-1)]-progress)+" m  •  "+turn.getValue());
-                status.setText(String.format(Locale.US,"Mô phỏng  ·  %.2f km còn lại",(total-progress)/1000));
-            }else if(drive){banner.setText(fresh()?"Theo dõi GPS  •  HERE Explore":"GPS yếu");limit.setText("–");status.setText("Chưa có hướng dẫn từng chặng");}
+                status.setText(String.format(Locale.US,"%s  ·  %.2f km còn lại",sim?"Mô phỏng":"GPS",(total-progress)/1000));
+            }else if(drive){banner.setText(fresh()?"Không khớp tuyến HERE":"GPS yếu");limit.setText("–");status.setText("Tạm dừng chỉ dẫn");}
             else if(routes.isEmpty()&&generation==0)status.setText("EVCarHUD  •  "+(fresh()?"GPS đã sẵn sàng":"Đang chờ GPS"));
         }
         if(dt>0){frames++;frameSum+=dt;worst=Math.max(worst,dt);if(dt>.05)slow++;}
