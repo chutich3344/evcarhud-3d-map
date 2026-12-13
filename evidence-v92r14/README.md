@@ -58,3 +58,12 @@ Các số này không chứng minh 30% cải thiện tổng hợp hoặc FPS đi
 
 ## Chạy trọn tuyến Quận 7
 Mô phỏng 4x đi đến gần cuối tuyến HERE 3,37km, 56 mẫu cách nhau khoảng một giây, chỉ số đoạn tối đa 51/53 rồi ứng dụng kết thúc hành trình. 49 mẫu báo ready và 7 báo loading, 56/56 mẫu không có thông tin số làn trong đường đang dựng. Khoảng cách lớn nhất tới tim đường gần nhất là 4,28m. 0 mẫu nằm ngoài bề rộng ước tính của đường gần nhất và 0 mẫu thiếu ứng viên, nhưng phép đo không xét hướng, tầng hay độ cũ dữ liệu, bề rộng có thể do mặc định. Kết quả không chứng minh xe ở đúng làn hoặc hoàn thành tiêu chí 50%. [Log](q7-full.json).
+
+## Nguyên nhân chu kỳ GPS native và bản vá
+Kiểm tra @capacitor/geolocation 6.1.1 cho thấy Android LocationRequest.Builder được tạo với chu kỳ 10.000ms. Tham số minimumUpdateInterval=950ms tại WebView chỉ đặt giới hạn dưới, không thay đổi chu kỳ yêu cầu chính. Android dumpsys của cùng giả lập ghi yêu cầu cũ 10 giây, sau bản vá ghi 1 giây, độ chính xác cao. [Log Android](native-cadence-system.log).
+
+Bản sao plugin Android 6.1.1 trong vendor giữ giấy phép gốc. Android settings chọn bản sao này, yêu cầu 1–10 giây theo cấu hình, đồng thời giới hạn batching ở cùng chu kỳ. Đây là sửa cấu hình yêu cầu, không bảo đảm hệ điều hành hoặc thiết bị luôn phát fix mỗi giây. GPS 1Hz có thể tăng tiêu thụ pin, chưa đo pin hoặc nhiệt. Manifest chỉ khai báo vị trí foreground, chưa xác nhận định vị khi chạy nền hoặc chế độ tiết kiệm pin.
+
+Trên giả lập, bơm 15 vị trí test provider cách nhau khoảng 1 giây, plugin cũ nhận 15/15 và plugin mới 15/15. Vì mock làm plugin cũ cũng nhận nhanh, phép thử không chứng minh đã giải quyết tình trạng vài giây ngoài thực tế. [Trước](native-cadence-r12.json), [sau](native-cadence-r14.json). GPS test provider khi tắt Wi-Fi và dữ liệu di động vẫn nhận 5 điểm, loại một điểm nhảy và nhận lại vị trí sau mất tín hiệu. Chưa kiểm tra GPS thực. Reroute bằng stub và mô phỏng 1x được thử lại trên APK mới.
+
+Do R13 và R14 chưa vượt các tiêu chí P0, R15 và R16 chưa được triển khai. Video 30 phút chưa hoàn tất, thử bền trước bản GPS native mới mới có 60 giây, chỉ là dữ liệu thăm dò.
