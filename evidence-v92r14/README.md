@@ -75,3 +75,6 @@ Thử Android Home rồi mở lại trong giả lập khi đang chuyển tiếp,
 
 ## Giới hạn phương pháp chấm điểm
 Trọng số bảy hạng mục đã có từ yêu cầu, nhưng thang điểm định lượng thống nhất cho từng hạng mục và ground truth mặt đường chưa được chốt trước khi sửa R13. Vì vậy không tính điểm tổng hợp hay tuyên bố cải thiện 30%. Các phép đo bổ sung về lane và route chỉ là công cụ chẩn đoán, không thay thế đánh giá độc lập. Cần xác lập tập dữ liệu có tham chiếu cùng bộ quy tắc chấm trước vòng phát triển tiếp theo.
+
+## Kiểm thử bền trên APK GPS recovery
+Đã bắt đầu chạy tuyến Quận 7 1x trên giả lập. Một mẫu tại khoảng 30 giây ghi 646 frame RAF, 98 khoảng frame trên 50ms, PSS tiến trình 219.070 KB và mô phỏng đang chạy. Đã dừng khi hạn mức 5 giờ gần ngưỡng checkpoint. Chưa chạy đủ 30 phút, chưa có cơ sở kết luận memory leak, pin hoặc nhiệt. [Log](endurance-gps-recovery.jsonl).
