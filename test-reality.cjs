@@ -13,6 +13,13 @@ const routeBearing=(a,b)=>Math.atan2(...meters(b,a))*180/Math.PI
 const {roads,features}=buildRoads(data)
 assert(roads.length>1000)
 assert(features.every(f=>f.geometry.coordinates.flat(2).every(Number.isFinite)))
+// A strip must not form a bow-tie at a short segment or sharp bend.
+const cross2=(a,b,c)=>(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0])
+const crosses=(a,b,c,d)=>cross2(a,b,c)*cross2(a,b,d)<-.0001&&cross2(c,d,a)*cross2(c,d,b)<-.0001
+for(const f of features.filter(x=>x.properties.kind==='deck')){
+ const p=f.geometry.coordinates[0],q=p.map(v=>meters(v,p[0]))
+ assert(!crosses(q[0],q[1],q[2],q[3])&&!crosses(q[1],q[2],q[3],q[0]),'self-crossing road strip')
+}
 for(const f of features.filter(f=>f.geometry.type==='Polygon')){
  const c=f.geometry.coordinates[0]
  assert.deepEqual(c[0],c.at(-1))
