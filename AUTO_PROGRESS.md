@@ -49,3 +49,10 @@ Bản gốc R14.2 và các bản R14.3, RC1, RC2 vẫn còn trong artifacts. B�
 PASS kiểm tra khôi phục GPS. Mẫu cố ý nằm ngoài tuyến không hiện hướng rẽ. Trên AVD test provider độ chính xác 10 m, 13 mẫu i=0..12 tại (10.77657 - i×0.00010, 106.70121 - i×0.00009) mỗi khoảng 0.9 s. Ảnh artifacts/matched2.png và matched12.png hiển thị xe trên tuyến Lê Thánh Tôn, còn 251 rồi 103 m đến chỗ rẽ, giới hạn 60 km/h. Y/H 9.3%. PSS cuối chuỗi 268304 kB, chưa đo dài hạn. PASS Auto City → Xa lộ khi thử 108 km/h giả lập (artifacts/express.png), range 142.4 → 253.3 → 306.4 m, về City khi chạy chậm. Ngưỡng bật 75 và tắt dưới 62 km/h, dựa vào tốc độ, không xác nhận loại đường.
 
 Mục tiêu ≥30% đạt cho RMSE vận tốc hiển thị trong Replay.java. Không kết luận cải thiện toàn hệ thống 30%. Dừng ở bản debug thử nghiệm. Không dùng kết quả mô phỏng để nghiệm thu lái xe thực tế.
+
+
+## 14/12/2026 · R14.6 Premium Reality · 4.12.6 (482)
+
+- Nhánh `chatgpt/v92r14-6-premium-reality` từ R14.5 `126e86c`. Khởi động GPS `fc875c2`, bố cục `9b172bc`, SUV và HERE Style `6503b5e`, phục hồi tuyến và cảnh báo `d7abdee`.
+- [Bàn giao và giới hạn](HANDOFF_R14.6.md) · [APK kiểm thử cuối](artifacts/HERE-R14.6-482-test.apk) · [6 cặp ảnh](artifacts/R146/EVCarHUD-Compare.html) · [Mô phỏng](artifacts/R146/delivery-simulation.mp4).
+- Máy ảo VF7 đã chạy GPS replay, thử khởi động, tính lại tuyến, điều khiển và chế độ 1×/2×/4×. Khôi phục quyền vị trí giả lập mặc định. Chưa đo điện thoại hoặc xe thật. 14,91 FPS so với 15,13 FPS và P95 tăng lên 94,07 ms. Chưa đủ cơ sở kết luận cải thiện tổng thể 30%.
