@@ -59,6 +59,28 @@ final class Track {
         return Math.max(0, Math.min(1, elapsedMs / durationMs));
     }
 
+    // Hold the last accepted point inside the accuracy radius, not the last jitter sample.
+    static boolean hold(double moved, double accuracy, double speed, boolean hasSpeed) {
+        double radius = Math.max(2, Math.min(6, accuracy * .65));
+        return hasSpeed ? speed < .6 && moved <= Math.max(radius, Math.min(10,accuracy))
+                        : moved <= radius;
+    }
+
+    // Detect slow travel without accepting a single noisy fix as movement.
+    static final class Motion {
+        private double lastCourse = Double.NaN;
+        boolean advance(double step, double bearing, long interval, double accuracy) {
+            if (interval <= 0 || interval > 3000 || accuracy > 15 ||
+                    step < Math.max(.75, accuracy * .22) || step * 1000 / interval < .6) {
+                lastCourse = Double.NaN;
+                return false;
+            }
+            boolean aligned = Math.abs((bearing - lastCourse + 540) % 360 - 180) <= 32;
+            lastCourse = bearing;
+            return aligned;
+        }
+    }
+
     static boolean plausible(double moved, double accuracy, long intervalMs) {
         return intervalMs > 5000 || moved <= 65 * intervalMs / 1000. + Math.max(12, accuracy);
     }

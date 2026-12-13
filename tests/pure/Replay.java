@@ -37,7 +37,42 @@ public class Replay {
         check(gain>=30 && maxLag<=31);
     }
 
+    static void cameraReplay() {
+        FollowController c=new FollowController();
+        c.down();c.release(100);
+        check(!c.due(10000));
+        c.down();c.explore();c.release(11000);
+        check(!c.due(18999));
+        c.down();
+        check(!c.due(30000));
+        c.release(30001);
+        c.extend(37000);
+        check(!c.due(44999)&&c.due(45000));
+        c.begin(45000,10,106,359,50,100,true);
+        check(c.fraction(45000)==0&&c.fraction(45425)==.5&&c.returning());
+        check(FollowController.angle(359,1,.5)==0&&FollowController.angle(1,359,.5)==0);
+        c.down();c.explore();
+        check(!c.returning()&&!c.due(60000));
+        c.release(60001);
+        c.begin(60002,10,106,1,30,100,false);
+        check(c.fraction(60362)==1&&!c.returning()&&!c.due(71000));
+        c.explore();c.release(72000);c.reset();
+        check(!c.due(90000));
+        Track.Motion motion=new Track.Motion();
+        check(!motion.advance(3,221,1050,5));
+        for(int i=0;i<10;i++)check(motion.advance(3,221+i%2,1050,5));
+        check(!motion.advance(.5,221,1000,5));
+        for(int i=0;i<10;i++)check(!motion.advance(2,i%2*180,1000,5));
+        check(!motion.advance(3,359,1000,5)&&motion.advance(3,1,1000,5));
+        check(!motion.advance(40,1,8100,5)&&!motion.advance(3,1,1000,5));
+        check(Track.hold(2,5,2,false)&&Track.hold(4,5,0,true));
+        check(!Track.hold(4,5,4,true)&&!Track.hold(10,5,0,false));
+        check(Track.fraction(8000,Track.duration(1000))==1);
+        System.out.println("PASS touch / hold / interruption / scale timer / wrap / stop jitter / GPS dropout");
+    }
+
     public static void main(String[] args){
+        cameraReplay();
         replay(500);replay(1000);replay(2000);replay(800,1200,1000,900,1100);
         double m=1./111320;
         Track t=new Track(new double[]{0,0,0,100*m},new double[]{0,100*m,100*m,100*m});
