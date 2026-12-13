@@ -1,0 +1,18 @@
+[
+  {
+    "route": 1,
+    "points": 858,
+    "covered": 790,
+    "outside": 68,
+    "noRoad": 0,
+    "nearRoadDistance": 2.07
+  },
+  {
+    "route": 2,
+    "points": 864,
+    "covered": 786,
+    "outside": 75,
+    "noRoad": 3,
+    "nearRoadDistance": 1.85
+  }
+]

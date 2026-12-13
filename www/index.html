@@ -871,6 +871,12 @@
     }
     function setCarPosition(coords, kmh, heading, jumpNow) {
       if (!Array.isArray(coords) || coords.length < 2) return;
+      const frameNow=performance.now(),frameElapsed=frameNow-(motionDebug.renderAt||frameNow);
+      if(!jumpNow&&motionDebug.renderPos&&frameElapsed>=8&&frameElapsed<500){
+        const observed=simDistance(motionDebug.renderPos,coords)*3600/frameElapsed;
+        motionDebug.renderSpeed=observed<=500?observed:null;
+      }else motionDebug.renderSpeed=null;
+      motionDebug.renderAt=frameNow;motionDebug.renderPos=coords.slice();
       currentCarPos = [Number(coords[0]), Number(coords[1])];
       if(Number.isFinite(heading)&&heading>=0)currentHeading=jumpNow?heading:(smoothBearing(currentHeading,heading,isSimulating?.32:.65)+360)%360;
       updateRoadHeight();updateSpeedBubble(coords,kmh);
@@ -909,13 +915,15 @@
       if(distance<0.05 && speed<2){setCarPosition(from,0,currentHeading,false);return;}
       const duration=Math.max(350,Math.min(1200,350+distance*35));
       const h0=currentHeading;
-      gpsMotion={from,to:pos.slice(),start,duration,speed,h0,heading};
+      const route=routesData[selectedRouteIdx];
+      const path=isNavigating&&gpsMatchState==='route-match'&&route?routeForwardPath(route.coords,from,pos,nearestRouteSegment(from),nearestRouteSegment(pos)):null;
+      gpsMotion={from,to:pos.slice(),start,duration,speed,h0,heading,path};
       function step(now){
         gpsMotionFrame=0;
         const m=gpsMotion;if(!m||isSimulating||simRouteRef&&!isNavigating)return;
         const t=Math.min(1,Math.max(0,(now-m.start)/m.duration));
         const eased=t*t*(3-2*t);
-        const pt=[m.from[0]+(m.to[0]-m.from[0])*eased,m.from[1]+(m.to[1]-m.from[1])*eased];
+        const pt=m.path?routePathPosition(m.path,eased):[m.from[0]+(m.to[0]-m.from[0])*eased,m.from[1]+(m.to[1]-m.from[1])*eased];
         setCarPosition(pt,m.speed,smoothBearing(m.h0,m.heading,eased),false);
         if(t<1)gpsMotionFrame=requestAnimationFrame(step);else gpsMotion=null;
       }
@@ -928,7 +936,7 @@
     motionOverlay.style.cssText='position:fixed;z-index:9999;top:70px;left:8px;background:#101827e8;color:white;padding:6px;font:11px monospace;pointer-events:none;white-space:pre';document.body.appendChild(motionOverlay);
     document.getElementById('motion-debug-toggle').addEventListener('change',e=>{motionOverlay.hidden=!e.target.checked;motionDebug.lastFrame=0;if(e.target.checked)requestAnimationFrame(debugFrame);});
     function debugFrame(t){if(motionOverlay.hidden){motionDebug.lastFrame=0;return;}if(motionDebug.lastFrame){const dt=t-motionDebug.lastFrame;motionDebug.frameMs=dt;motionDebug.fps=1000/dt;if(dt>50)motionDebug.dropped++;}motionDebug.lastFrame=t;requestAnimationFrame(debugFrame)}
-    setInterval(()=>{if(motionOverlay.hidden)return;const m=nearestRouteSegment(currentCarPos);motionOverlay.textContent=`GPS ${motionDebug.hz===null?'--':motionDebug.hz.toFixed(2)} Hz  age ${lastGpsTime?((Date.now()-lastGpsTime)/1000).toFixed(1):'--'} s  acc ${motionDebug.accuracy??'--'} m\nlatency ${motionDebug.latency??'--'} ms  FPS ${motionDebug.fps?.toFixed(1)??'--'}  frame ${motionDebug.frameMs?.toFixed(1)??'--'} ms\nlong frames ${motionDebug.dropped}  heading ${currentHeading.toFixed(0)}°  GPS ${lastRealSpeed.toFixed(1)} km/h\nroute error ${m?m.distance.toFixed(1):'--'} m  ${gpsMatchState}  roads ${activeWays.length}  tiles ${roadLoadState}\nRAM / nhiệt độ: không hỗ trợ`;},500);
+    setInterval(()=>{if(motionOverlay.hidden)return;const m=nearestRouteSegment(currentCarPos);motionOverlay.textContent=`GPS ${motionDebug.hz===null?'--':motionDebug.hz.toFixed(2)} Hz  age ${lastGpsTime?((Date.now()-lastGpsTime)/1000).toFixed(1):'--'} s  acc ${motionDebug.accuracy??'--'} m\nGPS latency ${motionDebug.latency??'--'} ms  RAF ${motionDebug.fps?.toFixed(1)??'--'}  frame ${motionDebug.frameMs?.toFixed(1)??'--'} ms\nframes >50ms ${motionDebug.dropped}  heading ${currentHeading.toFixed(0)}°  GPS ${lastRealSpeed.toFixed(1)} / hiển thị ${performance.now()-motionDebug.renderAt<1500?motionDebug.renderSpeed?.toFixed(1)??'--':'--'} km/h\nroute error ${m?m.distance.toFixed(1):'--'} m  ${gpsMatchState}  roads ${activeWays.length}  tiles ${roadLoadState}  lane tags ${r7Roads.filter(r=>r.known).length}/${r7Roads.length}\nRAM / nhiệt độ: không hỗ trợ`;},500);
     let gpsMatchState='no-fix';
     let lastGpsTime = 0, lastRealSpeed = 0, lastRealPos=null, lastRealHeading=0, gpsStarting = false, gpsWatchActive = false;
     let gpsWatchId=null, gpsWatchKind=null, gpsWatchStarted=0, gpsRecovering=false, gpsRetryDelay=20000;

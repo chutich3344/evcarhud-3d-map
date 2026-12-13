@@ -23,3 +23,15 @@ Giới hạn bán kính gắn GPS vào tuyến còn tối đa 6m, yêu cầu đa
 Ba fix tổng hợp lệch khoảng 109m được đánh dấu raw-uncertain. Lần thứ ba kích hoạt tính lại tuyến từ tọa độ GPS, hàm routing được thay bằng stub nên chưa kiểm thử mạng HERE. [Log](offroute.json). Kiểm thử nội suy GPS trực tiếp trong WebView 19 frame, heading 359 qua 1 độ, một cập nhật khi đứng yên. [Log](gps-motion-final.json).
 
 Mẫu cuối có 191 cập nhật trên 191 frame, p95 khoảng cập nhật 81,8ms, số frame dài hơn 50ms 54/190. So với R12 68/168, tỷ lệ giảm khoảng 29,8%, chưa đạt 30%, các mẫu đều ngắn và có thể dao động. [Mẫu](r14-match-motion.json).
+
+## Hình học HERE và phép đo đối chiếu bổ sung
+Bản kế tiếp giữ nguyên toàn bộ đỉnh route HERE, không chiếu tuyến sang tim OSM hoặc bo góc khi chưa có biên đường xác thực. Khi GPS đã match tin cậy và điểm trước/sau cùng một đoạn đi tới ngắn, nội suy đi qua các đỉnh HERE để hạn chế cắt góc. Unit test kiểm tra rẽ 90 độ và từ chối đoạn ngược chiều. Khi không đủ điều kiện, nội suy theo đường thẳng giữa hai fix, vẫn có thể không theo mặt đường.
+
+Tập hai tuyến HERE được lấy mẫu gần 5m và so với bề rộng đường OSM ước tính gần nhất, có xét hướng. R12 có 68/858 và 75/864 điểm ngoài bề rộng, bản giữ HERE có 129/855 và 136/861. Khoảng cách trung bình tới tim OSM ước tính tăng từ 2,07 lên 3,02m và 1,85 lên 2,79m. R12 đã chiếu tuyến về tim OSM, do đó phép đo thiên về R12. Bề rộng OSM nhiều nơi là ước tính, dữ liệu này không phải khảo sát mặt đường hay ground truth làn, không thể suy ra phiên bản nào đúng thực địa. Đây là cảnh báo lệch hình học chưa được giải quyết, không đạt mục tiêu giảm 50%.
+
+Phép đếm giao cắt hình học nghiêm ngặt giữa các đoạn vạch của những đường khác nhau, cùng tầng, trên 12 vùng OSM đóng gói đều bằng 0 ở cả R12 lẫn R14. Chỉ số này bỏ sót tiếp xúc đầu mút, chồng gần nhau, lỗi trong cùng một way, tile ngoài corridor và các lỗi hiển thị. Không có mẫu lỗi dương tính để chứng minh giảm 70%.
+
+Ảnh cùng góc của bản giữ HERE [R12](r12-fixed.png), [R14](r14-here-fixed.png). Video bản trước phần sửa telemetry [R14](r14-here-video.mp4). GPS dự đoán ngắn hạn chưa triển khai, chưa có dữ liệu đo GPS thực, số frame khựng thay đổi nhiều giữa các lần chạy.
+
+## APK checkpoint giữ HERE sau hiệu chỉnh debug
+Kết quả trên APK cuối, 183 cập nhật xe / 183 frame trong mẫu mô phỏng 1x. Khoảng frame trung bình 55,2ms, p95 83,2ms, 67/182 khoảng frame trên 50ms, so với R12 68/168. Tỷ lệ giảm khoảng 9%, chưa đạt giảm 30%. Đây là một phép đo 10 giây trên giả lập SwiftShader. GPS nội suy và đi sai tuyến bằng dữ liệu tổng hợp chạy lại trên APK này. [Log frame](r14-saved-motion.json), [log GPS](gps-motion-saved.json), [log reroute](offroute-saved.json).

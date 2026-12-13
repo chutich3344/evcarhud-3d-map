@@ -45,6 +45,27 @@ function gpsSnapSafe(query,point,routePoint,heading,accuracy){
   query(routePoint,({r},d)=>{if(r===road&&d<=r.width/2+1){routeOnRoad=true;return true}})
   return routeOnRoad
 }
+// Follow known HERE vertices only when both ends lie on a short, forward run.
+function routeForwardPath(coords,from,to,start,end){
+  if(!start||!end||start.distance>1||end.distance>1||end.index<start.index||end.index-start.index>4)return null
+  const a=coords[start.index],b=coords[start.index+1],c=coords[end.index],d=coords[end.index+1]
+  if(!a||!b||!c||!d)return null
+  if(start.index===end.index&&simDistance(a,start.point)>simDistance(c,end.point)+.1)return null
+  const points=[from,...coords.slice(start.index+1,end.index+1),to],lengths=[]
+  let total=0
+  for(let i=1;i<points.length;i++){const n=simDistance(points[i-1],points[i]);lengths.push(n);total+=n}
+  if(total>100||total>Math.max(8,simDistance(from,to)*3))return null
+  return {points,lengths,total}
+}
+function routePathPosition(path,t){
+  let distance=path.total*Math.max(0,Math.min(1,t))
+  for(let i=0;i<path.lengths.length;i++){
+    const n=path.lengths[i]
+    if(distance<=n||i===path.lengths.length-1)return lerpPoint(path.points[i],path.points[i+1],n?Math.min(1,distance/n):1)
+    distance-=n
+  }
+  return path.points.at(-1)
+}
 // Stop paint inside another carriageway of the same grade. Never cut a
 // ground street at a crossing whose only other participant is elevated.
 function clipStripe(coords,road,query,emit){

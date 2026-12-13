@@ -1,6 +1,6 @@
 const vm=require('node:vm'),fs=require('node:fs'),assert=require('node:assert/strict');
 const ctx=vm.createContext({fetch:async()=>({json:async()=>[]}),console,assert});
-vm.runInContext(fs.readFileSync('www/reality.js','utf8'),ctx);
+vm.runInContext(fs.readFileSync('www/geometry9.js','utf8')+'\n'+fs.readFileSync('www/reality.js','utf8'),ctx);
 vm.runInContext(`
 const qualityPenalty=0,driveCameraActive=()=>true;
 const routeBearing=(a,b)=>(Math.atan2((b[0]-a[0])*Math.cos(a[1]*Math.PI/180),b[1]-a[1])*180/Math.PI+360)%360;
@@ -13,4 +13,12 @@ let w=nearbyWays([106.0005,10]);assert.equal(w.length,2);assert.equal(w[0].id,1)
 roadCenter=[106.001,10];
 const turn={coords:[[106,10],[106.001,10],[106.001,10.001]],spans:[]};
 assert(routeCurve(turn).line.some(p=>p[0]===106.001&&p[1]===10));
+assert.deepEqual(routeCurve(turn).line,turn.coords);
+const p=routeCurve(turn).position(0,.5);
+assert(Math.abs(p[0]-106.0005)<1e-10&&p[1]===10);
+const start={index:0,distance:0,point:[106.0008,10]},end={index:1,distance:0,point:[106.001,10.0002]};
+const path=routeForwardPath(turn.coords,start.point,end.point,start,end);
+assert(path);const corner=routePathPosition(path,simDistance(start.point,turn.coords[1])/path.total);
+assert(Math.abs(corner[0]-106.001)<1e-9&&Math.abs(corner[1]-10)<1e-9);
+assert.equal(routeForwardPath(turn.coords,end.point,start.point,end,start),null);
 `,ctx);console.log('Road coverage and duplicate checks passed');

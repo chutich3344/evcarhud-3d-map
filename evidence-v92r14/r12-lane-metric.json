@@ -1,0 +1,74 @@
+[
+  {
+    "site": "mai",
+    "ways": 55,
+    "markingSegments": 714,
+    "crossings": 0
+  },
+  {
+    "site": "xl",
+    "ways": 106,
+    "markingSegments": 864,
+    "crossings": 0
+  },
+  {
+    "site": "ga",
+    "ways": 109,
+    "markingSegments": 852,
+    "crossings": 0
+  },
+  {
+    "site": "cau",
+    "ways": 65,
+    "markingSegments": 441,
+    "crossings": 0
+  },
+  {
+    "site": "hangXanh",
+    "ways": 236,
+    "markingSegments": 2160,
+    "crossings": 0
+  },
+  {
+    "site": "danChu",
+    "ways": 134,
+    "markingSegments": 1341,
+    "crossings": 0
+  },
+  {
+    "site": "curve0",
+    "ways": 156,
+    "markingSegments": 1188,
+    "crossings": 0
+  },
+  {
+    "site": "curve1",
+    "ways": 150,
+    "markingSegments": 1107,
+    "crossings": 0
+  },
+  {
+    "site": "curve2",
+    "ways": 144,
+    "markingSegments": 1226,
+    "crossings": 0
+  },
+  {
+    "site": "curve3",
+    "ways": 136,
+    "markingSegments": 1435,
+    "crossings": 0
+  },
+  {
+    "site": "curve4",
+    "ways": 128,
+    "markingSegments": 1483,
+    "crossings": 0
+  },
+  {
+    "site": "curve5",
+    "ways": 96,
+    "markingSegments": 1275,
+    "crossings": 0
+  }
+]

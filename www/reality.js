@@ -161,20 +161,11 @@ function matchPoint(p,bearing,name,level){
   return best
 }
 const displayCache=new WeakMap()
+// The HERE polyline remains authoritative. OSM centrelines do not identify
+// the vehicle lane, so projecting the route can cross a median or shift roads.
 function displayRoute(r){
   if(displayCache.get(r)?.epoch===roadEpoch)return displayCache.get(r).points
-  let span=0
-  const points=r.coords.map((p,i,c)=>{
-    if(!i||i===c.length-1)return p
-    while(r.spans?.[span+1]?.start<=i)span++
-    const s=r.spans?.[span],a=routeBearing(c[i-1],p),b=routeBearing(p,c[i+1])
-    if(Math.cos((a-b)*Math.PI/180)<.96)return p
-    if(s?.tunnel)return p
-    const hit=matchPoint(p,b,s?.name,s?.bridge)
-    return hit&&hit.d<(s?.name?3.6:1.6)?hit.q:p
-  })
-  alignRuns(r,points)
-  for(const s of r.spans||[])matchBridgeSpan(r,s,points)
+  const points=r.coords.map(p=>p.slice())
   displayCache.set(r,{epoch:roadEpoch,points})
   return points
 }
@@ -604,27 +595,10 @@ function treeExclusion(local){
 function routeCurve(r){
   const points=displayRoute(r),cache=displayCache.get(r)
   if(cache.curve)return cache.curve
-  const corners=new Map(),line=[],indices=[]
-  for(let i=0;i<points.length;i++){
-    const p=points[i]
-    if(!i||i===points.length-1||!roadCenter||simDistance(p,roadCenter)>850){line.push(p);indices.push(i);continue}
-    const a=points[i-1],b=points[i+1],u=simDistance(a,p),v=simDistance(p,b)
-    const dot=Math.cos((routeBearing(a,p)-routeBearing(p,b))*Math.PI/180)
-    // Preserve sharp HERE maneuvers. Rounding a junction corner can cross
-    // a curb or median when lane geometry is unknown.
-    if(u<2||v<2||dot<.8||dot>.99995){line.push(p);indices.push(i);continue}
-    // Midpoint deviation is half the trim distance times sin(turn/2), at most 0.85 m.
-    const trim=Math.min(21,.48*u,.48*v,(dot<.7?1.25:1.7)/Math.sqrt((1-dot)/2))
-    const l=lerpPoint(p,a,trim/u),h=lerpPoint(p,b,trim/v)
-    const at=t=>lerpPoint(lerpPoint(l,p,t),lerpPoint(p,h,t),t)
-    corners.set(i,{left:trim/u,right:trim/v,at})
-    for(let j=0;j<=6;j++){line.push(at(j/6));indices.push(j<3?i-1:i)}
-  }
-  cache.curve={line,indices,position(i,t){
-    const start=corners.get(i),end=corners.get(i+1)
-    if(start&&t<start.right)return start.at(.5+.5*t/start.right)
-    if(end&&1-t<end.left)return end.at(.5-.5*(1-t)/end.left)
-    return lerpPoint(points[i],points[i+1],t)
+  // Without surveyed road boundaries even a small corner fillet can cross a
+  // curb. Keep HERE vertices and interpolate only along their own segments.
+  cache.curve={line:points,indices:points.map((_,i)=>i),position(i,t){
+    return lerpPoint(points[i],points[Math.min(i+1,points.length-1)],Math.max(0,Math.min(1,t)))
   }}
   return cache.curve
 }
