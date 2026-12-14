@@ -21,6 +21,11 @@ final class Glyph extends Drawable {
     @Override public void draw(Canvas c){
         Rect b=getBounds();c.save();c.translate(b.left,b.top);c.scale(b.width()/24f,b.height()/24f);
         switch(name){
+            case "satellite":
+                c.rotate(-42,12,12);c.drawRect(9,7,15,15,ink);
+                c.drawRect(2,9,7,13,ink);c.drawRect(17,9,22,13,ink);
+                line(c,7,11,9,11);line(c,15,11,17,11);
+                c.drawArc(8,13,16,19,35,110,false,ink);c.drawArc(5,12,19,22,45,90,false,ink);break;
             case "layers":
                 line(c,2,8,12,3,22,8,12,13,2,8);line(c,2,12,12,17,22,12);line(c,2,16,12,21,22,16);break;
             case "search": c.drawCircle(10,10,6.5f,ink);line(c,15,15,21,21);break;

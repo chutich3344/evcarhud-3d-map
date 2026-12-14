@@ -56,3 +56,7 @@ Mục tiêu ≥30% đạt cho RMSE vận tốc hiển thị trong Replay.java. K
 - Nhánh `chatgpt/v92r14-6-premium-reality` từ R14.5 `126e86c`. Khởi động GPS `fc875c2`, bố cục `9b172bc`, SUV và HERE Style `6503b5e`, phục hồi tuyến và cảnh báo `d7abdee`.
 - [Bàn giao và giới hạn](HANDOFF_R14.6.md) · [APK kiểm thử cuối](artifacts/HERE-R14.6-482-test.apk) · [6 cặp ảnh](artifacts/R146/EVCarHUD-Compare.html) · [Mô phỏng](artifacts/R146/delivery-simulation.mp4).
 - Máy ảo VF7 đã chạy GPS replay, thử khởi động, tính lại tuyến, điều khiển và chế độ 1×/2×/4×. Khôi phục quyền vị trí giả lập mặc định. Chưa đo điện thoại hoặc xe thật. 14,91 FPS so với 15,13 FPS và P95 tăng lên 94,07 ms. Chưa đủ cơ sở kết luận cải thiện tổng thể 30%.
+
+## R14.7 · Camera FSD, tuyến cyan và trạng thái GPS
+
+[Bàn giao](HANDOFF_R14.7.md) · [APK](artifacts/HERE-R14.7-483-test.apk) · [Ảnh](artifacts/R147/Compare.html) · VF7 13.11 FPS. Chưa nghiệm thu điện thoại.

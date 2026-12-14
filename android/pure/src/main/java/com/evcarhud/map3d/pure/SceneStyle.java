@@ -36,6 +36,12 @@ final class SceneStyle {
             defs.put("ExtrudedBuilding.Outline.Color",day?"#91a6bb":"#192e43");
             defs.put("Building.Color",day?"#d3dfe9":"#22394d");
             defs.put("General.Labels.Scale.Factor",.94);
+            defs.put("Traffic.Flow.Free.Color","#22bf66");
+            defs.put("Traffic.Flow.Minor.Color","#ffc338");
+            defs.put("Traffic.Flow.Slow.Color","#ff9b22");
+            defs.put("Traffic.Flow.Queuing.Color","#fa3838");
+            defs.put("Traffic.Flow.Stationary.Color","#ac1226");
+            defs.put("Traffic.Flow.Blocking.Color","#82071d");
             Style custom=JsonStyleFactory.createFromString(new JSONObject().put("definitions",defs).toString());
             scene.getStyle().update(custom);
             Log.i("EVPure","HERE style applied day="+day);

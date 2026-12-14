@@ -13,6 +13,8 @@ final class FollowController {
         released = returning = -1;
     }
 
+    boolean touching(){return touching;}
+
     void down() { touching = true; }
 
     void explore() {

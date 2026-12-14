@@ -12,7 +12,14 @@ public final class GestureProbe extends Instrumentation {
     Drive app;
     boolean comparison;
     void capture(String label) throws Exception {
-        SystemClock.sleep(1800);
+        // Lock the comparison principal point to the R14.6 baseline. Production FSD is filmed separately.
+        runOnMainSync(()->{
+            if(!app.sim)return;
+            app.principalY=.67;
+            app.map.getCamera().setPrincipalPoint(new com.here.sdk.core.Point2D(app.map.getWidth()*.5,app.map.getHeight()*.67));
+            app.syncRear();
+        });
+        SystemClock.sleep(1450);
         runOnMainSync(()->{
             var c=app.map.getCamera().getState();
             Log.i("EVProbe",String.format(java.util.Locale.ROOT,
@@ -55,6 +62,12 @@ public final class GestureProbe extends Instrumentation {
         runOnMainSync(()->{app.tilt.performClick();app.theme.performClick();});
         waitFor(()->!app.loading,"day");
         freeze(1);capture("day");
+        freeze(2);capture("day-highway");
+        runOnMainSync(()->app.tilt.performClick());
+        capture("day-2d");
+        runOnMainSync(()->{app.tilt.performClick();app.trafficButton.performClick();});
+        freeze(1);capture("traffic");
+        runOnMainSync(()->app.trafficButton.performClick());
         runOnMainSync(()->app.theme.performClick());
         waitFor(()->!app.loading,"night");
         freeze(1);
