@@ -1,0 +1,31 @@
+// R16 prototype: HERE Explore map + Google Filament PBR overlay. Separate app id, never shipped as the main APK.
+apply plugin: 'com.android.application'
+
+def props = new Properties()
+rootProject.file('local.properties').withInputStream { props.load(it) }
+android {
+    namespace 'com.evcarhud.map3d.fila'
+    compileSdk 34
+    defaultConfig {
+        applicationId "com.evcarhud.map3d.fila"
+        minSdk 24
+        targetSdk 34
+        versionCode 1
+        versionName "R16-proto"
+        [HERE_ACCESS_KEY_ID:props.HERE_ACCESS_KEY_ID,HERE_ACCESS_KEY_SECRET:props.HERE_ACCESS_KEY_SECRET].each { k,v ->
+            if (!v) throw new GradleException("Missing HERE configuration")
+            buildConfigField 'String',k,groovy.json.JsonOutput.toJson(v)
+        }
+    }
+    buildFeatures { buildConfig true }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    androidResources { noCompress 'glb' }
+}
+dependencies {
+    implementation files('../app/libs/heresdk-explore-android-4.28.2.0.362203.aar')
+    implementation 'com.google.android.filament:filament-android:1.74.1'
+    implementation 'com.google.android.filament:gltfio-android:1.74.1'
+}

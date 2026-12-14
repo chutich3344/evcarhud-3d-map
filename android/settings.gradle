@@ -8,3 +8,4 @@ apply from: 'capacitor.settings.gradle'
 project(':capacitor-geolocation').projectDir = new File(rootDir, '../vendor/capacitor-geolocation-android')
 
 if (gradle.startParameter.taskNames.any { it.startsWith(':pure:') || it.startsWith('pure:') }) include ':pure'
+if (gradle.startParameter.taskNames.any { it.startsWith(':fila:') }) include ':fila'

@@ -27,7 +27,32 @@ final class SuvProjection {
 
     static double[] unit(double x,double y,double z){double l=Math.sqrt(x*x+y*y+z*z);return new double[]{x/l,y/l,z/l};}
 
+    /** R16: PBR body layers baked by the Filament prototype (android/fila, Bake.java) with the same
+     * projection at 512 px. The runtime only adds the contact shadow and night halo, no 3D engine. */
+    static final String[] BAKED={"suv_pbr_day.png","suv_pbr_night.png"};
+    boolean baked;
+
     Bitmap[] render(AssetManager assets) throws IOException {
+        try{
+            Bitmap[] out=new Bitmap[2];
+            for(int v=0;v<2;v++){
+                Bitmap b;
+                try(InputStream in=assets.open(BAKED[v])){b=BitmapFactory.decodeStream(in);}
+                if(b==null||b.getWidth()!=W||b.getHeight()!=W)throw new IOException("bad bake "+BAKED[v]);
+                b.getPixels(pixels,0,W,0,0,W,W);b.recycle();
+                Arrays.fill(lamp,true);
+                out[v]=compose(v==1);
+            }
+            baked=true;
+            return out;
+        }catch(IOException e){
+            android.util.Log.w("EVPure","suv bake unavailable, software raster: "+e.getMessage());
+        }
+        return raster(assets);
+    }
+
+    Bitmap[] raster(AssetManager assets) throws IOException {
+        Arrays.fill(lamp,false);Arrays.fill(pixels,0);
         Arrays.fill(depth,Double.NEGATIVE_INFINITY);
         try (InputStream texture=assets.open("touring.png");
              BufferedReader model=new BufferedReader(new InputStreamReader(assets.open("touring.obj"),"UTF-8"))) {

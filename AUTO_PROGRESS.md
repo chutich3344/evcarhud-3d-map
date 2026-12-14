@@ -72,3 +72,7 @@ Mục tiêu ≥30% đạt cho RMSE vận tốc hiển thị trong Replay.java. K
 ## R15.0 · Premium Experience Integration · 4.13.0 (486)
 
 [Bàn giao](HANDOFF_R15.0.md) · [APK](artifacts/HERE-R15.0-486-test.apk) · [So sánh R14.7/R15.0](artifacts/R150/Compare.html). Menu cài đặt có icon, đồng bộ cyan cho dẫn đường, sửa logo HERE bị dock che trên màn hình điện thoại, sửa icon GPS “Mất” trên màn hình chờ. Hồi quy: touch 12/12, sự kiện 3/3, lệch tuyến GPS 5/5, GPS Status, NavEvents 26/26, Replay PASS. Tổng thể R14.7 → R15.0: 12,73 → 15,93 FPS (+25%), P95 109 → 83 ms. Vẫn FAIL 30 FPS trên máy ảo; điện thoại/xe thật NOT TESTED. Lộ trình R14.7–R15.0 xong trên emulator, chờ thử thực địa.
+
+## R16.0 · Advanced Reality Engine · 4.14.0 (487)
+
+[Bàn giao](HANDOFF_R16.0.md) · [APK](artifacts/HERE-R16.0-487-test.apk) · [Nghiên cứu](docs/R16_REALITY_ENGINE_RESEARCH.md). Prototype Filament riêng (`android/fila`) chứng minh runtime Filament tốn CPU/RAM và không có depth HERE → giữ HERE renderer. SUV PBR bake bằng Filament đưa vào app, chi phí runtime 0. A/B R15.0 → R16.0 không suy giảm (emulator `-gpu host`, trần 40 FPS). Điện thoại NOT TESTED. Từ đây có AGENTS.md/CLAUDE.md chung cho Codex và Claude.

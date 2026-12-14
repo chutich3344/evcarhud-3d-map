@@ -174,7 +174,8 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
         root.addView(rear,new FrameLayout.LayoutParams(dp(86),dp(86)));
         network.execute(()->{
             try{
-                var bitmaps=new SuvProjection().render(getAssets());
+                SuvProjection projection=new SuvProjection();var bitmaps=projection.render(getAssets());
+                Log.i("EVPure","suv baked="+projection.baked);
                 ui.post(()->{if(!isDestroyed()){suv=bitmaps;rearImage();syncRear();}});
             }catch(Exception ignored){Log.w("EVPure","Using HERE marker only");}
         });
