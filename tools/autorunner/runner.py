@@ -1065,7 +1065,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--repo", default=str(DEFAULT_REPO))
     ap.add_argument("--config")
     sub = ap.add_subparsers(dest="cmd", required=True)
-    for n in ("tick", "status", "publish", "probe-agents", "install-hooks", "resume", "release", "start", "stop"):
+    for n in ("tick", "poll", "status", "publish", "probe-agents", "install-hooks", "resume", "release", "start", "stop"):
         sub.add_parser(n)
     a = sub.add_parser("accept"); a.add_argument("version"); a.add_argument("--task")
     h = sub.add_parser("hold"); h.add_argument("reason", nargs="+")
@@ -1083,6 +1083,8 @@ def main(argv: list[str] | None = None) -> int:
         info = r.lock_info()
         r.write_status("đang chạy " + info["agent"] if info.get("agent") and pid_alive(info.get("pid")) else "trạng thái")
         print((r.home / "STATUS.md").read_text(encoding="utf-8"))
+    elif args.cmd == "poll":
+        print("\n".join(r.bridge.poll(force=True)) or "không có sự kiện mới")
     elif args.cmd == "publish":
         if not r.lock():
             print("busy"); return 1

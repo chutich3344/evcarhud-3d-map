@@ -161,13 +161,13 @@ class Bridge:
             last = d.get("last_poll", 0)
             if not force and time.time() - last < self.cfg.get("poll_minutes", 10) * 60 - 30:
                 return []
-            d["last_poll"] = time.time()
             ok, why = self.gh.ready()
-            if not ok:
+            if not ok:  # không tính là đã kiểm tra: vòng sau thử lại ngay
                 if d.get("last_error") != why:
                     self.log(f"bridge: {why}", "WARN")
                 d["last_error"] = why
                 return []
+            d["last_poll"] = time.time()
             d["last_error"] = None
             if not d.get("labels_ok"):
                 self.gh.ensure_labels()
