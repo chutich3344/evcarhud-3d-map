@@ -45,10 +45,13 @@ def sf(out, name):
 
 def runprobe(mode, out, prefix):
     out.mkdir(parents=True, exist_ok=True)
+    if mode == 'soak':
+        adb('logcat', '-G', '8M')
     adb('logcat', '-c')
     runner = batch('shell', 'am', 'instrument', '-w', *(['-e', 'compare', 'yes'] if mode == 'compare' else []),
                    *(['-e', 'events', 'yes'] if mode == 'events' else []),
                    *(['-e', 'reroute', 'yes'] if mode == 'reroute' else []),
+                   *(['-e', 'soak', os.environ.get('SOAK_MIN', '10')] if mode == 'soak' else []),
                    *(['-e', 'shadows', 'yes'] if SHADOWS else []),
                    PKG + '.test/' + PKG + '.GestureProbe')
     time.sleep(1)
@@ -84,13 +87,13 @@ def runprobe(mode, out, prefix):
                 [x for x in mem.splitlines() if 'TOTAL PSS' in x] + [x for x in cpu.splitlines() if PKG + ':' in x]))
             time.sleep(1.25)
             sf(out, prefix + '-motion')
-    r = runner.communicate(timeout=120)[0].decode('utf8', 'replace')
+    r = runner.communicate(timeout=120 + (float(os.environ.get('SOAK_MIN', '10')) * 60 if mode == 'soak' else 0))[0].decode('utf8', 'replace')
     print(r[-250:])
     lines = dump()
     (out / (prefix + '.log')).write_text(lines, encoding='utf8')
     print('\n'.join(x for x in lines.splitlines() if 'EVProbe' in x or 'camera return' in x or 'FATAL EXCEPTION' in x)[-2500:])
     if mode in ('events', 'reroute'):
-        for name in ['pulse', 'pulse2', 'congestion', 'arrive', 'reroute', 'rerouted']:
+        for name in ['pulse', 'pulse2', 'congestion', 'arrow', 'arrow2', 'arrive', 'reroute', 'rerouted']:
             data = adb('exec-out', 'run-as', PKG, 'cat', 'files/compare-' + name + '.png')
             if data.startswith(b'\x89PNG'):
                 (out / (prefix + '-' + name + '.png')).write_bytes(data)
@@ -148,7 +151,11 @@ def gps(out, prefix):
     it = iter(seq)
     ok = all(any(v == w for v in it) for w in want)
     print('PASS' if ok else 'FAIL', 'gps status sequence searching/good/weak/lost/good:', seq)
-    return ok
+    # R17: visible notices. At least one warning (weak or lost) and a recovery after it.
+    ev = [int(l.split('event=gps state=')[1].split()[0]) for l in lines.splitlines() if 'event=gps state=' in l]
+    notice = any(v >= 2 for v in ev) and any(v == 1 for v in ev[[i for i, v in enumerate(ev) if v >= 2][0]:]) if ev else False
+    print('PASS' if notice else 'FAIL', 'gps notices (warning then recovery):', ev)
+    return ok and notice
 
 
 if __name__ == '__main__':

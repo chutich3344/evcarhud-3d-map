@@ -76,6 +76,14 @@ final class SatellitePanel extends GnssStatus.Callback {
                 badge.announceForAccessibility(message[state]);
             }
             Log.i("EVPure","gpsStatus="+state+" age="+(fix?age:-1)+" accuracy="+a.accuracy+" used="+(recent?used:-1));
+            // R17: visible notice on the map (never in simulation, never on the waiting screen).
+            if(!a.sim&&a.curtain.getVisibility()!=View.VISIBLE){
+                int event=a.nav.gps(old,state,now);
+                if(event==2)a.announce("GPS yếu  ·  ±"+Math.round(a.accuracy)+" m  ·  Vị trí có thể lệch",true);
+                else if(event==3)a.announce("Mất GPS  ·  Đang dùng vị trí cuối",true);
+                else if(event==1)a.announce("✓  Đã khôi phục GPS",false);
+                if(event!=0)Log.i("EVPure","event=gps state="+state);
+            }
         }
         if(details.getVisibility()!=View.VISIBLE)return;
         String time=fix?android.text.format.DateFormat.format("HH:mm:ss",System.currentTimeMillis()-age)+" ("+age/1000+" s)":"—";

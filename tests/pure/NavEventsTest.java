@@ -51,6 +51,18 @@ public final class NavEventsTest {
         check(e.incident(incidents,0,false,0)==0&&e.incident(incidents,10,false,100000)==-1,"incident once");
         check(e.arrive(true)&&!e.arrive(true),"arrival once");
         check(NavEvents.fresh(1000,1000+14*60_000L)&&!NavEvents.fresh(1000,1000+16*60_000L)&&!NavEvents.fresh(0,5),"traffic snapshot expires after 15 min");
+        // R17 GPS signal: warn on degradation with cooldown, recover only after a warning.
+        NavEvents g=new NavEvents();
+        check(g.gps(-1,0,0)==0&&g.gps(0,1,10)==0,"first fix is silent");
+        check(g.gps(1,2,1000)==2,"weak signal warns");
+        check(g.gps(2,3,3000)==3,"escalation to lost warns within cooldown");
+        check(g.gps(3,1,4000)==1,"recovery after warning");
+        check(g.gps(1,3,4500)==0,"lost again within cooldown stays silent");
+        check(g.gps(3,1,4600)==0,"no recovery for a silent loss");
+        check(g.gps(1,1,4100)==0&&g.gps(1,2,5000)==0,"no repeat warning within 15 s");
+        check(g.gps(2,1,6000)==0,"no recovery without a shown warning");
+        check(g.gps(1,3,20000)==3,"lost warns after cooldown");
+        check(g.gps(0,2,40000)==0,"searching to weak (cold start) is silent");
         System.out.println(failed==0?"ALL PASS":"FAILED "+failed);
         if(failed>0)System.exit(1);
     }

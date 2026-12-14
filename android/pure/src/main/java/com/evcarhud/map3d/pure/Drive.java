@@ -578,6 +578,7 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
         ui.postDelayed(hideNotice,2600);
     }
     void resetEvents(){
+        clearArrow();
         alerts.reset();nav.reset();stopPulse();rerouting(false);flashed=-1;arrived=false;lastRoad="";lastSign=0;nearMotorway=false;
         junctionTarget=junctionBlend=0;keepZoomUntil=0;
         ui.removeCallbacks(hideNotice);notice.setVisibility(View.GONE);
@@ -808,6 +809,50 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
             });
             Log.i("EVPure","event=pulse toM="+Math.round(to-from));
         }catch(Exception ex){Log.w("EVPure","pulse "+ex);stopPulse();}
+    }
+    MapArrow arrow;
+    int arrowTurn=-1;
+    double arrowFrom,arrowTo;
+    /** R17: AMAP-style manoeuvre arrow painted on the road through the next junction.
+     * White over the cyan route, filling with cyan as the car drives through. Navigation
+     * information, not an effect: shown with effects off and in 2D. HERE MapArrow, no custom GL. */
+    void maneuverArrow(int turnPoint,double guidance){
+        if(arrow!=null&&guidance>=arrowFrom-1&&guidance<arrowTo){
+            // Keep the arrow through the junction even after the next manoeuvre becomes current.
+            double p=Math.max(0,Math.min(1,(guidance-arrowFrom)/Math.max(1,arrowTo-arrowFrom)));
+            if(Math.abs(arrow.getProgress()-p)>.01)arrow.setProgress(p);
+            if(turnPoint==arrowTurn||guidance>=cumulative[arrowTurn])return;
+        }
+        double at=turnPoint<0||cumulative==null?0:cumulative[turnPoint];
+        double before=highway?70:42,after=highway?46:30,show=highway?520:260;
+        boolean want=turnPoint>=0&&junctions.contains(turnPoint)&&at-guidance<show&&guidance<at+after;
+        if(!want){clearArrow();return;}
+        if(arrowTurn==turnPoint&&arrow!=null)return;
+        clearArrow();
+        double from=Math.max(0,at-before),to=Math.min(total,at+after);
+        if(to-from<20)return;
+        List<GeoCoordinates> geo=new ArrayList<>();
+        int steps=Math.max(2,(int)Math.ceil((to-from)/4));
+        for(int k=0;k<=steps;k++)geo.add(along(from+(to-from)*k/steps));
+        try{
+            arrow=new MapArrow(new com.here.sdk.core.GeoPolyline(geo),dp(22),com.here.sdk.core.Color.valueOf(0xfff4fbff));
+            // Tail width in pixels per zoom level: about the width of a city carriageway in 3D follow.
+            Map<MapMeasure,Double> width=new HashMap<>();
+            width.put(new MapMeasure(MapMeasure.Kind.ZOOM_LEVEL,13),(double)dp(6));
+            width.put(new MapMeasure(MapMeasure.Kind.ZOOM_LEVEL,16),(double)dp(16));
+            width.put(new MapMeasure(MapMeasure.Kind.ZOOM_LEVEL,18),(double)dp(30));
+            width.put(new MapMeasure(MapMeasure.Kind.ZOOM_LEVEL,20),(double)dp(48));
+            arrow.setMeasureDependentTailWidth(width);
+            arrow.setProgressColor(com.here.sdk.core.Color.valueOf(CYAN));
+            arrow.setProgress(Math.max(0,Math.min(1,(guidance-from)/(to-from))));
+            map.getMapScene().addMapArrow(arrow);
+            arrowTurn=turnPoint;arrowFrom=from;arrowTo=to;
+            Log.i("EVPure","event=arrow turn="+turnPoint+" lengthM="+Math.round(to-from));
+        }catch(Exception ex){Log.w("EVPure","arrow "+ex);arrow=null;arrowTurn=-1;}
+    }
+    void clearArrow(){
+        if(arrow!=null)map.getMapScene().removeMapArrow(arrow);
+        arrow=null;arrowTurn=-1;
     }
     void stopPulse(){
         pulseStart=0;
@@ -1195,6 +1240,7 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
                 var road=streets.floorEntry(i);
                 String street=road==null||TextUtils.isEmpty(road.getValue())?"":"  ·  "+road.getValue();
                 events(i,guidance,turn,left,lim==null?0:lim.getValue(),street);
+                maneuverArrow(turn==null?-1:turn.getKey(),guidance);
                 String remaining=String.format(Locale.US,"%.2f km",Math.max(0,total-guidance)/1000);
                 long minutes=Math.max(0,(long)Math.ceil(routes.get(selected).getDuration().getSeconds()*
                         Math.max(0,total-guidance)/Math.max(1,total)/60.));
@@ -1205,7 +1251,7 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
                 String info=(sim?"Mô phỏng":"GPS")+street;
                 if(!TextUtils.equals(status.getText(),info))status.setText(info);
             }else if(drive){
-                junctionTarget=0;nearMotorway=false;warning(0,0);upNext.setVisibility(View.GONE);
+                junctionTarget=0;nearMotorway=false;warning(0,0);upNext.setVisibility(View.GONE);clearArrow();
                 eta.setText(routing?"Đang tính lại tuyến…":"Chờ vị trí trên tuyến");
                 guide(fresh()?"Không khớp tuyến HERE":"Mất GPS · Vị trí cuối",-1);
                 trip.setVisibility(View.GONE);limit.setText("–");status.setText(fresh()?"Tạm dừng chỉ dẫn":"Vị trí cũ · "+(now-fixTime)/1000+" s trước");

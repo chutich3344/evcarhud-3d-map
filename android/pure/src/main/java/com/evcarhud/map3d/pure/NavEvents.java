@@ -6,15 +6,16 @@ package com.evcarhud.map3d.pure;
  * and incidents fire once each per route.
  */
 final class NavEvents {
-    enum Kind { TURN, ROAD, LIMIT, OVERSPEED, CONGESTION, INCIDENT, REROUTE, ARRIVE }
-    static final long[] COOLDOWN={1500, 8000, 2500, 20000, 45000, 45000, 12000, 0};
+    enum Kind { TURN, ROAD, LIMIT, OVERSPEED, CONGESTION, INCIDENT, REROUTE, ARRIVE, GPS }
+    static final long[] COOLDOWN={1500, 8000, 2500, 20000, 45000, 45000, 12000, 0, 15000};
     final long[] last=new long[Kind.values().length];
     final boolean[] used=new boolean[last.length];
 
     int turned=-1, warnedZone=-1, lastLimit, warnedIncident=-1;
     String road="", pendingRoad;
     long pendingSince;
-    boolean arrived;
+    boolean arrived, gpsWarned;
+    int gpsLevel;
 
     void reset(){
         java.util.Arrays.fill(used,false);
@@ -76,6 +77,21 @@ final class NavEvents {
             warnedIncident=i;return i;
         }
         return -1;
+    }
+    /** R17 GPS signal events from SatellitePanel states (0 searching, 1 good, 2 weak, 3 lost).
+     * Returns 2 or 3 to warn when the signal gets worse (15 s cooldown), 1 for a recovery notice
+     * only after a warning, otherwise 0. Not reset per route: the signal outlives a route. */
+    int gps(int before,int state,long now){
+        if(state>=2&&state>before&&before>=1){
+            int i=Kind.GPS.ordinal();
+            boolean cooled=!used[i]||now-last[i]>=COOLDOWN[i];
+            // Escalation (weak then lost) always speaks; the same level again waits 15 s.
+            if(!cooled&&state<=gpsLevel)return 0;
+            used[i]=true;last[i]=now;gpsLevel=state;
+            gpsWarned=true;return state;
+        }
+        if(state==1&&before>=2&&gpsWarned){gpsWarned=false;return 1;}
+        return 0;
     }
     boolean arrive(boolean done){
         if(!done||arrived)return false;

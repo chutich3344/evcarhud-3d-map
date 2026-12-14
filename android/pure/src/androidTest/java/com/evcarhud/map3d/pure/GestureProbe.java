@@ -101,21 +101,60 @@ public final class GestureProbe extends Instrumentation {
             app.routedAt=SystemClock.elapsedRealtime();app.nav.warnedZone=-1;
             Log.i("EVProbe","injected test congestion zone at "+Math.round(app.progress+260));
         });
-        boolean pulsed=false,warned=false,done=false;
+        boolean pulsed=false,warned=false,done=false,arrowed=false,approach=false;
         long end=SystemClock.elapsedRealtime()+60000;
         while(SystemClock.elapsedRealtime()<end&&!done){
-            boolean[] st=new boolean[3];
-            runOnMainSync(()->{st[0]=app.pulse!=null;st[1]=app.notice.getVisibility()==android.view.View.VISIBLE&&app.notice.getText().toString().contains("phía trước");st[2]=app.arrived;});
+            boolean[] st=new boolean[5];
+            runOnMainSync(()->{st[3]=app.arrow!=null&&app.arrow.getProgress()>.25;st[4]=app.arrow!=null;st[0]=app.pulse!=null;st[1]=app.notice.getVisibility()==android.view.View.VISIBLE&&app.notice.getText().toString().contains("phía trước");st[2]=app.arrived;});
             if(st[0]&&!pulsed){pulsed=true;SystemClock.sleep(350);shot("pulse");
                 runOnMainSync(()->Log.i("EVProbe","pulse progress="+(app.pulse==null?-1:app.pulse.getProgress())+" points="+(app.pulse==null?0:app.pulse.getGeometry().vertices.size())));
                 SystemClock.sleep(500);shot("pulse2");}
             if(st[1]&&!warned){warned=true;shot("congestion");}
+            if(st[4]&&!approach){approach=true;shot("arrow");}
+            if(st[3]&&!arrowed){arrowed=true;shot("arrow2");}
             if(st[2]){done=true;SystemClock.sleep(400);shot("arrive");}
             SystemClock.sleep(60);
         }
         check(pulsed,"turn pulse shown");
         check(warned,"congestion warning shown");
+        check(arrowed,"manoeuvre arrow filling through the junction");
         check(done,"arrival event");
+    }
+
+    /** R18 soak: 4x simulation looped over the HERE route for soakMinutes, day/night every lap.
+     * Logs PSS, Java heap, threads and CPU every 30 s; the host reads FPS from the app's own log. */
+    void soak() throws Exception {
+        runOnMainSync(()->app.saved("Lịch sử",false));
+        waitFor(()->app.points!=null,"recent destination");
+        runOnMainSync(()->{app.simulate();app.rateButton.performClick();app.rateButton.performClick();});
+        long start=SystemClock.elapsedRealtime(),end=start+(long)(soakMinutes*60000),next=start;
+        long cpu0=android.os.Process.getElapsedCpuTime();
+        int laps=0;long firstPss=-1,maxPss=0,lastPss=0;
+        while(SystemClock.elapsedRealtime()<end){
+            int[] lap={0};
+            runOnMainSync(()->{
+                if(app.progress>=app.total){
+                    // New lap: restart from the origin and switch the theme to exercise scene reloads.
+                    app.simulate();if(app.paused)app.simulate();
+                    app.theme.performClick();lap[0]=1;
+                }
+            });
+            laps+=lap[0];
+            long now=SystemClock.elapsedRealtime();
+            if(now>=next){
+                Runtime rt=Runtime.getRuntime();
+                long pss=android.os.Debug.getPss();
+                if(firstPss<0&&now-start>60000)firstPss=pss;
+                maxPss=Math.max(maxPss,pss);lastPss=pss;
+                Log.i("EVProbe",String.format(java.util.Locale.ROOT,"soak t=%d laps=%d pssKB=%d heapKB=%d threads=%d cpuMs=%d",
+                    (now-start)/1000,laps,pss,(rt.totalMemory()-rt.freeMemory())/1024,Thread.activeCount(),android.os.Process.getElapsedCpuTime()-cpu0));
+                next=now+30000;
+            }
+            SystemClock.sleep(500);
+        }
+        check(laps>=1,"soak completed "+laps+" laps");
+        // Growth after the first minute (caches warm up) must stay bounded.
+        check(firstPss<0||lastPss-firstPss<60*1024,"PSS growth "+(lastPss-firstPss)/1024+" MB (max "+maxPss/1024+" MB)");
     }
 
     /** R14.9 GPS deviation run. Host feeds off-route fixes (tools/probe.py reroute). */
@@ -145,7 +184,8 @@ public final class GestureProbe extends Instrumentation {
     long down;
     boolean ok;
     double beforeRange, beforeBearing, beforeProgress;
-    @Override public void onCreate(Bundle args) { super.onCreate(args); comparison=args!=null&&args.containsKey("compare"); shadows=args!=null&&args.containsKey("shadows"); eventRun=args!=null&&args.containsKey("events"); rerouteMode=args!=null&&args.containsKey("reroute"); start(); }
+    @Override public void onCreate(Bundle args) { super.onCreate(args); comparison=args!=null&&args.containsKey("compare"); shadows=args!=null&&args.containsKey("shadows"); eventRun=args!=null&&args.containsKey("events"); rerouteMode=args!=null&&args.containsKey("reroute"); soakMinutes=args!=null&&args.containsKey("soak")?Double.parseDouble(args.getString("soak")):0; start(); }
+    double soakMinutes;
     boolean rerouteMode;
     boolean eventRun;
     boolean shadows;
@@ -198,6 +238,7 @@ public final class GestureProbe extends Instrumentation {
             waitFor(()->app.ready&&app.fresh(),"GPS or scene");
             if(comparison){compare();summary.putString("result","DONE");finish(-1,summary);return;}
             if(rerouteMode){rerouteRun();summary.putString("result",ok?"PASS":"FAIL");finish(ok?-1:0,summary);return;}
+            if(soakMinutes>0){soak();summary.putString("result",ok?"PASS":"FAIL");finish(ok?-1:0,summary);return;}
             if(eventRun){events();summary.putString("result",ok?"PASS":"FAIL");finish(ok?-1:0,summary);return;}
             runOnMainSync(()->app.saved("Lịch sử",false));
             waitFor(()->app.points!=null,"recent destination");
