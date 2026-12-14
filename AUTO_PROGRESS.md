@@ -80,3 +80,9 @@ Mục tiêu ≥30% đạt cho RMSE vận tốc hiển thị trong Replay.java. K
 ## R17.0 · Premium Navigation · 4.15.0 (488)
 
 [Bàn giao](HANDOFF_R17.0.md) · [APK](artifacts/HERE-R17.0-488-test.apk) · [So sánh](artifacts/R170/Compare.html). Mũi tên rẽ HERE `MapArrow` trên mặt đường (trắng, tô cyan khi qua giao lộ), banner GPS yếu/mất/khôi phục qua NavEvents, lớp `Lanes` cho LANE ADAS (mặc định không có dữ liệu). Bầu trời FSD 25% đã có và được kiểm lại. Events 4/4, GPS, touch 12/12, reroute 5/5, NavEvents 37/37, Lanes 15/15 PASS. A/B R16 → R17 không suy giảm. Điện thoại NOT TESTED.
+
+## R18.0 · Production Optimization · 4.16.0 (489)
+
+[Bàn giao](HANDOFF_R18.0.md) · [APK](artifacts/HERE-R18.0-489-test.apk) · [Soak](artifacts/R180/soak/summary.md). Chế độ Tiết kiệm pin 30 FPS (CPU trung vị −23% trên emulator), dải làn nối vào HUD qua `Lanes` (ẩn với nguồn phát hành), bài soak 10 phút 48 vòng PASS (0 crash, PSS ổn định), sửa menu tràn và banner đè trên màn hình điện thoại. CPU R18 so với R17 +4,8% chưa rõ nguyên nhân, cần đo trên máy thật. OPPO Find X8 Ultra NOT TESTED.
+
+**Trạng thái cho phiên tiếp theo:** R16–R18 xong trên emulator. Việc còn lại cần thiết bị thật: đo FPS/nhiệt/pin trên OPPO, GPS ngoài trời, bóng đổ. Xem mục "Việc tiếp theo" trong HANDOFF_R18.0.md.

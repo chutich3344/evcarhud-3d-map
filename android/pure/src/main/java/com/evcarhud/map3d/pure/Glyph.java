@@ -49,6 +49,9 @@ final class Glyph extends Drawable {
                 c.drawCircle(12,7,1.6f,ink);c.drawCircle(12,12,1.6f,ink);c.drawCircle(12,17,1.6f,ink);break;
             case "sound":line(c,3,9,7,9,12,4,12,20,7,15,3,15,3,9);c.drawArc(11,8,19,16,-60,120,false,ink);c.drawArc(10,4,23,20,-55,110,false,ink);break;
             case "effects":line(c,12,2,14,10,22,12,14,14,12,22,10,14,2,12,10,10,12,2);break;
+            case "eco":
+                path.rewind();path.moveTo(5,19);path.quadTo(3,5,20,4);path.quadTo(21,18,6,18);c.drawPath(path,ink);
+                line(c,4,21,13,11);break;
             case "shadow":
                 line(c,4,20,10,8,14,8,14,20);line(c,14,20,22,20,18,14,14,14);
                 for(float x=15.5f;x<21;x+=2.5f)line(c,x,19,x+1.5f,16.5f);break;

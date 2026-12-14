@@ -48,6 +48,8 @@ public final class GestureProbe extends Instrumentation {
     void compare() throws Exception {
         // Optional R14.8 run with HERE building shadows. Restores the saved preference afterwards.
         if(shadows!=app.scheme.shadows&&!SceneStyle.EMULATOR)runOnMainSync(()->app.shadowButton.performClick());
+        // R18: optional 30 FPS power-saving run; restored afterwards.
+        if(eco!=app.eco)runOnMainSync(()->app.ecoButton.performClick());
         runOnMainSync(()->{
             app.heading=221.1;app.targetHeading=221.1;app.zoom=1;app.pitch=74;
             app.camera();app.nextSkyCheck=Long.MAX_VALUE;
@@ -77,7 +79,8 @@ public final class GestureProbe extends Instrumentation {
         long cpu=android.os.Process.getElapsedCpuTime(),wall=SystemClock.elapsedRealtime();
         SystemClock.sleep(8500);
         Log.i("EVProbe","cpuMs="+(android.os.Process.getElapsedCpuTime()-cpu)+" wallMs="+(SystemClock.elapsedRealtime()-wall)+" pssKB="+android.os.Debug.getPss());
-        Log.i("EVProbe","benchmark end shadows="+app.scheme.shadows);
+        Log.i("EVProbe","benchmark end shadows="+app.scheme.shadows+" eco="+app.eco);
+        if(app.eco)runOnMainSync(()->app.ecoButton.performClick());
         if(shadows&&!SceneStyle.EMULATOR)runOnMainSync(()->app.shadowButton.performClick());
     }
 
@@ -117,6 +120,17 @@ public final class GestureProbe extends Instrumentation {
         }
         check(pulsed,"turn pulse shown");
         check(warned,"congestion warning shown");
+        // R18 lane pipeline, simulation only: a SIMULATED source is accepted in simulation.
+        runOnMainSync(()->{app.arrived=false;app.progress=Math.min(app.total*.2,app.progress);app.laneSource=()->Lanes.Snapshot.of(4,0b0110,2,Lanes.Origin.SIMULATED,1,SystemClock.elapsedRealtime());});
+        SystemClock.sleep(900);
+        boolean[] lane={false,true};
+        runOnMainSync(()->lane[0]=app.laneStrip.getVisibility()==android.view.View.VISIBLE);
+        if(lane[0])shot("lanes");
+        runOnMainSync(()->app.laneSource=Lanes.Source.NONE);
+        SystemClock.sleep(900);
+        runOnMainSync(()->lane[1]=app.laneStrip.getVisibility()==android.view.View.VISIBLE);
+        check(lane[0],"lane strip shows a valid simulated snapshot in simulation");
+        check(!lane[1],"lane strip hidden with the shipping source");
         check(arrowed,"manoeuvre arrow filling through the junction");
         check(done,"arrival event");
     }
@@ -184,11 +198,11 @@ public final class GestureProbe extends Instrumentation {
     long down;
     boolean ok;
     double beforeRange, beforeBearing, beforeProgress;
-    @Override public void onCreate(Bundle args) { super.onCreate(args); comparison=args!=null&&args.containsKey("compare"); shadows=args!=null&&args.containsKey("shadows"); eventRun=args!=null&&args.containsKey("events"); rerouteMode=args!=null&&args.containsKey("reroute"); soakMinutes=args!=null&&args.containsKey("soak")?Double.parseDouble(args.getString("soak")):0; start(); }
+    @Override public void onCreate(Bundle args) { super.onCreate(args); comparison=args!=null&&args.containsKey("compare"); shadows=args!=null&&args.containsKey("shadows"); eco=args!=null&&args.containsKey("eco"); eventRun=args!=null&&args.containsKey("events"); rerouteMode=args!=null&&args.containsKey("reroute"); soakMinutes=args!=null&&args.containsKey("soak")?Double.parseDouble(args.getString("soak")):0; start(); }
     double soakMinutes;
     boolean rerouteMode;
     boolean eventRun;
-    boolean shadows;
+    boolean shadows, eco;
     void check(boolean pass, String label) {
         Log.i("EVProbe",(pass?"PASS ":"FAIL ")+label);
         if(!pass)ok=false;

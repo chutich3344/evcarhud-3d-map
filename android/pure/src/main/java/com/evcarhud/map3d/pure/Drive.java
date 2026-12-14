@@ -290,6 +290,7 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
         upNext=new TextView(this);upNext.setTextSize(13);upNext.setMaxLines(1);
         upNext.setEllipsize(TextUtils.TruncateAt.END);upNext.setTextColor(0xff9fbcd1);
         upNext.setVisibility(View.GONE);instructions.addView(upNext,new LinearLayout.LayoutParams(-1,-2));
+        laneStrip=new LaneStrip(this);instructions.addView(laneStrip,new LinearLayout.LayoutParams(-1,-2));
         place(guidance,Gravity.TOP|Gravity.START,dp(374),14,0);
         guidance.setVisibility(View.GONE);
         tools=row(null,true);place(tools,Gravity.END|Gravity.CENTER_VERTICAL,dp(52),0,0);tools.setElevation(dp(7));
@@ -309,6 +310,8 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
         soundButton=button(options,"Âm thanh",()->{sound=!sound;preferences();});
         effectsButton=button(options,"Hiệu ứng",()->{effects=!effects;preferences();});
         shadowButton=button(options,"Bóng đổ",()->{scheme.shadows=!scheme.shadows;if(ready&&!loading)scheme.shadows(map.getMapScene(),scheme.shadows);preferences();});
+        ecoButton=button(options,"Tiết kiệm pin",()->{eco=!eco;preferences();});
+        eco=getPreferences(0).getBoolean("eco",false);
         sound=getPreferences(0).getBoolean("sound",true);effects=getPreferences(0).getBoolean("effects",true);
         scheme.shadows=getPreferences(0).getBoolean("shadows",false);
         preferences();
@@ -351,11 +354,24 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
         fitHud();
     }
     void preferences(){
-        getPreferences(0).edit().putBoolean("sound",sound).putBoolean("effects",effects).putBoolean("shadows",scheme.shadows).apply();
+        getPreferences(0).edit().putBoolean("sound",sound).putBoolean("effects",effects).putBoolean("shadows",scheme.shadows).putBoolean("eco",eco).apply();
+        ecoButton.setText(eco?"Tiết kiệm pin · 30 FPS":"Tiết kiệm pin · Tắt");frameRate();
         shadowButton.setText(SceneStyle.EMULATOR?"Bóng đổ · Máy ảo":scheme.shadows?"Bóng đổ · Bật":"Bóng đổ · Tắt");
         shadowButton.setEnabled(!SceneStyle.EMULATOR);shadowButton.setAlpha(SceneStyle.EMULATOR?.5f:1f);refreshMenu();
         soundButton.setText(sound?"Âm thanh · Bật":"Âm thanh · Tắt");
         effectsButton.setText(effects?"Hiệu ứng · Bật":"Hiệu ứng · Tắt");
+    }
+    boolean eco;
+    TextView ecoButton;
+    LaneStrip laneStrip;
+    /** R18 lane extension point; the shipping source never reports lanes. */
+    Lanes.Source laneSource=Lanes.Source.NONE;
+    /** R18 power saving: HERE renders on demand (0 frames while still); this caps motion at 30 FPS. */
+    void frameRate(){
+        if(map==null)return;
+        int fps=eco?30:40;
+        map.setFrameRate(fps);
+        Log.i("EVPure","frameRate="+fps);
     }
     int watermarkLift=-1;
     /** R15.0: HERE attribution must stay visible. Lift it above the bottom dock when they overlap. */
@@ -373,7 +389,7 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
     }
     /** R15.0: one icon per setting; active states use the navigation cyan. */
     void refreshMenu(){
-        if(shadowButton==null)return;
+        if(shadowButton==null||ecoButton==null)return;
         menuIcon(tilt,"view3d",three);
         menuIcon(mode,"camera",manualMode!=0);
         menuIcon(theme,"theme",!day);
@@ -381,6 +397,7 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
         menuIcon(soundButton,"sound",sound);
         menuIcon(effectsButton,"effects",effects);
         menuIcon(shadowButton,"shadow",scheme.shadows&&!SceneStyle.EMULATOR);
+        menuIcon(ecoButton,"eco",eco);
     }
     void menuIcon(TextView v,String glyph,boolean on){
         v.setCompoundDrawables(new Glyph(glyph,on?CYAN:0xffc3d3e5,dp(20)),null,null,null);
@@ -401,7 +418,10 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
         eta.setVisibility(moving?View.VISIBLE:View.GONE);
         bottom.getLayoutParams().width=Math.min(max,dp(moving?(sim?(wide?604:424):392):routes.isEmpty()?184:510));
         if(shortView)bottom.getLayoutParams().width=Math.min(w-dp(166),dp(wide&&sim?604:430));
-        for(int i=0;i<options.getChildCount();i++)((TextView)options.getChildAt(i)).setMinHeight(dp(h<dp(325)?34:44));
+        // R18: the menu has 8 rows; on short landscape phones (411 dp) shrink rows so the last one stays visible.
+        int rows=Math.max(1,options.getChildCount());
+        int row=Math.max(30,Math.min(44,(int)((h/getResources().getDisplayMetrics().density-64)/rows)-6));
+        for(int i=0;i<options.getChildCount();i++)((TextView)options.getChildAt(i)).setMinHeight(dp(row));
         FrameLayout.LayoutParams dock=(FrameLayout.LayoutParams)bottom.getLayoutParams();
         dock.leftMargin=shortView?dp(144):dp(10);
         dock.rightMargin=dp(10);
@@ -411,7 +431,8 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
             float scale=Math.max(.78f,w/(float)dp(460));
             gauges.setPivotX(0);gauges.setPivotY(dp(70));gauges.setScaleX(scale);gauges.setScaleY(scale);
         }else{gauges.setScaleX(1);gauges.setScaleY(1);}
-        ((FrameLayout.LayoutParams)((View)notice.getParent()).getLayoutParams()).topMargin=dp(wide?18:126);
+        // R18: centred notices clear the search/turn panel (≈ 390 dp from the left) only on very wide screens.
+        ((FrameLayout.LayoutParams)((View)notice.getParent()).getLayoutParams()).topMargin=dp(w>=dp(1100)?18:126);
         root.requestLayout();panel.requestLayout();bottom.requestLayout();guidance.requestLayout();gauges.requestLayout();
     }
     boolean badgeDone;
@@ -1241,6 +1262,7 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
                 String street=road==null||TextUtils.isEmpty(road.getValue())?"":"  ·  "+road.getValue();
                 events(i,guidance,turn,left,lim==null?0:lim.getValue(),street);
                 maneuverArrow(turn==null?-1:turn.getKey(),guidance);
+                laneStrip.show(Lanes.visible(laneSource,sim,SystemClock.elapsedRealtime()));
                 String remaining=String.format(Locale.US,"%.2f km",Math.max(0,total-guidance)/1000);
                 long minutes=Math.max(0,(long)Math.ceil(routes.get(selected).getDuration().getSeconds()*
                         Math.max(0,total-guidance)/Math.max(1,total)/60.));
@@ -1251,7 +1273,7 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
                 String info=(sim?"Mô phỏng":"GPS")+street;
                 if(!TextUtils.equals(status.getText(),info))status.setText(info);
             }else if(drive){
-                junctionTarget=0;nearMotorway=false;warning(0,0);upNext.setVisibility(View.GONE);clearArrow();
+                junctionTarget=0;nearMotorway=false;warning(0,0);upNext.setVisibility(View.GONE);clearArrow();laneStrip.show(null);
                 eta.setText(routing?"Đang tính lại tuyến…":"Chờ vị trí trên tuyến");
                 guide(fresh()?"Không khớp tuyến HERE":"Mất GPS · Vị trí cuối",-1);
                 trip.setVisibility(View.GONE);limit.setText("–");status.setText(fresh()?"Tạm dừng chỉ dẫn":"Vị trí cũ · "+(now-fixTime)/1000+" s trước");

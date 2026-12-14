@@ -34,3 +34,9 @@ javac/java tests/pure/*Test.java, tests/pure/Replay.java   # test Java thuần
 - Emulator: AVD `VF7_2_3_Screen` (2560×1600). Từ R16 dùng `-gpu host` (RTX 2070 SUPER): HERE chạm trần 40 FPS do `map.setFrameRate(40)`. `swiftshader_indirect` cho số đo cũ (~16 FPS) nhưng **sập** với bóng đổ HERE và với Filament.
 - GPS giả lập (sau mỗi lần khởi động emulator): `appops set com.android.shell android:mock_location allow`, `cmd location providers add-test-provider gps --supportsBearing --supportsSpeed`, `set-test-provider-enabled gps true`, `set-test-provider-location gps --location 10.77657,106.70121 --accuracy 5`. Gỡ lại khi kết thúc phiên.
 - Chuỗi build: lần đầu build `:fila` cần mạng (Filament 1.74.1 từ Maven Central; 1.76+ đòi compileSdk 37).
+
+## Trạng thái mới nhất
+
+- R18.0 (4.16.0, 489), `HANDOFF_R18.0.md`. Các mốc: R16.0 `153371c`, R17.0 `954dd48`, R18.0 commit kế tiếp.
+- Tính năng mới R16–R18: SUV PBR bake, mũi tên rẽ `MapArrow`, thông báo GPS, `Lanes`/`LaneStrip`, Tiết kiệm pin 30 FPS, `probe.py soak|gps`, `ECO=1` cho benchmark.
+- Mở: CPU R18 +4,8% so với R17 trên emulator chưa rõ nguyên nhân; toàn bộ kiểm thử thiết bị thật NOT TESTED.

@@ -53,6 +53,7 @@ def runprobe(mode, out, prefix):
                    *(['-e', 'reroute', 'yes'] if mode == 'reroute' else []),
                    *(['-e', 'soak', os.environ.get('SOAK_MIN', '10')] if mode == 'soak' else []),
                    *(['-e', 'shadows', 'yes'] if SHADOWS else []),
+                   *(['-e', 'eco', 'yes'] if os.environ.get('ECO') else []),
                    PKG + '.test/' + PKG + '.GestureProbe')
     time.sleep(1)
     pid = sh('pidof', PKG).strip()
@@ -93,7 +94,7 @@ def runprobe(mode, out, prefix):
     (out / (prefix + '.log')).write_text(lines, encoding='utf8')
     print('\n'.join(x for x in lines.splitlines() if 'EVProbe' in x or 'camera return' in x or 'FATAL EXCEPTION' in x)[-2500:])
     if mode in ('events', 'reroute'):
-        for name in ['pulse', 'pulse2', 'congestion', 'arrow', 'arrow2', 'arrive', 'reroute', 'rerouted']:
+        for name in ['pulse', 'pulse2', 'congestion', 'arrow', 'arrow2', 'arrive', 'lanes', 'reroute', 'rerouted']:
             data = adb('exec-out', 'run-as', PKG, 'cat', 'files/compare-' + name + '.png')
             if data.startswith(b'\x89PNG'):
                 (out / (prefix + '-' + name + '.png')).write_bytes(data)
