@@ -83,6 +83,6 @@ Mục tiêu ≥30% đạt cho RMSE vận tốc hiển thị trong Replay.java. K
 
 ## R18.0 · Production Optimization · 4.16.0 (489)
 
-[Bàn giao](HANDOFF_R18.0.md) · [APK](artifacts/HERE-R18.0-489-test.apk) · [Soak](artifacts/R180/soak/summary.md). Chế độ Tiết kiệm pin 30 FPS (CPU trung vị −23% trên emulator), dải làn nối vào HUD qua `Lanes` (ẩn với nguồn phát hành), bài soak 10 phút 48 vòng PASS (0 crash, PSS ổn định), sửa menu tràn và banner đè trên màn hình điện thoại. CPU R18 so với R17 +4,8% chưa rõ nguyên nhân, cần đo trên máy thật. OPPO Find X8 Ultra NOT TESTED.
+[Bàn giao](HANDOFF_R18.0.md) · [APK](artifacts/HERE-R18.0-489-test.apk) · [Soak](artifacts/R180/soak/summary.md). Chế độ Tiết kiệm pin 30 FPS (CPU trung vị −23% trên emulator), dải làn nối vào HUD qua `Lanes` (ẩn với nguồn phát hành), bài soak 10 phút 48 vòng PASS (0 crash, PSS ổn định), sửa menu tràn và banner đè trên màn hình điện thoại. CPU R18 so với R17 +4,7% chưa rõ nguyên nhân, cần đo trên máy thật. OPPO Find X8 Ultra NOT TESTED.
 
 **Trạng thái cho phiên tiếp theo:** R16–R18 xong trên emulator. Việc còn lại cần thiết bị thật: đo FPS/nhiệt/pin trên OPPO, GPS ngoài trời, bóng đổ. Xem mục "Việc tiếp theo" trong HANDOFF_R18.0.md.

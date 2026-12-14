@@ -39,4 +39,4 @@ javac/java tests/pure/*Test.java, tests/pure/Replay.java   # test Java thuần
 
 - R18.0 (4.16.0, 489), `HANDOFF_R18.0.md`. Các mốc: R16.0 `153371c`, R17.0 `954dd48`, R18.0 commit kế tiếp.
 - Tính năng mới R16–R18: SUV PBR bake, mũi tên rẽ `MapArrow`, thông báo GPS, `Lanes`/`LaneStrip`, Tiết kiệm pin 30 FPS, `probe.py soak|gps`, `ECO=1` cho benchmark.
-- Mở: CPU R18 +4,8% so với R17 trên emulator chưa rõ nguyên nhân; toàn bộ kiểm thử thiết bị thật NOT TESTED.
+- Mở: CPU R18 +4,7% so với R17 trên emulator chưa rõ nguyên nhân; toàn bộ kiểm thử thiết bị thật NOT TESTED.
