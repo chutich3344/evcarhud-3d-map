@@ -1,0 +1,51 @@
+{
+  "work_branch": "chatgpt/v92r14-7-premium-reality-2",
+  "main_branch": "main",
+  "agents_order": ["codex", "claude"],
+  "policy": "on_limit",
+  "run_timeout_min": 285,
+  "quiet_minutes": 20,
+  "hang_warn_min": 90,
+  "default_cooldown_min": 60,
+  "error_cooldown_min": 30,
+  "probe_timeout_s": 240,
+  "max_runs_per_day": {"codex": 4, "claude": 4},
+  "initial_gate": {"state": "hold", "reason": "Chờ người dùng nghiệm thu R18.0 trên điện thoại thật; chưa được sửa mã nguồn ứng dụng"},
+  "default_task": "MASTER_TASK mới nhất (MASTER_TASK_R16-R18.md hoặc file MASTER_TASK_* mới hơn) và mục 'Việc tiếp theo' của HANDOFF mới nhất",
+  "agents": {
+    "codex": {
+      "cmd": ["codex", "exec", "--approve-for-me", "-C", "{repo}", "-"],
+      "probe_cmd": ["codex", "exec", "--sandbox", "read-only", "--ephemeral", "-C", "{repo}", "-"]
+    },
+    "claude": {
+      "cmd": ["claude", "-p", "--output-format", "json", "--permission-mode", "auto",
+              "--disallowedTools", "Bash(git push --force*)", "Bash(git push -f*)", "Bash(git merge*)",
+              "Bash(git checkout main*)", "Bash(git switch main*)", "Bash(git reset --hard*)", "Bash(git clean*)",
+              "Bash(git rebase*)", "Bash(rm -rf*)", "Bash(rclone*)"],
+      "probe_cmd": ["claude", "-p", "--output-format", "json", "--permission-mode", "plan", "--tools", ""]
+    }
+  },
+  "strip_env": ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX",
+                "OPENAI_API_KEY", "CODEX_API_KEY", "AZURE_OPENAI_API_KEY"],
+  "protected_paths": ["android/local.properties", "www/here.local.js"],
+  "activity_ignore": [".git", ".autorunner", "artifacts", "node_modules", ".gradle", ".idea", "build", "__pycache__",
+                      "LATEST_RELEASE.md", "*.log", "android/.idea", "vendor"],
+  "java_home": "C:\\Users\\KEVIN\\.jdks\\jbr-17.0.14",
+  "emulator": {"ensure": true, "avd": "VF7_2_3_Screen", "serial": "emulator-5554", "gpu": "host",
+               "sdk": "%LOCALAPPDATA%\\Android\\Sdk", "gps": "10.77657,106.70121"},
+  "bridge": {
+    "enabled": true,
+    "repo": "chutich3344/evcarhud-3d-map",
+    "poll_minutes": 10,
+    "max_cycles_per_task": 6
+  },
+  "release": {
+    "backend": "rclone",
+    "remote": "evcarhud",
+    "root": "EVCarHUD 3D MAP/AUTO RELEASES",
+    "rclone": "rclone",
+    "since": "R18.0",
+    "pattern": "HERE-R*-test.apk",
+    "evidence_cap_mb": 60
+  }
+}

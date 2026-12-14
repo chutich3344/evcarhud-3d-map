@@ -6,3 +6,8 @@
 /android/**/build/
 /backup-before-*/
 /artifacts/*.apk
+
+# Auto Runner (trạng thái cục bộ, bản phát hành, link Drive riêng tư)
+/.autorunner/
+/LATEST_RELEASE.md
+__pycache__/

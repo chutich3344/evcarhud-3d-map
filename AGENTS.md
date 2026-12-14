@@ -40,3 +40,17 @@ javac/java tests/pure/*Test.java, tests/pure/Replay.java   # test Java thuần
 - R18.0 (4.16.0, 489), `HANDOFF_R18.0.md`. Các mốc: R16.0 `153371c`, R17.0 `954dd48`, R18.0 commit kế tiếp.
 - Tính năng mới R16–R18: SUV PBR bake, mũi tên rẽ `MapArrow`, thông báo GPS, `Lanes`/`LaneStrip`, Tiết kiệm pin 30 FPS, `probe.py soak|gps`, `ECO=1` cho benchmark.
 - Mở: CPU R18 +4,7% so với R17 trên emulator chưa rõ nguyên nhân; toàn bộ kiểm thử thiết bị thật NOT TESTED.
+
+## Auto Runner V1 (từ 15/12/2026)
+
+Tài liệu đầy đủ: `docs/AUTO_RUNNER.md`. Task Scheduler `EVCarHUD Auto Runner` chạy `AUTO_RUNNER.ps1 -Action Tick` mỗi 10 phút. Codex và Claude thay phiên **tuần tự** theo hạn mức, không bao giờ chạy cùng lúc.
+
+- **Phiên tương tác** (người mở Codex/Claude): trước khi sửa working tree, chạy `python tools/autorunner/runner.py claim "<tên>"`, xong việc chạy `release`. Nếu thấy `.autorunner/lock` đang thuộc một tiến trình còn sống thì không sửa gì; xem `STATUS_AUTO.cmd`.
+- **Phiên do Runner gọi** (biến môi trường `EVCARHUD_AUTORUNNER=1`):
+  - đọc ghi chú bàn giao trong lời nhắc
+  - ngừng viết code 15 phút trước mốc dừng cứng
+  - kết thúc bằng một dòng `TASK-DONE`, `TASK-BLOCKED: lý do` hoặc `TASK-CONTINUE`
+  - không push, không upload: Runner tự phát hành APK đã ký lên Google Drive và cập nhật GitHub Issue
+- **Cổng nghiệm thu:** đang **đóng** cho tới khi người dùng nghiệm thu R18 trên điện thoại (`AUTO_RUNNER.ps1 -Action Accept -Version R18.0`). Khi cổng đóng, chỉ chạy nhiệm vụ GitHub có nhãn `no-code`.
+- **Git hook** `pre-commit`/`pre-push`: chặn commit hoặc push vào `main`, force push, file khóa, APK, `.idea`, `.autorunner`.
+- **Phát hành:** APK đặt tên `artifacts/HERE-R<x.y>-<build>-test.apk`, không ghi đè; ảnh/nhật ký đặt trong `artifacts/R<xy>/`; tạo `HANDOFF_R<x.y>.md`; tiêu đề commit bắt đầu bằng `R<x.y>`. Thiếu một trong các mục này thì gói Drive sẽ thiếu CHANGELOG, báo cáo hoặc minh chứng.
