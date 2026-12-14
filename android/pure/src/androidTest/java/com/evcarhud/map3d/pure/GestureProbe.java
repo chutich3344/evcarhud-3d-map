@@ -81,10 +81,73 @@ public final class GestureProbe extends Instrumentation {
         if(shadows&&!SceneStyle.EMULATOR)runOnMainSync(()->app.shadowButton.performClick());
     }
 
+    void shot(String label) throws Exception {
+        var bitmap=getUiAutomation().takeScreenshot();
+        try(var file=getTargetContext().openFileOutput("compare-"+label+".png",0)){
+            bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,file);
+        }
+        bitmap.recycle();
+        Log.i("EVProbe","shot="+label);
+    }
+    /** R14.9 event run: 4x simulation over the HERE route, screenshots of the effects. */
+    void events() throws Exception {
+        runOnMainSync(()->app.saved("Lịch sử",false));
+        waitFor(()->app.points!=null,"recent destination");
+        runOnMainSync(()->{app.simulate();app.rateButton.performClick();app.rateButton.performClick();});
+        SystemClock.sleep(1500);
+        runOnMainSync(()->{
+            // TEST INJECTION, simulation only: one congestion zone 260 m ahead to exercise the warning path.
+            app.zoneStart=new double[]{app.progress+260};app.zoneJam=new double[]{8.5};
+            app.routedAt=SystemClock.elapsedRealtime();app.nav.warnedZone=-1;
+            Log.i("EVProbe","injected test congestion zone at "+Math.round(app.progress+260));
+        });
+        boolean pulsed=false,warned=false,done=false;
+        long end=SystemClock.elapsedRealtime()+60000;
+        while(SystemClock.elapsedRealtime()<end&&!done){
+            boolean[] st=new boolean[3];
+            runOnMainSync(()->{st[0]=app.pulse!=null;st[1]=app.notice.getVisibility()==android.view.View.VISIBLE&&app.notice.getText().toString().contains("phía trước");st[2]=app.arrived;});
+            if(st[0]&&!pulsed){pulsed=true;SystemClock.sleep(350);shot("pulse");
+                runOnMainSync(()->Log.i("EVProbe","pulse progress="+(app.pulse==null?-1:app.pulse.getProgress())+" points="+(app.pulse==null?0:app.pulse.getGeometry().vertices.size())));
+                SystemClock.sleep(500);shot("pulse2");}
+            if(st[1]&&!warned){warned=true;shot("congestion");}
+            if(st[2]){done=true;SystemClock.sleep(400);shot("arrive");}
+            SystemClock.sleep(60);
+        }
+        check(pulsed,"turn pulse shown");
+        check(warned,"congestion warning shown");
+        check(done,"arrival event");
+    }
+
+    /** R14.9 GPS deviation run. Host feeds off-route fixes (tools/probe.py reroute). */
+    void rerouteRun() throws Exception {
+        runOnMainSync(()->app.saved("Lịch sử",false));
+        waitFor(()->app.points!=null,"recent destination");
+        runOnMainSync(()->app.startGps());
+        boolean[] st=new boolean[2];
+        runOnMainSync(()->{st[0]=app.drive;st[1]=app.onRoute;});
+        check(st[0]&&st[1],"GPS guidance starts on route");
+        boolean seen=false,done=false;
+        long end=SystemClock.elapsedRealtime()+45000;
+        while(SystemClock.elapsedRealtime()<end&&!done){
+            runOnMainSync(()->{st[0]=app.routing;st[1]=app.notice.getVisibility()==android.view.View.VISIBLE;});
+            if(st[0]&&!seen){seen=true;SystemClock.sleep(200);shot("reroute");}
+            if(seen&&!st[0])done=true;
+            SystemClock.sleep(80);
+        }
+        check(seen,"deviation triggers HERE reroute");
+        check(done,"reroute response received");
+        SystemClock.sleep(1800);shot("rerouted");
+        runOnMainSync(()->{st[0]=app.drive&&!app.lines.isEmpty();st[1]=app.reroutePulse==null;});
+        check(st[0],"guidance keeps a route");
+        check(st[1],"reroute animation stopped");
+    }
+
     long down;
     boolean ok;
     double beforeRange, beforeBearing, beforeProgress;
-    @Override public void onCreate(Bundle args) { super.onCreate(args); comparison=args!=null&&args.containsKey("compare"); shadows=args!=null&&args.containsKey("shadows"); start(); }
+    @Override public void onCreate(Bundle args) { super.onCreate(args); comparison=args!=null&&args.containsKey("compare"); shadows=args!=null&&args.containsKey("shadows"); eventRun=args!=null&&args.containsKey("events"); rerouteMode=args!=null&&args.containsKey("reroute"); start(); }
+    boolean rerouteMode;
+    boolean eventRun;
     boolean shadows;
     void check(boolean pass, String label) {
         Log.i("EVProbe",(pass?"PASS ":"FAIL ")+label);
@@ -134,6 +197,8 @@ public final class GestureProbe extends Instrumentation {
             app=(Drive)startActivitySync(new Intent(getTargetContext(),Drive.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             waitFor(()->app.ready&&app.fresh(),"GPS or scene");
             if(comparison){compare();summary.putString("result","DONE");finish(-1,summary);return;}
+            if(rerouteMode){rerouteRun();summary.putString("result",ok?"PASS":"FAIL");finish(ok?-1:0,summary);return;}
+            if(eventRun){events();summary.putString("result",ok?"PASS":"FAIL");finish(ok?-1:0,summary);return;}
             runOnMainSync(()->app.saved("Lịch sử",false));
             waitFor(()->app.points!=null,"recent destination");
             SystemClock.sleep(8400);

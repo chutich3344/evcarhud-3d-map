@@ -64,3 +64,7 @@ Mục tiêu ≥30% đạt cho RMSE vận tốc hiển thị trong Replay.java. K
 ## R14.8 · Premium 3D Environment · 4.12.8 (484)
 
 [Bàn giao](HANDOFF_R14.8.md) · [APK](artifacts/HERE-R14.8-484-test.apk) · [Ảnh](artifacts/R148/Compare.html) · [A/B](artifacts/R148/ab/summary.md). Checkpoint R14.7 đã commit `ed3f9f5` (trước đó chưa commit). Ánh sáng khối nhà, cảnh quan, cầu/hầm, SUV đổ bóng + quầng đèn hậu đêm, gộp glow tuyến vào viền đục. VF7 A/B 3 vòng 12,69 → 15,26 FPS (+20,3%), P95 −21,4%. Vẫn FAIL 30 FPS. Bóng đổ HERE làm sập emulator, chặn trên máy ảo. Chưa nghiệm thu điện thoại.
+
+## R14.9 · Traffic & Flash Animation · 4.12.9 (485)
+
+[Bàn giao](HANDOFF_R14.9.md) · [APK](artifacts/HERE-R14.9-485-test.apk) · [Video](artifacts/R149/events-simulation.mp4). NavEvents (cooldown/debounce, 26 unit test PASS), cảnh báo ùn tắc/sự cố từ span HERE, vệt sáng dọc tuyến bằng animation native HERE, biển tốc độ phát sáng, đổi đường, tính lại tuyến, đến đích ✓. Probe events 3/3, reroute GPS 5/5, touch 12/12 PASS. FPS 15,11 → 15,37 (không suy giảm). Ùn tắc thực tế chưa gặp lúc thử, đã kiểm đường hiển thị bằng vùng chèn trong mô phỏng.

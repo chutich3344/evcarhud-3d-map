@@ -383,7 +383,7 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
         root.requestLayout();panel.requestLayout();bottom.requestLayout();guidance.requestLayout();gauges.requestLayout();
     }
     void guide(String message,long left){
-        String arrow=message.startsWith("↰")||message.startsWith("↱")||message.startsWith("↶")?message.substring(0,1):"";
+        String arrow=message.startsWith("↰")||message.startsWith("↱")||message.startsWith("↶")||message.startsWith("✓")?message.substring(0,1):"";
         String label=arrow.isEmpty()?message:message.substring(1).trim();
         arrowBadge.setVisibility(arrow.isEmpty()?View.GONE:View.VISIBLE);
         if(!arrow.isEmpty())label=label.replace("Rẽ trái sang đường ","Rẽ trái · ").replace("Rẽ phải sang đường ","Rẽ phải · ");
@@ -489,12 +489,14 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
         engine.calculateRoute(Arrays.asList(new Waypoint(origin),new Waypoint(destination)),opts,(CalculateRouteCallback)(err,list)->{
             if(ticket!=generation||isDestroyed())return;
             if(err!=null||list==null||list.isEmpty()){status.setText("Không có tuyến HERE");return;}
-            routes=list;selected=0;
+            routes=list;selected=0;routedAt=SystemClock.elapsedRealtime();
             Log.i("EVPure","route requested=3 received="+routes.size());
             choices.removeAllViews();
             for(int i=0;i<Math.min(3,routes.size());i++){
                 final int index=i;Route r=routes.get(i);
-                TextView b=button(choices,String.format(Locale.US,"Tuyến %d  ·  %d phút\n%.1f km",i+1,(r.getDuration().getSeconds()+59)/60,r.getLengthInMeters()/1000.),()->choose(index));
+                long delay=r.getTrafficDelay().getSeconds()/60;
+                TextView b=button(choices,String.format(Locale.US,"Tuyến %d  ·  %d phút\n%.1f km%s",i+1,(r.getDuration().getSeconds()+59)/60,r.getLengthInMeters()/1000.,
+                    delay>=1?"  ·  kẹt +"+delay+"'":""),()->choose(index));
                 b.setTextColor(i==0?CYAN:0xffc3d3e5);
             }
             choose(0);
@@ -542,7 +544,7 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
         ui.postDelayed(hideNotice,2600);
     }
     void resetEvents(){
-        alerts.reset();flashed=-1;arrived=false;lastRoad="";lastSign=0;nearMotorway=false;
+        alerts.reset();nav.reset();stopPulse();rerouting(false);flashed=-1;arrived=false;lastRoad="";lastSign=0;nearMotorway=false;
         junctionTarget=junctionBlend=0;keepZoomUntil=0;
         ui.removeCallbacks(hideNotice);notice.setVisibility(View.GONE);
         speed.setTextColor(Color.WHITE);background(gauges,NAVY,27);
@@ -560,16 +562,17 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
         background(gauges,alerts.speeding?0xff5b1522:NAVY,27);
         if(alerts.speeding){
             ((GradientDrawable)gauges.getBackground()).setStroke(dp(2),0xffff4651);
-            announce("Quá tốc độ  ·  "+posted+" km/h",true);
-            signal(true);
+            if(nav.allow(NavEvents.Kind.OVERSPEED,SystemClock.elapsedRealtime())){
+                announce("Quá tốc độ  ·  "+posted+" km/h",true);
+                signal(true);
+            }
         }
         Log.i("EVPure","overspeed="+alerts.speeding+" posted="+posted);
     }
     void events(int i,double distance,Map.Entry<Integer,String> turn,long left,int posted,String street){
-        if(lastSign!=posted){
-            if(posted>0&&lastSign>0)highlight(limit);
-            lastSign=posted;
-        }
+        long now=SystemClock.elapsedRealtime();
+        if(nav.limit(posted,now)){flashLimit();Log.i("EVPure","event=limit posted="+posted);}
+        lastSign=posted;
         var hw=motorways.floorEntry(i);
         boolean motorway=hw!=null&&Boolean.TRUE.equals(hw.getValue());
         if(hw==null||hw.getValue()==null)nearMotorway=false;
@@ -577,12 +580,28 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
             if(!lastRoad.isEmpty())announce(motorway?"Vào cao tốc":"Ra khỏi cao tốc",false);
             nearMotorway=motorway;
         }
-        if(!lastRoad.equals(street)){
-            if(!lastRoad.isEmpty()&&!street.isEmpty()&&effects){
-                status.setAlpha(.4f);status.animate().alpha(1).setDuration(330).start();
-                status.announceForAccessibility(street.trim());
+        var named=streets.floorEntry(i);
+        String entered=nav.road(named==null?"":named.getValue(),now);
+        if(entered!=null){
+            if(effects){status.setAlpha(.4f);status.animate().alpha(1).setDuration(330).start();}
+            announce("Đang vào  "+entered,false);
+            Log.i("EVPure","event=road name="+entered);
+        }
+        lastRoad=street;
+        if(NavEvents.fresh(routedAt,now)){
+            int zone=nav.congestion(zoneStart,zoneJam,distance,highway,now);
+            if(zone>=0){
+                long ahead=Math.round(zoneStart[zone]-distance);
+                announce(NavEvents.jamLabel(zoneJam[zone])+" phía trước  ·  "+(ahead>=1000?String.format(Locale.US,"%.1f km",ahead/1000.):ahead+" m"),true);
+                signal(true);
+                Log.i("EVPure","event=congestion jam="+zoneJam[zone]+" aheadM="+ahead);
             }
-            lastRoad=street;
+            int incident=nav.incident(incidentAt,distance,highway,now);
+            if(incident>=0){
+                long ahead=Math.round(incidentAt[incident]-distance);
+                announce(incidentText[incident]+"  ·  "+ahead+" m",true);
+                Log.i("EVPure","event=incident text="+incidentText[incident]+" aheadM="+ahead);
+            }
         }
         boolean turning=turn!=null&&junctions.contains(turn.getKey());
         if(turning&&left<=115){
@@ -595,12 +614,16 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
         }else upNext.setVisibility(View.GONE);
         junctionTarget=turning?Assistance.focus(left,highway):0;
         warning(sim?(paused?0:50):kph,posted);
-        if(distance>=total&&!arrived){
-            arrived=true;announce("Đã đến điểm đích",false);highlight(eta);signal(false);
+        if(nav.arrive(distance>=total)){
+            arrived=true;stopPulse();announce("✓  Đã đến điểm đích",false);highlight(eta);signal(false);
+            highlight(arrowBadge);
+            Log.i("EVPure","event=arrive");
         }
-        if(distance<total&&turning&&turn.getKey()!=flashed&&left<=(highway?250:100)){
+        if(distance<total&&turning&&nav.turn(turn.getKey(),left,highway,now)){
             flashed=turn.getKey();
             Log.i("EVPure","turn offset="+flashed+" distance="+left);
+            Log.i("EVPure","event=turn distance="+left);
+            startPulse(distance,cumulative[turn.getKey()]);
             highlight(arrowBadge);
             if(effects)android.animation.ObjectAnimator.ofArgb(banner,"textColor",Color.WHITE,GREEN,Color.WHITE).setDuration(820).start();
             banner.announceForAccessibility(left+" mét, "+banner.getText());
@@ -617,16 +640,18 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
         opts.transportSpecification.transportMode=com.here.sdk.transport.TransportMode.CAR;
         opts.textOptions.language=com.here.sdk.core.LanguageCode.VI_VN;
         Log.i("EVPure","reroute requested");
+        rerouting(true);
+        if(nav.allow(NavEvents.Kind.REROUTE,SystemClock.elapsedRealtime()))announce("Đi sai tuyến  ·  Đang tính lại tuyến",true);
         engine.calculateRoute(Arrays.asList(new Waypoint(lastFix),new Waypoint(destination)),opts,(CalculateRouteCallback)(err,list)->{
             if(isDestroyed()||!drive||ticket!=generation)return;
-            routing=false;
+            routing=false;rerouting(false);
             if(!fresh()||onRoute||accuracy>18)return;
             if(err!=null||list==null||list.isEmpty()){
                 Log.w("EVPure","reroute failed");announce("Chưa lấy được tuyến mới",true);return;
             }
             // Replace only the navigation data. Leave gestures and the vehicle state untouched.
             for(MapPolyline p:lines)map.getMapScene().removeMapPolyline(p);
-            lines.clear();routes=Collections.singletonList(list.get(0));readRoute(0);
+            lines.clear();routes=Collections.singletonList(list.get(0));routedAt=SystemClock.elapsedRealtime();readRoute(0);
             matched=track.match(lastFix.latitude,lastFix.longitude,accuracy,Double.NaN,0);
             onRoute=Double.isFinite(matched);traceRoute=false;
             originFix=pos;motionStart=SystemClock.elapsedRealtime();motionDuration=700;
@@ -645,7 +670,26 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
         track=new Track(lat,lon);cumulative=track.metres;
         total=cumulative[points.size()-1];turns.clear();limits.clear();streets.clear();junctions.clear();motorways.clear();flashed=-1;
         int base=0;
+        List<double[]> zones=new ArrayList<>();
+        TreeMap<Double,String> incidents=new TreeMap<>();
         for(Section s:r.getSections()){
+            var listed=s.getTrafficIncidents();
+            for(Span span:s.getSpans()){
+                double at=cumulative[Math.min(points.size()-1,base+span.getSectionPolylineOffset())];
+                var dyn=span.getDynamicSpeedInfo();
+                double jam=dyn==null?0:dyn.calculateJamFactor();
+                if(NavEvents.jamLabel(jam)!=null){
+                    // Merge adjacent congested spans into one zone, keeping the worst jam factor.
+                    double[] last=zones.isEmpty()?null:zones.get(zones.size()-1);
+                    if(last!=null&&at-last[2]<40){last[1]=Math.max(last[1],jam);last[2]=at;}
+                    else zones.add(new double[]{at,jam,at});
+                }
+                var indexes=span.getTrafficIncidentIndexes();
+                if(indexes!=null&&listed!=null)for(Integer k:indexes){
+                    if(k==null||k<0||k>=listed.size())continue;
+                    incidents.putIfAbsent(at,incidentLabel(listed.get(k)));
+                }
+            }
             for(Maneuver m:s.getManeuvers()){
                 int offset=base+m.getOffset();
                 if(offset<0||offset>=points.size())continue;
@@ -673,6 +717,90 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
             }
             base+=s.getGeometry().vertices.size()-1;
         }
+        zoneStart=new double[zones.size()];zoneJam=new double[zones.size()];
+        for(int k=0;k<zones.size();k++){zoneStart[k]=zones.get(k)[0];zoneJam[k]=zones.get(k)[1];}
+        incidentAt=new double[incidents.size()];incidentText=new String[incidents.size()];
+        int k=0;for(var e:incidents.entrySet()){incidentAt[k]=e.getKey();incidentText[k++]=e.getValue();}
+        Log.i("EVPure","traffic zones="+zones.size()+" incidents="+incidents.size()+" delayS="+r.getTrafficDelay().getSeconds());
+    }
+    static String incidentLabel(com.here.sdk.routing.TrafficIncidentOnRoute t){
+        String kind;
+        switch(t.getType()){
+            case ACCIDENT:kind="Tai nạn";break;
+            case CONSTRUCTION:kind="Công trình";break;
+            case ROAD_CLOSURE:kind="Đường bị đóng";break;
+            case LANE_RESTRICTION:kind="Hạn chế làn";break;
+            case DISABLED_VEHICLE:kind="Xe hỏng";break;
+            case ROAD_HAZARD:kind="Nguy hiểm trên đường";break;
+            case CONGESTION:kind="Ùn tắc";break;
+            case WEATHER:kind="Thời tiết";break;
+            case PLANNED_EVENT:kind="Sự kiện";break;
+            default:kind="Sự cố giao thông";
+        }
+        return kind+" phía trước";
+    }
+    final NavEvents nav=new NavEvents();
+    double[] zoneStart,zoneJam,incidentAt;
+    String[] incidentText;
+    long routedAt;
+    MapPolyline pulse;
+    long pulseStart;
+    /** Flash 2.0: light sweeps along the route from the SUV to the turn once.
+     * Static geometry; HERE animates the polyline progress natively (per-frame setGeometry
+     * was never drawn on VF7). Colours stay opaque, see artifacts/R148/exp. */
+    void startPulse(double from,double to){
+        stopPulse();
+        if(!effects||to-from<15||points==null)return;
+        List<GeoCoordinates> geo=new ArrayList<>();
+        double start=from+6;
+        int steps=Math.max(2,(int)Math.ceil((to-start)/8));
+        for(int k=0;k<=steps;k++)geo.add(along(start+(to-start)*k/steps));
+        try{
+            pulse=new MapPolyline(new com.here.sdk.core.GeoPolyline(geo),new MapPolyline.SolidRepresentation(
+                new MapMeasureDependentRenderSize(RenderSize.Unit.PIXELS,dp(6)),com.here.sdk.core.Color.valueOf(CYAN),LineCap.ROUND));
+            pulse.setProgressColor(com.here.sdk.core.Color.valueOf(0xffeafdff));
+            pulse.setProgressGradientLength(new MapMeasureDependentRenderSize(RenderSize.Unit.PIXELS,dp(60)));
+            pulse.setProgress(0);
+            pulse.setDrawOrderType(DrawOrderType.MAP_SCENE_ADDITION_ORDER_INDEPENDENT);pulse.setDrawOrder(101);map.getMapScene().addMapPolyline(pulse);
+            var track=com.here.sdk.animation.MapItemKeyFrameTrack.polylineProgress(Arrays.asList(
+                    new com.here.sdk.animation.ScalarKeyframe(0,com.here.time.Duration.ofMillis(0)),
+                    new com.here.sdk.animation.ScalarKeyframe(1,com.here.time.Duration.ofMillis(1300))),
+                new com.here.sdk.animation.Easing(com.here.sdk.animation.EasingFunction.OUT_QUAD),
+                com.here.sdk.animation.KeyframeInterpolationMode.LINEAR);
+            final MapPolyline mine=pulse;
+            pulseStart=SystemClock.elapsedRealtime();
+            pulse.startAnimation(new com.here.sdk.animation.MapPolylineAnimation(track),state->{
+                if(state!=com.here.sdk.animation.AnimationState.STARTED)ui.postDelayed(()->{if(pulse==mine)stopPulse();},250);
+            });
+            Log.i("EVPure","event=pulse toM="+Math.round(to-from));
+        }catch(Exception ex){Log.w("EVPure","pulse "+ex);stopPulse();}
+    }
+    void stopPulse(){
+        pulseStart=0;
+        if(pulse!=null){map.getMapScene().removeMapPolyline(pulse);pulse=null;}
+    }
+    android.animation.ValueAnimator limitGlow;
+    /** Flash 2.0: the speed sign ring glows amber, then settles to red. */
+    void flashLimit(){
+        highlight(limit);
+        if(!effects)return;
+        if(limitGlow!=null)limitGlow.cancel();
+        GradientDrawable ring=(GradientDrawable)limit.getBackground();
+        limitGlow=android.animation.ValueAnimator.ofFloat(1,0).setDuration(900);
+        limitGlow.addUpdateListener(a->{
+            float t=(float)a.getAnimatedValue();
+            ring.setStroke(dp(5+4*t),(Integer)new android.animation.ArgbEvaluator().evaluate(t,0xffed3444,0xffffb020));
+        });
+        limitGlow.start();
+    }
+    android.animation.ObjectAnimator reroutePulse;
+    void rerouting(boolean on){
+        if(reroutePulse!=null){reroutePulse.cancel();reroutePulse=null;eta.setAlpha(1);}
+        if(!on||!effects)return;
+        reroutePulse=android.animation.ObjectAnimator.ofFloat(eta,"alpha",1f,.35f).setDuration(520);
+        reroutePulse.setRepeatCount(android.animation.ValueAnimator.INFINITE);
+        reroutePulse.setRepeatMode(android.animation.ValueAnimator.REVERSE);
+        reroutePulse.start();
     }
     void choose(int index){
         readRoute(index);
@@ -712,7 +840,7 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
                     p=new MapPolyline(routes.get(i).getGeometry(),style);
                     map.getMapScene().addMapPolyline(p);
                 }
-                p.setDrawOrder(i==selected?100:40);next.add(p);
+                p.setDrawOrderType(DrawOrderType.MAP_SCENE_ADDITION_ORDER_INDEPENDENT);p.setDrawOrder(i==selected?100:40);next.add(p);
             }catch(Exception e){note("Không vẽ được tuyến HERE");}
         }
         for(MapPolyline p:lines)if(!next.contains(p))map.getMapScene().removeMapPolyline(p);
@@ -1028,7 +1156,7 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
                 String sign=lim==null||lim.getValue()==0?"–":lim.getValue().toString();
                 if(!TextUtils.equals(limit.getText(),sign))limit.setText(sign);
                 long left=turn==null?0:Math.round(cumulative[turn.getKey()]-guidance);
-                guide(guidance>=total?"Đã đến":turn==null?"Theo tuyến HERE":turn.getValue(),turn==null||guidance>=total?-1:left);
+                guide(guidance>=total?"✓ Đã đến điểm đích":turn==null?"Theo tuyến HERE":turn.getValue(),turn==null||guidance>=total?-1:left);
                 trip.setVisibility(View.VISIBLE);trip.setProgress((int)(1000*guidance/Math.max(1,total)));
                 var road=streets.floorEntry(i);
                 String street=road==null||TextUtils.isEmpty(road.getValue())?"":"  ·  "+road.getValue();
