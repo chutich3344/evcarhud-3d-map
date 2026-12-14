@@ -60,3 +60,7 @@ Mục tiêu ≥30% đạt cho RMSE vận tốc hiển thị trong Replay.java. K
 ## R14.7 · Camera FSD, tuyến cyan và trạng thái GPS
 
 [Bàn giao](HANDOFF_R14.7.md) · [APK](artifacts/HERE-R14.7-483-test.apk) · [Ảnh](artifacts/R147/Compare.html) · VF7 13.11 FPS. Chưa nghiệm thu điện thoại.
+
+## R14.8 · Premium 3D Environment · 4.12.8 (484)
+
+[Bàn giao](HANDOFF_R14.8.md) · [APK](artifacts/HERE-R14.8-484-test.apk) · [Ảnh](artifacts/R148/Compare.html) · [A/B](artifacts/R148/ab/summary.md). Checkpoint R14.7 đã commit `ed3f9f5` (trước đó chưa commit). Ánh sáng khối nhà, cảnh quan, cầu/hầm, SUV đổ bóng + quầng đèn hậu đêm, gộp glow tuyến vào viền đục. VF7 A/B 3 vòng 12,69 → 15,26 FPS (+20,3%), P95 −21,4%. Vẫn FAIL 30 FPS. Bóng đổ HERE làm sập emulator, chặn trên máy ảo. Chưa nghiệm thu điện thoại.

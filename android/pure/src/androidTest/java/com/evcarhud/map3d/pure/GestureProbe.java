@@ -46,6 +46,8 @@ public final class GestureProbe extends Instrumentation {
         });
     }
     void compare() throws Exception {
+        // Optional R14.8 run with HERE building shadows. Restores the saved preference afterwards.
+        if(shadows!=app.scheme.shadows&&!SceneStyle.EMULATOR)runOnMainSync(()->app.shadowButton.performClick());
         runOnMainSync(()->{
             app.heading=221.1;app.targetHeading=221.1;app.zoom=1;app.pitch=74;
             app.camera();app.nextSkyCheck=Long.MAX_VALUE;
@@ -75,13 +77,15 @@ public final class GestureProbe extends Instrumentation {
         long cpu=android.os.Process.getElapsedCpuTime(),wall=SystemClock.elapsedRealtime();
         SystemClock.sleep(8500);
         Log.i("EVProbe","cpuMs="+(android.os.Process.getElapsedCpuTime()-cpu)+" wallMs="+(SystemClock.elapsedRealtime()-wall)+" pssKB="+android.os.Debug.getPss());
-        Log.i("EVProbe","benchmark end");
+        Log.i("EVProbe","benchmark end shadows="+app.scheme.shadows);
+        if(shadows&&!SceneStyle.EMULATOR)runOnMainSync(()->app.shadowButton.performClick());
     }
 
     long down;
     boolean ok;
     double beforeRange, beforeBearing, beforeProgress;
-    @Override public void onCreate(Bundle args) { super.onCreate(args); comparison=args!=null&&args.containsKey("compare"); start(); }
+    @Override public void onCreate(Bundle args) { super.onCreate(args); comparison=args!=null&&args.containsKey("compare"); shadows=args!=null&&args.containsKey("shadows"); start(); }
+    boolean shadows;
     void check(boolean pass, String label) {
         Log.i("EVProbe",(pass?"PASS ":"FAIL ")+label);
         if(!pass)ok=false;

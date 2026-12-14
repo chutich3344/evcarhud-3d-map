@@ -96,7 +96,6 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
     final ExecutorService network=Executors.newFixedThreadPool(2);
     final List<MapPolyline> lines=new ArrayList<>();
     static final int CYAN=0xff00c8ff, ALT=0xff64748b;
-    MapPolyline glow;
     List<Route> routes=Collections.emptyList();
     int selected, generation, searchId, rate=1, routeCalls, suggestCalls, searchCalls, scenes, fixes;
     boolean ready, day, traffic, highway, three=true, follow=true, sim, paused, drive, resumed, loading;
@@ -105,6 +104,8 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
     long fixTime, lastFrame, lastUi, lastMetrics;
     MapMarker3D vehicle;
     ImageView rear;
+    android.graphics.Bitmap[] suv;
+    void rearImage(){if(suv!=null)rear.setImageBitmap(suv[day?0:1]);}
     boolean rearVisible;
 
     List<GeoCoordinates> points;
@@ -173,8 +174,8 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
         root.addView(rear,new FrameLayout.LayoutParams(dp(86),dp(86)));
         network.execute(()->{
             try{
-                var bitmap=new SuvProjection().render(getAssets());
-                ui.post(()->{if(!isDestroyed()){rear.setImageBitmap(bitmap);syncRear();}});
+                var bitmaps=new SuvProjection().render(getAssets());
+                ui.post(()->{if(!isDestroyed()){suv=bitmaps;rearImage();syncRear();}});
             }catch(Exception ignored){Log.w("EVPure","Using HERE marker only");}
         });
         layout();gpsScreen();gpsPanel=new SatellitePanel(this);gpsPanel.watch();
@@ -216,7 +217,7 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
         if(!precise())requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION},1);
     }
     LinearLayout options, gauges;
-    TextView menu, locator, eta, notice, soundButton, effectsButton, upNext;
+    TextView menu, locator, eta, notice, soundButton, effectsButton, shadowButton, upNext;
     boolean sound=true,effects=true;
     void toggle(View v){v.setVisibility(v.getVisibility()==View.VISIBLE?View.GONE:View.VISIBLE);}
     void icon(TextView v,String name,int color,int size){
@@ -306,7 +307,9 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
         trafficButton=button(options,"Giao thông",()->{traffic=!traffic;features();draw();});
         soundButton=button(options,"Âm thanh",()->{sound=!sound;preferences();});
         effectsButton=button(options,"Hiệu ứng",()->{effects=!effects;preferences();});
+        shadowButton=button(options,"Bóng đổ",()->{scheme.shadows=!scheme.shadows;if(ready&&!loading)scheme.shadows(map.getMapScene(),scheme.shadows);preferences();});
         sound=getPreferences(0).getBoolean("sound",true);effects=getPreferences(0).getBoolean("effects",true);
+        scheme.shadows=getPreferences(0).getBoolean("shadows",false);
         preferences();
         bottom=row(null,true);background(bottom,NAVY,22);bottom.setElevation(dp(6));
         bottom.setPadding(dp(6),dp(5),dp(6),dp(5));
@@ -346,7 +349,9 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
         fitHud();
     }
     void preferences(){
-        getPreferences(0).edit().putBoolean("sound",sound).putBoolean("effects",effects).apply();
+        getPreferences(0).edit().putBoolean("sound",sound).putBoolean("effects",effects).putBoolean("shadows",scheme.shadows).apply();
+        shadowButton.setText(SceneStyle.EMULATOR?"Bóng đổ   ·   Máy ảo":scheme.shadows?"Bóng đổ   ·   Bật":"Bóng đổ   ·   Tắt");
+        shadowButton.setEnabled(!SceneStyle.EMULATOR);shadowButton.setAlpha(SceneStyle.EMULATOR?.5f:1f);
         soundButton.setText(sound?"Âm thanh   ·   Bật":"Âm thanh   ·   Tắt");
         effectsButton.setText(effects?"Hiệu ứng   ·   Bật":"Hiệu ứng   ·   Tắt");
     }
@@ -396,7 +401,7 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
                 if(!ready){waiting.setText("Không tải được bản đồ HERE  ·  Thử lại");waiting.setOnClickListener(v->{if(!loading)load();});}
                 note("Không tải được bản đồ HERE");return;
             }
-            boolean initial=!ready;ready=true;scheme.apply(map.getMapScene(),day,drive||sim);scheme.buildings(map.getMapScene(),!footprints);features();theme.setText(day?"Bản đồ   ·   Ngày":"Bản đồ   ·   Đêm");
+            boolean initial=!ready;ready=true;rearImage();scheme.apply(map.getMapScene(),day,drive||sim);scheme.buildings(map.getMapScene(),!footprints);features();theme.setText(day?"Bản đồ   ·   Ngày":"Bản đồ   ·   Đêm");
             if(follow&&pos!=null)camera();
             if(initial)reveal();
             if(!routes.isEmpty())draw();
@@ -684,23 +689,20 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
             new Point2D(map.getWidth()*.12,map.getHeight()*.28),new com.here.sdk.core.Size2D(map.getWidth()*.70,map.getHeight()*.39)));
     }
     void draw(){
-        if(glow!=null){map.getMapScene().removeMapPolyline(glow);glow=null;}
         List<MapPolyline> next=new ArrayList<>();
         for(int i=0;i<Math.min(3,routes.size());i++){
             if((drive||sim)&&i!=selected)continue;
             try{
                 boolean primary=i==selected;
                 var unit=RenderSize.Unit.PIXELS;
+                // R14.8: the halo is the opaque outline of the same polyline. A separate translucent glow line
+                // cost about 14% FPS on VF7 (artifacts/R148/exp): keep every route colour opaque.
+                boolean halo=primary&&!traffic;
                 var style=new MapPolyline.SolidRepresentation(
                     new MapMeasureDependentRenderSize(unit,dp(primary?(traffic?3.5:6):3.5)),
                     com.here.sdk.core.Color.valueOf(primary?CYAN:ALT),
-                    new MapMeasureDependentRenderSize(unit,dp(traffic?.5:1.2)),
-                    com.here.sdk.core.Color.valueOf(primary?0xff053350:0xffccd9e3),LineCap.ROUND);
-                if(primary&&!traffic){
-                    glow=new MapPolyline(routes.get(i).getGeometry(),new MapPolyline.SolidRepresentation(
-                        new MapMeasureDependentRenderSize(unit,dp(12)),com.here.sdk.core.Color.valueOf(0x3600c8ff),LineCap.ROUND));
-                    glow.setDrawOrder(90);map.getMapScene().addMapPolyline(glow);
-                }
+                    new MapMeasureDependentRenderSize(unit,dp(traffic?.5:halo?2.2:1.2)),
+                    com.here.sdk.core.Color.valueOf(halo?(day?0xff0a5a7e:0xff0d6f99):primary?0xff053350:0xffccd9e3),LineCap.ROUND);
                 MapPolyline p;
                 if(lines.size()==routes.size()){
                     p=lines.get(i);p.setRepresentation(style);

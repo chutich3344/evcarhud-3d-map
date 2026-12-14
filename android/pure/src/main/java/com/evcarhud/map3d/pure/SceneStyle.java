@@ -17,7 +17,7 @@ final class SceneStyle {
         Log.i("EVPure","buildings="+show);
     }
     void apply(MapScene scene, boolean day, boolean moving) {
-        compact=null;elevated=true;
+        compact=null;casting=null;elevated=true;
         Map<String,String> flags=new HashMap<>();
         flags.put(MapFeatures.EXTRUDED_BUILDINGS,MapFeatureModes.EXTRUDED_BUILDINGS_ALL);
         flags.put(MapFeatures.TRAFFIC_LIGHTS,MapFeatureModes.TRAFFIC_LIGHTS_ALL);
@@ -32,9 +32,41 @@ final class SceneStyle {
                 defs.put("Street.Category"+i+".Color",surface[i]);
                 defs.put("Street.Category"+i+".Outline.Color",day?"#aebdcf":"#273f56");
             }
-            defs.put("ExtrudedBuilding.Color",day?"#d6e1ec":"#335571");
-            defs.put("ExtrudedBuilding.Outline.Color",day?"#91a6bb":"#192e43");
+            defs.put("ExtrudedBuilding.Color",day?"#d4dde7":"#36597b");
+            defs.put("ExtrudedBuilding.Outline.Color",day?"#7d93ab":"#6f9cc6");
+            defs.put("ExtrudedBuilding.Outline.Width",day?1:1.3);
+            defs.put("ExtrudedBuilding.Outline.Lighting.Enabled",day);
             defs.put("Building.Color",day?"#d3dfe9":"#22394d");
+            // R14.8 depth: HERE directional lighting separates sunlit walls, shaded walls and roofs.
+            // Both schemes read the *.Day keys while the day cycle is off.
+            defs.put("ExtrudedBuilding.Ambient.Factor.Day",day?.62:.48);
+            defs.put("ExtrudedBuilding.Diffuse.Factor.Day",day?.78:.74);
+            defs.put("ExtrudedBuilding.Gradient.Ambient.Factor.Day",day?.62:.48);
+            defs.put("ExtrudedBuilding.Gradient.Diffuse.Factor.Day",day?.78:.74);
+            defs.put("ExtrudedBuilding.Specular.Factor",day?.22:.12);
+            defs.put("ExtrudedBuilding.Roof.Shininess",day?14:8);
+            defs.put("ExtrudedBuilding.FakeAO.Height",9);
+            defs.put("3dBuilding.Gradient.Darken.Factor",day?.82:1.15);
+            defs.put("3dBuilding.Gradient.FadeOut.Factor",day?.52:.32);
+            defs.put("3dBuilding.FakeAO.FadeOut.Factor",day?.5:.45);
+            // Fade far blocks earlier: fewer distant volumes to shade and a calmer skyline.
+            defs.put("ExtrudedBuilding.FadeDistance.Start",.55);
+            defs.put("ExtrudedBuilding.FadeDistance.Far",.72);
+            defs.put("Fog.Density",day?.55:.75);
+            defs.put("Fog.Distance.Color",day?"#e3ecf5":"#0d1a29");
+            // Landscape from HERE land use polygons only. No synthetic trees.
+            defs.put("Park.Color",day?"#b4e6c3":"#134239");
+            defs.put("Woodland.Color",day?"#bfeccb":"#103b33");
+            defs.put("GolfCourse.Color",day?"#b3e8d2":"#134239");
+            defs.put("Water.0m.Color",day?"#8ccff7":"#163f62");
+            // Elevated and covered roads as tagged by HERE.
+            for(int i=0;i<5;i++){
+                defs.put("Street.Category"+i+".Bridge.Color",day?"#3c4d6466":"#000a1499");
+                defs.put("Street.Category"+i+".Tunnel.Color",day?"#c9d1dc":"#3b4858");
+                defs.put("Street.Category"+i+".Tunnel.Outline.Color",day?"#8e9bb0":"#202c3a");
+            }
+            defs.put("Street.Category0.Bridge.Outline.Width",1.7);
+            defs.put("Street.Category1.Bridge.Outline.Width",1.5);
             defs.put("General.Labels.Scale.Factor",.94);
             defs.put("Traffic.Flow.Free.Color","#22bf66");
             defs.put("Traffic.Flow.Minor.Color","#ffc338");
@@ -51,7 +83,22 @@ final class SceneStyle {
             lights.setDirection(MapSceneLights.Category.MAIN,new MapSceneLights.Direction(day?130:212,day?47:32),
                 error->Log.i("EVPure","light direction error="+error));
         }
+        shadows(scene,shadows);
         labels(scene,moving);
+    }
+    boolean shadows;
+    private Boolean casting;
+    /** HERE building shadows. Off by default: costly on SwiftShader, measure on the target phone. */
+    // R14.8: HERE SHADOWS_ALL crashed the VF7 SwiftShader emulator host twice. Never enable it there.
+    static final boolean EMULATOR="ranchu".equals(android.os.Build.HARDWARE)||"goldfish".equals(android.os.Build.HARDWARE);
+    void shadows(MapScene scene,boolean on){
+        shadows=on;
+        if(EMULATOR)on=false;
+        if(casting!=null&&casting==on)return;
+        if(on)scene.enableFeatures(Collections.singletonMap(MapFeatures.SHADOWS,MapFeatureModes.SHADOWS_ALL));
+        else scene.disableFeatures(Collections.singletonList(MapFeatures.SHADOWS));
+        casting=on;
+        Log.i("EVPure","shadows="+on);
     }
     void labels(MapScene scene,boolean hide){
         if(compact!=null&&compact==hide)return;
