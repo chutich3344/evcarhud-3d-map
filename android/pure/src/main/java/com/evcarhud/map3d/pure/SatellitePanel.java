@@ -59,7 +59,10 @@ final class SatellitePanel extends GnssStatus.Callback {
     void tick(long now){
         if(now<next)return;
         next=now+250;
-        boolean fix=a.lastFix!=null,recent=seen>=0&&now-satellitesAt<4000;
+        // R15.0: on the waiting screen a stale fix from before a pause counts as searching,
+        // matching the curtain text. During guidance it stays "lost" with the last position.
+        boolean waiting=a.curtain!=null&&a.curtain.getVisibility()==View.VISIBLE&&!a.fresh();
+        boolean fix=a.lastFix!=null&&!waiting,recent=seen>=0&&now-satellitesAt<4000;
         long age=now-a.fixTime;
         int current=classify(fix,age,a.accuracy,recent?used:-1);
         if(current!=state){

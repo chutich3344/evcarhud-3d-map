@@ -68,3 +68,7 @@ Mục tiêu ≥30% đạt cho RMSE vận tốc hiển thị trong Replay.java. K
 ## R14.9 · Traffic & Flash Animation · 4.12.9 (485)
 
 [Bàn giao](HANDOFF_R14.9.md) · [APK](artifacts/HERE-R14.9-485-test.apk) · [Video](artifacts/R149/events-simulation.mp4). NavEvents (cooldown/debounce, 26 unit test PASS), cảnh báo ùn tắc/sự cố từ span HERE, vệt sáng dọc tuyến bằng animation native HERE, biển tốc độ phát sáng, đổi đường, tính lại tuyến, đến đích ✓. Probe events 3/3, reroute GPS 5/5, touch 12/12 PASS. FPS 15,11 → 15,37 (không suy giảm). Ùn tắc thực tế chưa gặp lúc thử, đã kiểm đường hiển thị bằng vùng chèn trong mô phỏng.
+
+## R15.0 · Premium Experience Integration · 4.13.0 (486)
+
+[Bàn giao](HANDOFF_R15.0.md) · [APK](artifacts/HERE-R15.0-486-test.apk) · [So sánh R14.7/R15.0](artifacts/R150/Compare.html). Menu cài đặt có icon, đồng bộ cyan cho dẫn đường, sửa logo HERE bị dock che trên màn hình điện thoại, sửa icon GPS “Mất” trên màn hình chờ. Hồi quy: touch 12/12, sự kiện 3/3, lệch tuyến GPS 5/5, GPS Status, NavEvents 26/26, Replay PASS. Tổng thể R14.7 → R15.0: 12,73 → 15,93 FPS (+25%), P95 109 → 83 ms. Vẫn FAIL 30 FPS trên máy ảo; điện thoại/xe thật NOT TESTED. Lộ trình R14.7–R15.0 xong trên emulator, chờ thử thực địa.

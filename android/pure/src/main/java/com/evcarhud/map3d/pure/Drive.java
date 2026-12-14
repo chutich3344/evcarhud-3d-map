@@ -273,13 +273,13 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
         results=row(panel,true);
         guidance=row(null,false);background(guidance,NAVY,24);guidance.setElevation(dp(6));
         guidance.setPadding(dp(9),dp(9),dp(16),dp(9));
-        arrowBadge=button(guidance,"",null);background(arrowBadge,GREEN,18);
+        arrowBadge=button(guidance,"",null);background(arrowBadge,CYAN,18);
         arrowBadge.setTextSize(37);arrowBadge.setTextColor(NAVY);
         arrowBadge.setLayoutParams(new LinearLayout.LayoutParams(dp(62),dp(62)));
         LinearLayout instructions=row(guidance,true);
         instructions.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1));
         instructions.setPadding(dp(13),0,0,0);
-        distanceBadge=new TextView(this);distanceBadge.setTextSize(25);distanceBadge.setTextColor(GREEN);
+        distanceBadge=new TextView(this);distanceBadge.setTextSize(25);distanceBadge.setTextColor(CYAN);
         distanceBadge.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
         instructions.addView(distanceBadge,new LinearLayout.LayoutParams(-1,-2));
         banner=new TextView(this);banner.setTextSize(16);
@@ -293,14 +293,14 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
         guidance.setVisibility(View.GONE);
         tools=row(null,true);place(tools,Gravity.END|Gravity.CENTER_VERTICAL,dp(52),0,0);tools.setElevation(dp(7));
         options=row(null,true);background(options,NAVY,22);options.setPadding(dp(6),dp(5),dp(6),dp(5));
-        place(options,Gravity.END|Gravity.CENTER_VERTICAL,dp(166),0,0);
+        place(options,Gravity.END|Gravity.CENTER_VERTICAL,dp(222),0,0);
         ((FrameLayout.LayoutParams)options.getLayoutParams()).rightMargin=dp(74);
         options.setVisibility(View.GONE);options.setElevation(dp(10));
         menu=square(tools,"Cài đặt bản đồ","layers",()->toggle(options));
         followButton=square(tools,"Về xe","target",()->recenter(false));
-        tilt=button(options,"Góc nhìn    3D",()->{
+        tilt=button(options,"Góc nhìn · 3D",()->{
             controller.extend(SystemClock.elapsedRealtime());three=!three;
-            tilt.setText(three?"Góc nhìn    3D":"Góc nhìn    2D");camera();
+            tilt.setText(three?"Góc nhìn · 3D":"Góc nhìn · 2D");refreshMenu();camera();
         });
         mode=button(options,"Tự động",()->{manualMode=(manualMode+1)%3;updateMode();});
         theme=button(options,"Bản đồ đêm",()->{if(!loading){day=!day;load();}});
@@ -315,21 +315,21 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
         bottom.setPadding(dp(6),dp(5),dp(6),dp(5));
         place(bottom,Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL,-2,0,14);
         summary=row(bottom,true);
-        eta=button(summary,"",null);eta.setBackground(null);eta.setTextColor(GREEN);
+        eta=button(summary,"",null);eta.setBackground(null);eta.setTextColor(CYAN);
         eta.setTextSize(17);eta.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
         eta.setPadding(0,0,0,0);eta.setMinHeight(dp(23));eta.setMaxLines(1);eta.setVisibility(View.GONE);
         status=button(summary,"Đang mở HERE",null);
         status.setBackground(null);status.setTextSize(13);status.setMinHeight(dp(24));status.setMaxLines(1);
         status.setEllipsize(TextUtils.TruncateAt.END);status.setTextColor(0xffd1e0ed);
         trip=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
-        trip.setProgressTintList(android.content.res.ColorStateList.valueOf(GREEN));trip.setMax(1000);
+        trip.setProgressTintList(android.content.res.ColorStateList.valueOf(CYAN));trip.setMax(1000);
         summary.addView(trip,new LinearLayout.LayoutParams(-1,dp(4)));trip.setVisibility(View.GONE);
         choices=row(bottom,false);actions=row(bottom,false);
         simButton=button(actions,"▶ Thử",this::simulate);
         rateButton=button(actions,"1×",()->{rate=rate==4?1:rate*2;rateButton.setText(rate+"×");});
         go=button(actions,"Bắt đầu",this::startGps);go.setTextColor(NAVY);background(go,GREEN,15);
         TextView cancel=button(actions,"Hủy",this::clear);cancel.setTextColor(0xffffb6b0);
-        rateButton.setTextColor(GREEN);actions.setVisibility(View.GONE);
+        rateButton.setTextColor(CYAN);actions.setVisibility(View.GONE);
         gauges=row(null,false);gauges.setElevation(dp(5));gauges.setPadding(dp(6),dp(5),dp(9),dp(5));
         background(gauges,NAVY,27);place(gauges,Gravity.BOTTOM|Gravity.START,-2,0,16);
         speed=new TextView(this);speed.setGravity(Gravity.CENTER);speed.setTextColor(Color.WHITE);
@@ -346,14 +346,45 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
         notice.setVisibility(View.GONE);notice.setMinHeight(dp(35));
         setFollow(true);
         root.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{if(r-l!=or-ol||b-t!=ob-ot)fitHud();});
+        root.getViewTreeObserver().addOnGlobalLayoutListener(this::placeWatermark);
         fitHud();
     }
     void preferences(){
         getPreferences(0).edit().putBoolean("sound",sound).putBoolean("effects",effects).putBoolean("shadows",scheme.shadows).apply();
-        shadowButton.setText(SceneStyle.EMULATOR?"Bóng đổ   ·   Máy ảo":scheme.shadows?"Bóng đổ   ·   Bật":"Bóng đổ   ·   Tắt");
-        shadowButton.setEnabled(!SceneStyle.EMULATOR);shadowButton.setAlpha(SceneStyle.EMULATOR?.5f:1f);
-        soundButton.setText(sound?"Âm thanh   ·   Bật":"Âm thanh   ·   Tắt");
-        effectsButton.setText(effects?"Hiệu ứng   ·   Bật":"Hiệu ứng   ·   Tắt");
+        shadowButton.setText(SceneStyle.EMULATOR?"Bóng đổ · Máy ảo":scheme.shadows?"Bóng đổ · Bật":"Bóng đổ · Tắt");
+        shadowButton.setEnabled(!SceneStyle.EMULATOR);shadowButton.setAlpha(SceneStyle.EMULATOR?.5f:1f);refreshMenu();
+        soundButton.setText(sound?"Âm thanh · Bật":"Âm thanh · Tắt");
+        effectsButton.setText(effects?"Hiệu ứng · Bật":"Hiệu ứng · Tắt");
+    }
+    int watermarkLift=-1;
+    /** R15.0: HERE attribution must stay visible. Lift it above the bottom dock when they overlap. */
+    void placeWatermark(){
+        if(map==null||map.getWidth()==0)return;
+        var size=map.getWatermarkSize();
+        double w=size==null?dp(60):size.width;
+        int lift=0;
+        if(bottom.getVisibility()==View.VISIBLE&&bottom.getHeight()>0&&bottom.getRight()>map.getWidth()-w-dp(16))
+            lift=map.getHeight()-bottom.getTop()+dp(6);
+        if(lift==watermarkLift)return;
+        watermarkLift=lift;
+        map.setWatermarkLocation(new com.here.sdk.core.Anchor2D(1,1),new Point2D(-dp(10),-dp(10)-lift));
+        Log.i("EVPure","watermark lift="+lift);
+    }
+    /** R15.0: one icon per setting; active states use the navigation cyan. */
+    void refreshMenu(){
+        if(shadowButton==null)return;
+        menuIcon(tilt,"view3d",three);
+        menuIcon(mode,"camera",manualMode!=0);
+        menuIcon(theme,"theme",!day);
+        menuIcon(trafficButton,"traffic",traffic);
+        menuIcon(soundButton,"sound",sound);
+        menuIcon(effectsButton,"effects",effects);
+        menuIcon(shadowButton,"shadow",scheme.shadows&&!SceneStyle.EMULATOR);
+    }
+    void menuIcon(TextView v,String glyph,boolean on){
+        v.setCompoundDrawables(new Glyph(glyph,on?CYAN:0xffc3d3e5,dp(20)),null,null,null);
+        v.setCompoundDrawablePadding(dp(11));v.setTextColor(on?Color.WHITE:0xffd6e2ee);
+        v.setGravity(Gravity.CENTER_VERTICAL|Gravity.START);v.setPadding(dp(12),dp(3),dp(8),dp(3));
     }
     void fitHud(){
         int w=root.getWidth()>0?root.getWidth():getResources().getDisplayMetrics().widthPixels;
@@ -382,11 +413,14 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
         ((FrameLayout.LayoutParams)((View)notice.getParent()).getLayoutParams()).topMargin=dp(wide?18:126);
         root.requestLayout();panel.requestLayout();bottom.requestLayout();guidance.requestLayout();gauges.requestLayout();
     }
+    boolean badgeDone;
     void guide(String message,long left){
         String arrow=message.startsWith("↰")||message.startsWith("↱")||message.startsWith("↶")||message.startsWith("✓")?message.substring(0,1):"";
         String label=arrow.isEmpty()?message:message.substring(1).trim();
         arrowBadge.setVisibility(arrow.isEmpty()?View.GONE:View.VISIBLE);
         if(!arrow.isEmpty())label=label.replace("Rẽ trái sang đường ","Rẽ trái · ").replace("Rẽ phải sang đường ","Rẽ phải · ");
+        boolean done=arrow.equals("✓");
+        if(done!=badgeDone){badgeDone=done;background(arrowBadge,done?GREEN:CYAN,18);}
         arrowBadge.setText(arrow);
         distanceBadge.setVisibility(left<0?View.GONE:View.VISIBLE);
         if(left>=0)distanceBadge.setText(left>=1000?String.format(Locale.US,"%.1f km",left/1000.):left+" m");
@@ -401,7 +435,7 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
                 if(!ready){waiting.setText("Không tải được bản đồ HERE  ·  Thử lại");waiting.setOnClickListener(v->{if(!loading)load();});}
                 note("Không tải được bản đồ HERE");return;
             }
-            boolean initial=!ready;ready=true;rearImage();scheme.apply(map.getMapScene(),day,drive||sim);scheme.buildings(map.getMapScene(),!footprints);features();theme.setText(day?"Bản đồ   ·   Ngày":"Bản đồ   ·   Đêm");
+            boolean initial=!ready;ready=true;rearImage();scheme.apply(map.getMapScene(),day,drive||sim);scheme.buildings(map.getMapScene(),!footprints);features();theme.setText(day?"Bản đồ · Ngày":"Bản đồ · Đêm");refreshMenu();
             if(follow&&pos!=null)camera();
             if(initial)reveal();
             if(!routes.isEmpty())draw();
@@ -414,8 +448,7 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
         else scene.disableFeatures(Collections.singletonList(MapFeatures.TRAFFIC_INCIDENTS));
         if(traffic)scene.enableFeatures(Collections.singletonMap(MapFeatures.TRAFFIC_FLOW,MapFeatureModes.TRAFFIC_FLOW_WITH_FREE_FLOW));
         else scene.disableFeatures(Collections.singletonList(MapFeatures.TRAFFIC_FLOW));
-        trafficButton.setTextColor(traffic?GREEN:Color.WHITE);
-        trafficButton.setText(traffic?"Giao thông   ·   Bật":"Giao thông   ·   Tắt");
+        trafficButton.setText(traffic?"Giao thông · Bật":"Giao thông · Tắt");refreshMenu();
     }
     void saved(String name,boolean write){
         var prefs=getPreferences(0);
@@ -625,7 +658,7 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
             Log.i("EVPure","event=turn distance="+left);
             startPulse(distance,cumulative[turn.getKey()]);
             highlight(arrowBadge);
-            if(effects)android.animation.ObjectAnimator.ofArgb(banner,"textColor",Color.WHITE,GREEN,Color.WHITE).setDuration(820).start();
+            if(effects)android.animation.ObjectAnimator.ofArgb(banner,"textColor",Color.WHITE,CYAN,Color.WHITE).setDuration(820).start();
             banner.announceForAccessibility(left+" mét, "+banner.getText());
             if(!paused)signal(false);
         }
@@ -874,8 +907,8 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
     }
     void updateMode(){
         highway=manualMode==0?nearMotorway||Track.highway(highway,sim?50:fresh()?kph:0):manualMode==2;
-        String label=manualMode==0?(highway?"Tự động · Xa lộ":"Tự động · Đô thị"):highway?"Góc xa lộ":"Góc đô thị";
-        if(!TextUtils.equals(mode.getText(),label))mode.setText(label);
+        String label=manualMode==0?(highway?"Camera · Tự động xa lộ":"Camera · Tự động đô thị"):highway?"Camera · Xa lộ":"Camera · Đô thị";
+        if(!TextUtils.equals(mode.getText(),label)){mode.setText(label);refreshMenu();}
     }
     void recenter(boolean automatic){
         if(!ready||pos==null||!sim&&!fresh()){if(!automatic)note("Đang chờ vị trí xe");return;}

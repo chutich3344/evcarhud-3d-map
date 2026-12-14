@@ -40,6 +40,18 @@ final class Glyph extends Drawable {
                 c.drawRoundRect(2,7,22,20,3,3,ink);line(c,8,7,8,4,16,4,16,7);line(c,3,12,21,12);line(c,12,12,12,14);break;
             case "saved":line(c,5,3,19,3,19,21,12,16,5,21,5,3);break;
             case "history":c.drawArc(4,4,21,21,-145,289,false,ink);line(c,3,4,3,9,8,9);line(c,12,8,12,13,16,15);break;
+            // R15.0 settings menu icons.
+            case "view3d":line(c,12,2,21,7,21,17,12,22,3,17,3,7,12,2);line(c,3,7,12,12,21,7);line(c,12,12,12,22);break;
+            case "camera":line(c,12,3,19,21,12,17,5,21,12,3);break;
+            case "theme":c.drawArc(3,3,21,21,-70,280,false,ink);c.drawArc(9,1,25,17,110,100,false,ink);break;
+            case "traffic":
+                c.drawRoundRect(8,2,16,22,3,3,ink);
+                c.drawCircle(12,7,1.6f,ink);c.drawCircle(12,12,1.6f,ink);c.drawCircle(12,17,1.6f,ink);break;
+            case "sound":line(c,3,9,7,9,12,4,12,20,7,15,3,15,3,9);c.drawArc(11,8,19,16,-60,120,false,ink);c.drawArc(10,4,23,20,-55,110,false,ink);break;
+            case "effects":line(c,12,2,14,10,22,12,14,14,12,22,10,14,2,12,10,10,12,2);break;
+            case "shadow":
+                line(c,4,20,10,8,14,8,14,20);line(c,14,20,22,20,18,14,14,14);
+                for(float x=15.5f;x<21;x+=2.5f)line(c,x,19,x+1.5f,16.5f);break;
         }
         c.restore();
     }

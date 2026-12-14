@@ -114,10 +114,49 @@ def perf(out, prefix):
     return res
 
 
+def shot(out, name):
+    data = adb('exec-out', 'screencap', '-p')
+    (out / (name + '.png')).write_bytes(data)
+
+
+def gps(out, prefix):
+    """GPS Status Engine run (host only): cold start, good, details, weak (34 m), lost (>5 s), recovered."""
+    out.mkdir(parents=True, exist_ok=True)
+    sh('am', 'force-stop', PKG)
+    # Let the last test fix age past the 2.5 s cache limit so this is a true cold start.
+    time.sleep(3.2)
+    adb('logcat', '-c')
+    sh('am', 'start', '-W', '-n', PKG + '/.Drive')
+    time.sleep(1.4); shot(out, prefix + '-cold')
+    for _ in range(4):
+        fix(); time.sleep(.7)
+    time.sleep(1.2); shot(out, prefix + '-good')
+    sh('input', 'tap', 2490, 263); time.sleep(.5); fix(); time.sleep(.4); shot(out, prefix + '-detail')
+    sh('input', 'tap', 2490, 263)
+    fix(10.77657, 106.70121, 34); time.sleep(.9); fix(10.77657, 106.70121, 34); time.sleep(.6); shot(out, prefix + '-weak')
+    time.sleep(5.6); shot(out, prefix + '-lost')
+    for _ in range(3):
+        fix(); time.sleep(.7)
+    time.sleep(.5); shot(out, prefix + '-back')
+    pid = sh('pidof', PKG).strip()
+    lines = adb('logcat', '-d', '--pid=' + pid, '-s', 'EVPure:I').decode('utf8', 'replace')
+    (out / (prefix + '.log')).write_text(lines, encoding='utf8')
+    states = [l.split('EVPure  : ')[1] for l in lines.splitlines() if 'gpsStatus=' in l]
+    print('\n'.join(states))
+    seq = [int(x.split('gpsStatus=')[1].split()[0]) for x in states]
+    want = [0, 1, 2, 3, 1]
+    it = iter(seq)
+    ok = all(any(v == w for v in it) for w in want)
+    print('PASS' if ok else 'FAIL', 'gps status sequence searching/good/weak/lost/good:', seq)
+    return ok
+
+
 if __name__ == '__main__':
     mode, out, prefix = sys.argv[1], Path(sys.argv[2]), sys.argv[3]
     if mode == 'perf':
         perf(out, prefix)
+    elif mode == 'gps':
+        gps(out, prefix)
     else:
         runprobe(mode, out, prefix)
         if mode == 'compare':
