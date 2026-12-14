@@ -57,7 +57,10 @@ Khi cả hai AI đều hết hạn mức, vòng 10 phút chỉ đọc `state.jso
 
 ## Google Drive
 
-- **Backend:** rclone (`winget Rclone.Rclone`), remote `evcarhud`, phạm vi `drive.file`. rclone chỉ thấy file do chính nó tạo. Người dùng xác thực một lần trong trình duyệt.
+- **Backend `auto`** (mặc định):
+  - Nếu có **Google Drive for Desktop** (`winget Google.GoogleDrive`, đã đăng nhập, ổ `X:\My Drive` hoặc `X:\Drive của tôi`): chép vào thư mục đồng bộ, kiểm tra SHA-256, rồi để Google Drive tự đồng bộ lên mạng.
+  - Nếu không: dùng rclone (`winget Rclone.Rclone`), remote `evcarhud`, phạm vi `drive.file`.
+  - Lưu ý: ngày 15/12/2026 ứng dụng OAuth dùng chung của rclone bị Google trả `403 rate_limit_exceeded`. Muốn dùng rclone thì tạo client ID riêng (https://rclone.org/drive/#making-your-own-client-id).
 - **Thư mục:** `EVCarHUD 3D MAP/AUTO RELEASES/R<x.y> (<build>)/`
   - `HERE-R<x.y>-<build>-test.apk`
   - `SHA256.txt` (kèm kết quả `apksigner`)
@@ -70,7 +73,7 @@ Khi cả hai AI đều hết hạn mức, vòng 10 phút chỉ đọc `state.jso
   - APK phải qua `apksigner verify` với v2 = true
   - bản sao và bản trên Drive phải khớp SHA-256 / MD5 / kích thước
   - quét bí mật trên mọi file văn bản: chặn mẫu khóa và giá trị thật đọc từ `android/local.properties`, `www/here.local.js`; chặn tên file `local.properties`, `*.local.js`, `rclone.conf`, keystore
-- **Sau upload:** chạy `rclone check` và lấy ID file làm link thật `https://drive.google.com/file/d/<ID>/view`. File để riêng tư, không tạo link công khai. Sau đó ghi `LATEST_RELEASE.md` (repo và Drive).
+- **Sau upload:** với rclone, chạy `rclone check` và lấy ID file làm link thật `https://drive.google.com/file/d/<ID>/view`. Với Drive for Desktop, link là đường dẫn trong My Drive; file đồng bộ ở chế độ riêng tư. File để riêng tư, không tạo link công khai. Sau đó ghi `LATEST_RELEASE.md` (repo và Drive).
 - **Lưu ý:** APK debug có khóa HERE cục bộ (do cách build), không chia sẻ công khai.
 
 ## Remote Task Bridge (GitHub Issues)

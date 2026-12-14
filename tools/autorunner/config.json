@@ -40,7 +40,8 @@
     "max_cycles_per_task": 6
   },
   "release": {
-    "backend": "rclone",
+    "backend": "auto",
+    "folder": "auto",
     "remote": "evcarhud",
     "root": "EVCarHUD 3D MAP/AUTO RELEASES",
     "rclone": "rclone",

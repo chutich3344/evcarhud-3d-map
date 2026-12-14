@@ -656,11 +656,40 @@ class Runner:
         return subprocess.run([exe, *args], capture_output=True, text=True, encoding="utf-8",
                               errors="replace", timeout=timeout)
 
-    def drive_ready(self) -> tuple[bool, str]:
+    @staticmethod
+    def drive_desktop_root() -> Path | None:
+        """Thư mục gốc Google Drive for Desktop (G:\\My Drive, …\\Drive của tôi)."""
+        import string
+        for letter in "GHIJKLMNOPQRSTUVWXYZDEF":
+            for name in ("My Drive", "Drive của tôi", "Mi unidad"):
+                p = Path(f"{letter}:\\") / name
+                try:
+                    if p.is_dir():
+                        return p
+                except OSError:
+                    continue
+        return None
+
+    def backend(self) -> tuple[str, str | None]:
         rel = self.cfg.get("release", {})
         b = rel.get("backend", "none")
+        if b == "auto":
+            root = self.drive_desktop_root()
+            return ("folder", str(root)) if root else ("rclone", None)
         if b == "folder":
-            return Path(os.path.expandvars(rel["folder"])).exists(), "thư mục đồng bộ Drive chưa có"
+            f = os.path.expandvars(rel.get("folder", "auto"))
+            if f == "auto":
+                root = self.drive_desktop_root()
+                return "folder", str(root) if root else None
+            return "folder", f
+        return b, None
+
+    def drive_ready(self) -> tuple[bool, str]:
+        rel = self.cfg.get("release", {})
+        b, folder = self.backend()
+        if b == "folder":
+            ok = bool(folder) and Path(folder).exists()
+            return ok, "" if ok else "Google Drive for Desktop chưa đăng nhập (chưa thấy thư mục My Drive)"
         if b != "rclone":
             return False, "chưa cấu hình backend Drive"
         if not self.rclone_exe():
@@ -677,7 +706,7 @@ class Runner:
 
     def publish(self) -> list[str]:
         rel = self.cfg.get("release", {})
-        backend = rel.get("backend", "none")
+        backend, folder = self.backend()
         msgs = []
         apks = self.new_apks()
         ready, why = self.drive_ready() if apks else (True, "")
@@ -710,7 +739,7 @@ class Runner:
                         raise RuntimeError("kích thước/MD5 trên Drive không khớp")
                     entry.update(link=f"https://drive.google.com/file/d/{fid}/view", drive_path=remote)
                 elif backend == "folder":
-                    dest = Path(os.path.expandvars(rel["folder"])) / rel["root"] / meta["folder"]
+                    dest = Path(folder) / rel["root"] / meta["folder"]
                     shutil.copytree(local, dest, dirs_exist_ok=True)
                     if sha256(dest / apk.name) != meta["sha256"]:
                         raise RuntimeError("SHA-256 trên thư mục đồng bộ không khớp")
@@ -748,12 +777,13 @@ class Runner:
             + [f"- {x[2]['version']} ({x[2]['build']}): {x[2]['link']}" for x in sorted(done, reverse=True)[1:10]]) + "\n"
         p = self.repo / "LATEST_RELEASE.md"
         p.write_text(txt, encoding="utf-8")
-        if rel.get("backend") == "rclone":
+        b, folder = self.backend()
+        if b == "rclone":
             r = self.rclone("copyto", str(p), f"{rel['remote'].rstrip(':')}:{rel['root']}/LATEST_RELEASE.md", timeout=300)
             if r.returncode:
                 self.log("upload LATEST_RELEASE.md lỗi: " + r.stderr.strip()[-300:], "ERROR")
-        elif rel.get("backend") == "folder":
-            shutil.copyfile(p, Path(os.path.expandvars(rel["folder"])) / rel["root"] / "LATEST_RELEASE.md")
+        elif b == "folder" and folder:
+            shutil.copyfile(p, Path(folder) / rel["root"] / "LATEST_RELEASE.md")
 
     # ---------------------------------------------------------- vòng điều phối
 
