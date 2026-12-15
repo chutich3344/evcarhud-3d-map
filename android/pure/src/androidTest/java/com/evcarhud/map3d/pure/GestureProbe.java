@@ -167,6 +167,26 @@ public final class GestureProbe extends Instrumentation {
         check(!app.sim||!app.notice.getText().toString().contains("GPS có thể mất"),"no GPS hint in simulation");
     }
 
+    /** R23: real HERE route from the current (test) GPS fix to Pearl Plaza's HERE access point. Checks the
+     * route cards explain each route (main road, alleys) and that the off-graph notice matches expectSnap. */
+    void routing() throws Exception {
+        runOnMainSync(()->{String[] d=routingDest.split(",");app.destination=new com.here.sdk.core.GeoCoordinates(Double.parseDouble(d[0]),Double.parseDouble(d[1]));app.route(app.lastFix);});
+        waitFor(()->app.points!=null&&!app.routes.isEmpty(),"HERE route to Pearl Plaza");
+        SystemClock.sleep(2500);
+        String[] cards={"",""};boolean[] seen={false};
+        runOnMainSync(()->{
+            for(int i=0;i<app.choices.getChildCount();i++)cards[0]+=((android.widget.TextView)app.choices.getChildAt(i)).getText().toString().replace('\n',' ')+" | ";
+            cards[1]=app.notice.getText().toString();
+            seen[0]=app.notice.getVisibility()==android.view.View.VISIBLE&&cards[1].contains("chưa có trong dữ liệu HERE");
+            Log.i("EVProbe","routes="+app.routes.size()+" cards: "+cards[0]);
+            Log.i("EVProbe","notice visible="+(app.notice.getVisibility()==android.view.View.VISIBLE)+" text="+cards[1]);
+        });
+        shot(expectSnap?"route-offgraph":"route-ongraph");
+        check(cards[0].contains(" km")&&cards[0].contains("qua "),"route cards show length and main road");
+        check(seen[0]==expectSnap,expectSnap?"off-graph origin notice shown":"no off-graph notice on a HERE road");
+        check(app.routes.size()>=1,"HERE route kept (not forced)");
+    }
+
     /** R18 soak: 4x simulation looped over the HERE route for soakMinutes, day/night every lap.
      * Logs PSS, Java heap, threads and CPU every 30 s; the host reads FPS from the app's own log. */
     void soak() throws Exception {
@@ -233,12 +253,14 @@ public final class GestureProbe extends Instrumentation {
     long down;
     boolean ok;
     double beforeRange, beforeBearing, beforeProgress;
-    @Override public void onCreate(Bundle args) { super.onCreate(args); comparison=args!=null&&args.containsKey("compare"); shadows=args!=null&&args.containsKey("shadows"); eco=args!=null&&args.containsKey("eco"); eventRun=args!=null&&args.containsKey("events"); rerouteMode=args!=null&&args.containsKey("reroute"); structureRun=args!=null&&args.containsKey("structures"); if(structureRun&&args.getString("structures").contains(","))structureDest=args.getString("structures"); soakMinutes=args!=null&&args.containsKey("soak")?Double.parseDouble(args.getString("soak")):0; start(); }
+    @Override public void onCreate(Bundle args) { super.onCreate(args); comparison=args!=null&&args.containsKey("compare"); shadows=args!=null&&args.containsKey("shadows"); eco=args!=null&&args.containsKey("eco"); eventRun=args!=null&&args.containsKey("events"); rerouteMode=args!=null&&args.containsKey("reroute"); structureRun=args!=null&&args.containsKey("structures"); if(structureRun&&args.getString("structures").contains(","))structureDest=args.getString("structures"); routingRun=args!=null&&args.containsKey("routing");if(routingRun&&args.getString("routing").contains(","))routingDest=args.getString("routing");expectSnap=args!=null&&"yes".equals(args.getString("snap"));soakMinutes=args!=null&&args.containsKey("soak")?Double.parseDouble(args.getString("soak")):0; start(); }
     double soakMinutes;
     boolean rerouteMode;
     boolean eventRun;
     boolean shadows, eco, structureRun;
     String structureDest="10.7745,106.7255";
+    boolean routingRun,expectSnap;
+    String routingDest="10.80001,106.71808";
     void check(boolean pass, String label) {
         Log.i("EVProbe",(pass?"PASS ":"FAIL ")+label);
         if(!pass)ok=false;
@@ -289,6 +311,7 @@ public final class GestureProbe extends Instrumentation {
             if(comparison){compare();summary.putString("result","DONE");finish(-1,summary);return;}
             if(rerouteMode){rerouteRun();summary.putString("result",ok?"PASS":"FAIL");finish(ok?-1:0,summary);return;}
             if(soakMinutes>0){soak();summary.putString("result",ok?"PASS":"FAIL");finish(ok?-1:0,summary);return;}
+            if(routingRun){routing();summary.putString("result",ok?"PASS":"FAIL");finish(ok?-1:0,summary);return;}
             if(structureRun){structures();summary.putString("result",ok?"PASS":"FAIL");finish(ok?-1:0,summary);return;}
             if(eventRun){events();summary.putString("result",ok?"PASS":"FAIL");finish(ok?-1:0,summary);return;}
             runOnMainSync(()->app.saved("Lịch sử",false));

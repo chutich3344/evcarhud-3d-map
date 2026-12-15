@@ -40,7 +40,11 @@ def batch(*args):
     return sp.Popen([ADB, '-s', 'emulator-5554', *map(str, args)], stdout=sp.PIPE, stderr=sp.STDOUT)
 
 
-def fix(y=10.77657, x=106.70121, accuracy=5):
+def fix(y=None, x=None, accuracy=5):
+    # ORIGIN="lat,lng" moves the default test fix (R23 routing probe); explicit y/x still win.
+    oy, ox = (float(v) for v in os.environ.get('ORIGIN', '10.77657,106.70121').split(','))
+    y = oy if y is None else y
+    x = ox if x is None else x
     sh('cmd', 'location', 'providers', 'set-test-provider-location', 'gps',
        '--location', f'{y},{x}', '--accuracy', accuracy)
 
@@ -56,11 +60,14 @@ def runprobe(mode, out, prefix):
     if mode == 'soak':
         adb('logcat', '-G', '8M')
     adb('logcat', '-c')
+    # Screenshots of an earlier run stay in the app's files dir: clear them so a run never pulls stale images.
+    adb('shell', 'run-as', PKG, 'sh', '-c', 'rm -f files/compare-*.png')
     runner = batch('shell', 'am', 'instrument', '-w', *(['-e', 'compare', 'yes'] if mode == 'compare' else []),
                    *(['-e', 'events', 'yes'] if mode == 'events' else []),
                    *(['-e', 'reroute', 'yes'] if mode == 'reroute' else []),
                    *(['-e', 'structures', os.environ.get('STRUCT_DEST', 'yes')] if mode == 'structures' else []),
                    *(['-e', 'soak', os.environ.get('SOAK_MIN', '10')] if mode == 'soak' else []),
+                   *(['-e', 'routing', os.environ.get('ROUTE_DEST', 'yes'), '-e', 'snap', os.environ.get('SNAP', 'no')] if mode == 'routing' else []),
                    *(['-e', 'shadows', 'yes'] if SHADOWS else []),
                    *(['-e', 'eco', 'yes'] if os.environ.get('ECO') else []),
                    PKG + '.test/' + PKG + '.GestureProbe')
@@ -102,8 +109,8 @@ def runprobe(mode, out, prefix):
     lines = dump()
     (out / (prefix + '.log')).write_text(lines, encoding='utf8')
     print('\n'.join(x for x in lines.splitlines() if 'EVProbe' in x or 'camera return' in x or 'FATAL EXCEPTION' in x)[-2500:])
-    if mode in ('events', 'reroute', 'structures'):
-        for name in ['pulse', 'pulse2', 'congestion', 'arrow', 'arrow2', 'arrive', 'lanes', 'reroute', 'rerouted', 'structure', 'structure-in', 'tunnel', 'tunnel-in']:
+    if mode in ('events', 'reroute', 'structures', 'routing'):
+        for name in ['pulse', 'pulse2', 'congestion', 'arrow', 'arrow2', 'arrive', 'lanes', 'reroute', 'rerouted', 'structure', 'structure-in', 'tunnel', 'tunnel-in', 'route-offgraph', 'route-ongraph']:
             data = adb('exec-out', 'run-as', PKG, 'cat', 'files/compare-' + name + '.png')
             if data.startswith(b'\x89PNG'):
                 (out / (prefix + '-' + name + '.png')).write_bytes(data)

@@ -557,12 +557,30 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
             for(int i=0;i<Math.min(3,routes.size());i++){
                 final int index=i;Route r=routes.get(i);
                 long delay=r.getTrafficDelay().getSeconds()/60;
-                TextView b=button(choices,String.format(Locale.US,"Tuyến %d  ·  %d phút\n%.1f km%s",i+1,(r.getDuration().getSeconds()+59)/60,r.getLengthInMeters()/1000.,
-                    delay>=1?"  ·  kẹt +"+delay+"'":""),()->choose(index));
+                RouteAudit audit=audit(r);
+                Log.i("EVPure",String.format(Locale.US,"route %d lengthM=%d main=%s alleyM=%.0f snapM=%.1f",i,r.getLengthInMeters(),audit.main(),audit.alley,audit.snap));
+                TextView b=button(choices,String.format(Locale.US,"Tuyến %d  ·  %d phút%s\n%s",i+1,(r.getDuration().getSeconds()+59)/60,
+                    delay>=1?"  ·  kẹt +"+delay+"'":"",audit.card()),()->choose(index));
+                b.setMaxLines(3);b.setEllipsize(TextUtils.TruncateAt.END);
                 b.setTextColor(i==0?CYAN:0xffc3d3e5);
             }
             choose(0);
+            // R23: the origin is outside the HERE road graph (new road, private yard). Say so; keep HERE's route.
+            String snapped=audit(routes.get(0)).snapNotice();
+            if(snapped!=null)announce(snapped,false);
         });
+    }
+    /** R23: main road, alley metres and origin snap of a HERE route, from its own span data. */
+    static RouteAudit audit(Route r){
+        RouteAudit a=new RouteAudit();
+        for(Section s:r.getSections())for(Span span:s.getSpans()){
+            var names=span.getStreetNames();var fc=span.getFunctionalRoadClass();
+            a.add(names==null?null:names.getDefaultValue(),span.getLengthInMeters(),fc==null?0:fc.ordinal()+1);
+        }
+        var dep=r.getSections().get(0).getDeparturePlace();
+        if(dep!=null&&dep.originalCoordinates!=null&&dep.mapMatchedCoordinates!=null)
+            a.origin(dep.originalCoordinates.latitude,dep.originalCoordinates.longitude,dep.mapMatchedCoordinates.latitude,dep.mapMatchedCoordinates.longitude);
+        return a;
     }
     final Assistance alerts=new Assistance();
     final TreeMap<Integer,Boolean> motorways=new TreeMap<>();

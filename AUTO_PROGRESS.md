@@ -104,3 +104,7 @@ Mục tiêu ≥30% đạt cho RMSE vận tốc hiển thị trong Replay.java. K
 [Bàn giao](HANDOFF_R22.0.md) · [APK](artifacts/HERE-R22.0-493-test.apk) · [So sánh](artifacts/R220/Compare.html) · [Soak](artifacts/R220/soak/summary.md). Cảnh ngày tối hơn ~25% (đo luminance: 3D −27,9%, cao tốc −24,0%; đêm không đổi): trời đậm, sương xa, tường nhà bớt chói. Soak 5 phút PASS, hồi quy PASS. A/B R21 → R22 không suy giảm (emulator giảm thông lượng giữa phiên, chỉ so tương đối). 30 FPS điện thoại NOT TESTED.
 
 **Trạng thái cho phiên tiếp theo:** Issue #4 R19–R22 xong trên emulator (4 checkpoint, 4 APK). Chờ chủ dự án nghiệm thu điện thoại. Vạch làn/dải phân cách: BLOCKER dữ liệu HERE Explore.
+
+## R23.0 · Road Geometry & Routing · 4.21.0 (494)
+
+[Bàn giao](HANDOFF_R23.0.md) · [APK](artifacts/HERE-R23.0-494-test.apk) · [Audit định tuyến](docs/R23_ROUTING_AUDIT.md) · [So sánh](artifacts/R23/Compare.html). Auto Runner (Claude), Issue #5. Tuyến vòng Vũ Tông Phan → Pearl Plaza: đoạn Vũ Tông Phan ~370 m phía TN chưa có trong đồ thị định tuyến HERE (cả đi bộ cũng vòng) → xe trong đoạn đó bị kéo sang đường không tên, tuyến nhanh nhất đi hẻm Đường Số 3. Không phải traffic/app. Không ép tuyến; chủ dự án cần báo lỗi bản đồ cho HERE. App: thẻ tuyến hiện quãng hẻm + đường chính, thông báo khi điểm xuất phát lệch > 25 m khỏi đường HERE. Hybrid Road Reality V2/mesh mét thực: BLOCKER dữ liệu + SDK (giữ HERE native). A/B R22 → R23 không suy giảm. Hồi quy PASS. Điện thoại NOT TESTED.
