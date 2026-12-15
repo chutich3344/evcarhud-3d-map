@@ -28,6 +28,14 @@ def sh(*args):
     return adb('shell', *args).decode('utf8', 'replace')
 
 
+def pidof():
+    # The app may still be starting: pidof exits 1 until the process exists.
+    try:
+        return sh('pidof', PKG).strip()
+    except sp.CalledProcessError:
+        return ''
+
+
 def batch(*args):
     return sp.Popen([ADB, '-s', 'emulator-5554', *map(str, args)], stdout=sp.PIPE, stderr=sp.STDOUT)
 
@@ -56,11 +64,11 @@ def runprobe(mode, out, prefix):
                    *(['-e', 'eco', 'yes'] if os.environ.get('ECO') else []),
                    PKG + '.test/' + PKG + '.GestureProbe')
     time.sleep(1)
-    pid = sh('pidof', PKG).strip()
+    pid = pidof()
     for i in range(9):
         fix()
         if i == 1 or not pid:
-            pid = sh('pidof', PKG).strip()
+            pid = pidof()
         time.sleep(.72)
 
     def dump():

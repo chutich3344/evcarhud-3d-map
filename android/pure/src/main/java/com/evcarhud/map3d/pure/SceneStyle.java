@@ -26,12 +26,8 @@ final class SceneStyle {
         scene.enableFeatures(flags);
         try {
             JSONObject defs=new JSONObject();
-            String[] surface=day?new String[]{"#ffd381","#ffe3a9","#ece3cf","#bccddd","#b4c6da"}
-                :new String[]{"#808eaa","#798fa7","#657e97","#546e86","#455c71"};
-            for(int i=0;i<5;i++){
-                defs.put("Street.Category"+i+".Color",surface[i]);
-                defs.put("Street.Category"+i+".Outline.Color",day?"#aebdcf":"#273f56");
-            }
+            // R19 Road Reality: asphalt surface, light ribbon edge, HERE one-way arrows. Colours only, no widths.
+            for(Map.Entry<String,Object> e:RoadStyle.definitions(day).entrySet())defs.put(e.getKey(),json(e.getValue()));
             defs.put("ExtrudedBuilding.Color",day?"#d4dde7":"#36597b");
             defs.put("ExtrudedBuilding.Outline.Color",day?"#7d93ab":"#6f9cc6");
             defs.put("ExtrudedBuilding.Outline.Width",day?1:1.3);
@@ -86,6 +82,12 @@ final class SceneStyle {
         shadows(scene,shadows);
         labels(scene,moving);
     }
+    static Object json(Object v){
+        if(!(v instanceof List))return v;
+        org.json.JSONArray a=new org.json.JSONArray();
+        for(Object x:(List<?>)v)a.put(json(x));
+        return a;
+    }
     boolean shadows;
     private Boolean casting;
     /** HERE building shadows. Off by default: costly on SwiftShader, measure on the target phone. */
@@ -107,5 +109,6 @@ final class SceneStyle {
         if(hide)scene.disableFeatures(Collections.singletonList(MapFeatures.HOUSE_NUMBERS));
         else scene.enableFeatures(Collections.singletonMap(MapFeatures.HOUSE_NUMBERS,MapFeatureModes.HOUSE_NUMBERS_ALL));
         compact=hide;
+        Log.i("EVPure","poiHidden="+hide);
     }
 }

@@ -86,3 +86,7 @@ Mục tiêu ≥30% đạt cho RMSE vận tốc hiển thị trong Replay.java. K
 [Bàn giao](HANDOFF_R18.0.md) · [APK](artifacts/HERE-R18.0-489-test.apk) · [Soak](artifacts/R180/soak/summary.md). Chế độ Tiết kiệm pin 30 FPS (CPU trung vị −23% trên emulator), dải làn nối vào HUD qua `Lanes` (ẩn với nguồn phát hành), bài soak 10 phút 48 vòng PASS (0 crash, PSS ổn định), sửa menu tràn và banner đè trên màn hình điện thoại. CPU R18 so với R17 +4,7% chưa rõ nguyên nhân, cần đo trên máy thật. OPPO Find X8 Ultra NOT TESTED.
 
 **Trạng thái cho phiên tiếp theo:** R16–R18 xong trên emulator. Việc còn lại cần thiết bị thật: đo FPS/nhiệt/pin trên OPPO, GPS ngoài trời, bóng đổ. Xem mục "Việc tiếp theo" trong HANDOFF_R18.0.md.
+
+## R19.0 · Road Reality · 4.17.0 (490)
+
+[Bàn giao](HANDOFF_R19.0.md) · [APK](artifacts/HERE-R19.0-490-test.apk) · [So sánh 11 cặp](artifacts/R190/Compare.html) · [Audit SDK](docs/R19_ROAD_REALITY_AUDIT.md). Auto Runner (Claude), Issue #4. Audit HERE Explore 4.28.2: tại VN chỉ có tim đường + thuộc tính, không có bề rộng/làn/vạch/dải phân cách (polygon road chỉ Nhật) → không thêm hình học, chỉ đổi style native: mặt nhựa xám theo cấp, viền sáng như vạch biên, mũi tên một chiều từ dữ liệu `oneway`, ẩn POI khi bám xe đang chạy. Bề rộng đường giữ nguyên. A/B R18 → R19 (emulator headless, 3 vòng): FPS −0,7%, CPU −9,1%, không suy giảm. Touch 12/12, events 6/6, reroute 5/5, GPS, unit test PASS. Điện thoại NOT TESTED. R20 phần vạch/đảo/gạch chéo: BLOCKER dữ liệu.

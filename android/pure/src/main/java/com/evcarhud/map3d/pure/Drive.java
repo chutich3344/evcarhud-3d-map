@@ -100,6 +100,7 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
     int selected, generation, searchId, rate=1, routeCalls, suggestCalls, searchCalls, scenes, fixes;
     boolean ready, day, traffic, highway, three=true, follow=true, sim, paused, drive, resumed, loading;
     GeoCoordinates pos, destination, lastFix, previous;
+    boolean cruisingPoi;
     double heading, targetHeading, kph, progress, zoom=1, total;
     long fixTime, lastFrame, lastUi, lastMetrics;
     MapMarker3D vehicle;
@@ -1240,7 +1241,9 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
             if(!loading){
                 double range=map.getCamera().getState().distanceToTargetInMeters;
                 if(!follow&&vehicle!=null)sizeVehicle(range);
-                scheme.labels(map.getMapScene(),drive||sim||range>1700);
+                // R19: also hide POI icons while following the car on a real drive (feedback: too many POIs).
+                cruisingPoi=follow&&fresh()&&kph>(cruisingPoi?5:12);
+                scheme.labels(map.getMapScene(),drive||sim||range>1700||cruisingPoi);
             }
             lastUi=now;
             String speedLabel=(sim?(paused?"0":"50"):fresh()?String.valueOf(Math.round(kph)):"–")+"\nkm/h";
