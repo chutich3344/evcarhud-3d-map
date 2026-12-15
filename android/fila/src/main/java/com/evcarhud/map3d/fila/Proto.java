@@ -24,6 +24,7 @@ import java.util.Collections;
  *   none   HERE only, the baseline.
  *   frame  Filament renders every vsync (worst case, animated body sway).
  *   demand Filament renders only when its picture changes (here: once, then on pitch/theme change).
+ *   zoom / adaptive  identical distance sweep, full mesh vs projected-size LOD.
  */
 public final class Proto extends Activity implements Choreographer.FrameCallback {
     static { Filament.init(); Gltfio.init(); }
@@ -36,6 +37,8 @@ public final class Proto extends Activity implements Choreographer.FrameCallback
     Engine engine;Renderer renderer;Scene scene;com.google.android.filament.View view;Camera camera;
     SwapChain swapChain;UiHelper ui;TextureView texture;FilamentAsset asset;AssetLoader loader;ResourceLoader resources;
     int sun;boolean dirty=true;
+    FilamentAsset farAsset;
+    boolean far;
     // Statistics
     long statAt,cpuAt;int frames,filamentFrames;double filamentNs;
 
@@ -99,11 +102,9 @@ public final class Proto extends Activity implements Choreographer.FrameCallback
         // SUV from tools/obj2glb.py: X left, Y up, Z forward, origin on the ground.
         loader=new AssetLoader(engine,new UbershaderProvider(engine),EntityManager.get());
         resources=new ResourceLoader(engine);
-        try(InputStream in=getAssets().open("touring.glb")){
-            byte[] b=in.readAllBytes();ByteBuffer buf=ByteBuffer.allocateDirect(b.length).order(ByteOrder.nativeOrder());buf.put(b).flip();
-            asset=loader.createAsset(buf);resources.loadResources(asset);asset.releaseSourceData();
-            scene.addEntities(asset.getEntities());
-        }catch(IOException e){throw new RuntimeException(e);}
+        asset=loadMesh("touring.glb");
+        if(mode.equals("adaptive"))farAsset=loadMesh("touring_far.glb");
+        scene.addEntities(asset.getEntities());
         sun=EntityManager.get().create();
         new LightManager.Builder(LightManager.Type.SUN).color(1f,.97f,.92f).intensity(100000f)
             .direction(.45f,-1f,.6f).sunAngularRadius(1.6f).castShadows(true).build(engine,sun);
@@ -111,6 +112,34 @@ public final class Proto extends Activity implements Choreographer.FrameCallback
         scene.setIndirectLight(new IndirectLight.Builder().irradiance(1,new float[]{.62f,.72f,.86f}).intensity(32000f).build(engine));
         // Behind the SUV, 20 degrees above (matches the HERE follow camera pitch of the main app).
         camera.lookAt(0,2.55,-7.1, 0,.62,.4, 0,1,0);
+    }
+
+    FilamentAsset loadMesh(String name){
+        try(InputStream in=getAssets().open(name)){
+            byte[] b=in.readAllBytes();
+            ByteBuffer buf=ByteBuffer.allocateDirect(b.length).order(ByteOrder.nativeOrder());
+            buf.put(b).flip();
+            FilamentAsset mesh=loader.createAsset(buf);
+            resources.loadResources(mesh);
+            mesh.releaseSourceData();
+            return mesh;
+        }catch(IOException e){throw new RuntimeException(e);}
+    }
+
+    void sweep(double seconds){
+        // Both A/B modes keep the same viewing direction and 6 s near/far cycle.
+        double scale=1+1.6*(1-Math.cos(seconds*Math.PI/3));
+        camera.lookAt(0,.62+1.93*scale,.4-7.5*scale,0,.62,.4,0,1,0);
+        if(farAsset==null||texture.getHeight()==0)return;
+        double pixels=texture.getHeight()*2.35/(2*Math.tan(Math.toRadians(13))*Math.hypot(1.93,7.5)*scale);
+        boolean next=pixels<(far?190:150);
+        if(next==far)return;
+        scene.removeEntities((far?farAsset:asset).getEntities());
+        far=next;
+        scene.addEntities((far?farAsset:asset).getEntities());
+        var ao=view.getAmbientOcclusionOptions();
+        ao.enabled=!far;view.setAmbientOcclusionOptions(ao);
+        Log.i(TAG,"lodFar="+far+" projectedPx="+Math.round(pixels));
     }
 
     @Override public void doFrame(long now){
@@ -121,7 +150,9 @@ public final class Proto extends Activity implements Choreographer.FrameCallback
         GeoCoordinates target=new GeoCoordinates(start.latitude+dist*Math.cos(rad)/111320.,start.longitude+dist*Math.sin(rad)/(111320.*Math.cos(Math.toRadians(start.latitude))));
         map.getCamera().lookAt(target,new GeoOrientationUpdate(bearing,65.),new MapMeasure(MapMeasure.Kind.DISTANCE_IN_METERS,230));
         frames++;
-        if(engine!=null&&swapChain!=null&&(mode.equals("frame")||dirty)){
+        boolean sweep=mode.equals("zoom")||mode.equals("adaptive");
+        if(engine!=null&&swapChain!=null&&(mode.equals("frame")||sweep||dirty)){
+            if(sweep)sweep((now-t0)/1e9);
             if(mode.equals("frame")){
                 // Body sway keeps every frame different.
                 TransformManager tm=engine.getTransformManager();
@@ -156,6 +187,7 @@ public final class Proto extends Activity implements Choreographer.FrameCallback
         Choreographer.getInstance().removeFrameCallback(this);
         if(engine!=null){
             if(ui!=null)ui.detach();
+            if(farAsset!=null)loader.destroyAsset(farAsset);
             loader.destroyAsset(asset);loader.destroy();resources.destroy();
             engine.destroyEntity(sun);engine.destroyRenderer(renderer);engine.destroyView(view);engine.destroyScene(scene);
             engine.destroyCameraComponent(camera.getEntity());engine.destroy();

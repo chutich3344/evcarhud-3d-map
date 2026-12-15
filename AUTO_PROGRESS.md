@@ -116,3 +116,7 @@ Mục tiêu ≥30% đạt cho RMSE vận tốc hiển thị trong Replay.java. K
 ## R25.0 · Driving Reality · 4.23.0 (496)
 
 [Bàn giao](HANDOFF_R25.0.md) · [APK](artifacts/HERE-R25.0-496-test.apk) · [A/B R22](artifacts/R250/Compare.html). Viền đường và tuyến mảnh hơn, tên đường tương phản cao, mũi tên theo ngày/đêm, nhà 3D dịu hơn. POI giữ trạng thái khi GPS yếu, GPS ưu tiên hơn cầu/hầm. Emulator VF7 PASS hồi quy, Replay, đối chiếu đỉnh HERE trên ba tuyến. R22 đối chứng trượt 1 mục làn mô phỏng, đã sửa bộ thử. FPS trung vị 40,02, CPU trung vị +16,2% với biến động lớn giữa các lượt. Điện thoại NOT TESTED.
+
+## R26.0 · Performance & hardening · 4.24.0 (497)
+
+[Bàn giao](HANDOFF_R26.0.md) · [APK](artifacts/HERE-R26.0-497-test.apk) · [A/B R22](artifacts/R260/Compare.html) · [Chạy dài ECO](artifacts/R260/soak/summary.md) · [Mặc định](artifacts/R260/default/summary.md). Giới hạn nhiệt 30 FPS, thử lại khi mất mạng, log EVHealth. Filament LOD chỉ ở prototype. Emulator VF7 PASS mất mạng/nhiệt, GPS, touch, reroute, cầu, hầm, hình học HERE, Java và Replay. Bộ thử ECO cũ lưu nhầm cài đặt, đã sửa và kiểm lại. A/B R22→R26 trung vị 39,51→38,35 FPS. Chạy dài 48 + 24 vòng không crash. Điện thoại thật NOT TESTED. Mesh theo mét và làn thật còn chặn theo audit R23. Runner xử lý phát hành.

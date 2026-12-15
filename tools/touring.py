@@ -1,9 +1,14 @@
 """Generate the EVCarHUD touring crossover. Coordinates in metres, Z up and Y forward."""
 from math import cos, sin, pi, sqrt
 from pathlib import Path
-import struct, zlib
+import struct, zlib, sys, tempfile
 
 out = Path(__file__).resolve().parents[1]/'android/pure/src/main/assets'
+# --lod writes only the reduced mesh for the standalone Filament experiment.
+lod = '--lod' in sys.argv
+if lod:
+    temp = tempfile.TemporaryDirectory()
+    out = Path(temp.name)
 # Matte rubber, gunmetal, rim, cool pearl paint, solar glass, DRLs and brake lights.
 colors = '101621 273444 8495ab ced9e3 e9f1f8 ffffff 0a1725 142c43 365774 7599b2 b00b24 ff1a38 ff7964 ffc131 f8faff 0dd0dd 45536a b6c5d6 070d12'.split()
 faces = []
@@ -27,8 +32,9 @@ def link(a,b,m):
 def ring(w,back,front,z,corner):
     pts=[]
     for x,y,deg in [(w-corner,front-corner,0),(-w+corner,front-corner,90),(-w+corner,back+corner,180),(w-corner,back+corner,270)]:
-        for j in range(4):
-            t=(deg+j*30)*pi/180
+        segments=1 if lod else 3
+        for j in range(segments+1):
+            t=(deg+j*90/segments)*pi/180
             pts.append((x+corner*cos(t),y+corner*sin(t),z))
     return pts
 def solid(levels,mats):
@@ -95,8 +101,19 @@ for s in [-1,1]:
     for y in [-1.483,1.471]:
         def wheel(x,r,a):
             return (s*x,y+r*cos(a),.407+s*r*sin(a))
+        sides=8 if lod else 20
         def circle(x,r):
-            return [wheel(x,r,i*pi/10) for i in range(20)]
+            return [wheel(x,r,i*2*pi/sides) for i in range(sides)]
+        if lod:
+            link(circle(.87,.383),circle(1.046,.403),18)
+            link(circle(1.046,.403),circle(1.067,.266),0)
+            cap=circle(1.067,.266)
+            for j in range(1,sides-1):face(cap[0],cap[j],cap[j+1],2)
+            # Preserve the near mesh's silhouette and vertical bounds at the switch.
+            for j in range(4):
+                a=j*pi/4;b=(j+1)*pi/4
+                quad(wheel(1.035,.418,a),wheel(1.035,.468,a),wheel(1.035,.468,b),wheel(1.035,.418,b),1)
+            continue
         # Wheel arch, tire shoulder and concentric machined alloy rings.
         for x,r,x2,r2,m in [(.87,.383,1.046,.403,18),(1.046,.403,1.066,.377,0),
                             (1.066,.377,1.067,.296,0),(1.067,.296,1.069,.266,17),
@@ -123,3 +140,8 @@ def chunk(t,b):return struct.pack('>I',len(b))+t+b+struct.pack('>I',zlib.crc32(t
 row=b'\0'+b''.join(bytes.fromhex(c)*12 for c in colors)
 (out/'touring.png').write_bytes(b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('>IIBBBBB',12*len(colors),12,8,2,0,0,0))+chunk(b'IDAT',zlib.compress(row*12))+chunk(b'IEND',b''))
 print('triangles',len(faces))
+if lod:
+    import obj2glb
+    dest=Path(__file__).resolve().parents[1]/'android/fila/src/main/assets/touring_far.glb'
+    obj2glb.main(out/'touring.obj', out/'touring.png', dest)
+    temp.cleanup()

@@ -25,6 +25,8 @@ Trả lời người dùng bằng tiếng Việt có dấu. Đọc theo thứ t�
 sh tools/build.sh                       # build app + test APK (offline, JBR 17), cài lên emulator-5554, in SHA-256
 python tools/probe.py compare <dir> <p> # 9 cảnh + 8,5 s benchmark (FPS SurfaceFlinger)
 python tools/probe.py touch|events|reroute|gps <dir> <p>
+python tools/probe.py poi|routing|structures <dir> <p>  # POI, đỉnh tuyến HERE, cầu/hầm
+python tools/probe.py resilience <dir> <p>  # chỉ VF7, tạm ngắt mạng và giả lập nhiệt, tự hoàn nguyên
 SOAK_MIN=10 python tools/probe.py soak <dir> <p>   # chạy dài 4x, PSS/CPU mỗi 30 s
 sh tools/ab.sh <baseDir> <proofDir> <out> 3        # A/B xen kẽ (mỗi dir có app.apk + test.apk)
 python tools/compare_html.py <out.html> <title> <labelA> <dirA/prefix> <labelB> <dirB/prefix>
@@ -36,6 +38,12 @@ javac/java tests/pure/*Test.java, tests/pure/Replay.java   # test Java thuần
 - Chuỗi build: lần đầu build `:fila` cần mạng (Filament 1.74.1 từ Maven Central; 1.76+ đòi compileSdk 37).
 
 ## Trạng thái mới nhất
+
+- Issue #5 R23–R26 trên nhánh làm việc. Xem `HANDOFF_R26.0.md` và `docs/R23_ROUTING_AUDIT.md`. R23 `a61732d`, R24 `40eb6f0`, R25 `9ae4b41`, R26.0 (4.24.0, 497). Điện thoại thật NOT TESTED.
+- R23–R25 giữ hình học HERE gốc, thẻ tuyến có quãng hẻm, xe mặc định 65%, trời mục tiêu 22%, viền mảnh, POI giữ trạng thái khi GPS yếu. Không suy ra kích thước mặt đường thật từ kiểu vẽ.
+- R26 `RuntimeHealth` giới hạn 30 FPS khi Android báo nhiệt từ mức vừa, log cục bộ `EVHealth`. LOD Filament chỉ trong `:fila` (tái tạo bằng `python tools/touring.py --lod`, đo bằng `python tools/proto_ab.py <dir> 3 lod`). Soak từ R26 có mẫu SurfaceFlinger riêng với nhịp callback UI.
+
+## Mốc trước Issue #5
 
 - R22.0 (4.20.0, 493), `HANDOFF_R22.0.md` (tổng kết R19–R22); audit `docs/R19_ROAD_REALITY_AUDIT.md`. Các mốc: R16.0 `153371c`, R17.0 `954dd48`, R18.0 `80f30c0`, R19.0 `55dde5f`, R20.0 `ba73446`, R21.0 `54903e0`, R22.0 commit kế tiếp.
 - R19: style mặt đường qua `RoadStyle` (chỉ màu/viền, không đổi bề rộng). Vạch làn/dải phân cách không có dữ liệu với HERE Explore tại VN.

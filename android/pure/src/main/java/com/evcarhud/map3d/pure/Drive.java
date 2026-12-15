@@ -29,6 +29,9 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
     RoutingEngine engine;
     LocationManager gps;
     SatellitePanel gpsPanel;
+    final RuntimeHealth health=new RuntimeHealth();
+    int appliedCap;
+    TextView routeRetry;
     double cruise;
     FrameLayout root;
     LinearLayout curtain;
@@ -186,7 +189,7 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
             SDKNativeEngine.makeSharedInstance(this,new SDKOptions(AuthenticationMode.withKeySecret(BuildConfig.HERE_ACCESS_KEY_ID,BuildConfig.HERE_ACCESS_KEY_SECRET)));
             watch();
             map=new MapView(this);map.onCreate(state);root.addView(map);
-            map.setFrameRate(40);
+            sampleThermal(SystemClock.elapsedRealtime());
             engine=new RoutingEngine();
         }catch(Exception e){note("Không khởi tạo được HERE");finish();return;}
         rear=new ImageView(this);rear.setVisibility(View.INVISIBLE);
@@ -350,6 +353,13 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
         status=button(summary,"Đang mở HERE",null);
         status.setBackground(null);status.setTextSize(13);status.setMinHeight(dp(24));status.setMaxLines(1);
         status.setEllipsize(TextUtils.TruncateAt.END);status.setTextColor(0xffd1e0ed);
+        routeRetry=button(summary,"Thử lại",()->{
+            if(destination==null||drive||sim)return;
+            if(!fresh()){note("Đang chờ GPS chính xác");return;}
+            diagnostic(RuntimeHealth.Event.RETRY);
+            route(lastFix);
+        });
+        routeRetry.setVisibility(View.GONE);
         trip=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
         trip.setProgressTintList(android.content.res.ColorStateList.valueOf(CYAN));trip.setMax(1000);
         summary.addView(trip,new LinearLayout.LayoutParams(-1,dp(4)));trip.setVisibility(View.GONE);
@@ -383,7 +393,7 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
         sizeButton.setText("Cỡ xe · "+Math.round(Track.carSize(sizeChoice)*100)+"%");
         controller.idleMs=FollowController.choice(returnChoice);
         returnButton.setText("Tự về xe · "+controller.idleMs/1000+" s");
-        ecoButton.setText(eco?"Tiết kiệm pin · 30 FPS":"Tiết kiệm pin · Tắt");frameRate();
+        frameRate();
         shadowButton.setText(SceneStyle.EMULATOR?"Bóng đổ · Máy ảo":scheme.shadows?"Bóng đổ · Bật":"Bóng đổ · Tắt");
         shadowButton.setEnabled(!SceneStyle.EMULATOR);shadowButton.setAlpha(SceneStyle.EMULATOR?.5f:1f);refreshMenu();
         soundButton.setText(sound?"Âm thanh · Bật":"Âm thanh · Tắt");
@@ -395,11 +405,29 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
     LaneStrip laneStrip;
     /** R18 lane extension point; the shipping source never reports lanes. */
     Lanes.Source laneSource=Lanes.Source.NONE;
-    /** R18 power saving: HERE renders on demand (0 frames while still); this caps motion at 30 FPS. */
+    void sampleThermal(long now){
+        int status=-1;
+        if(Build.VERSION.SDK_INT>=29){
+            try{status=getSystemService(PowerManager.class).getCurrentThermalStatus();}
+            catch(RuntimeException ignored){ /* unsupported service */ }
+        }
+        health.sample(status,now);
+        frameRate();
+    }
+    void diagnostic(RuntimeHealth.Event event){
+        Log.i("EVHealth",health.diagnostic(event,eco,gpsPanel==null?-1:gpsPanel.state,drive,sim,routeCalls));
+    }
+    /** Thermal limiting is temporary. Never overwrite the user's battery preference. */
     void frameRate(){
         if(map==null)return;
-        int fps=eco?30:40;
+        int fps=health.cap(eco);
+        if(ecoButton!=null){
+            String label=eco?"Tiết kiệm pin · 30 FPS":health.limited?"Giảm nhiệt · 30 FPS":"Tiết kiệm pin · Tắt";
+            if(!TextUtils.equals(label,ecoButton.getText()))ecoButton.setText(label);
+        }
+        if(appliedCap==fps)return;
         map.setFrameRate(fps);
+        appliedCap=fps;
         Log.i("EVPure","frameRate="+fps);
     }
     int watermarkLift=-1;
@@ -490,7 +518,7 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
             }
             boolean initial=!ready;ready=true;rearImage();scheme.apply(map.getMapScene(),day,drive||sim||poiGate.hidden);scheme.buildings(map.getMapScene(),!footprints);features();theme.setText(day?"Bản đồ · Ngày":"Bản đồ · Đêm");refreshMenu();
             if(follow&&pos!=null)camera();
-            if(initial)reveal();
+            if(initial){diagnostic(RuntimeHealth.Event.LOAD);reveal();}
             if(!routes.isEmpty())draw();
         });
     }
@@ -514,11 +542,25 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
             select(a.getString(0),new GeoCoordinates(a.getDouble(1),a.getDouble(2)));
         }catch(Exception e){note("Chưa lưu điểm đến");}
     }
+    boolean offline(){
+        try{
+            var cm=getSystemService(android.net.ConnectivityManager.class);
+            var net=cm.getActiveNetwork();
+            if(net==null)return true;
+            var caps=cm.getNetworkCapabilities(net);
+            return caps!=null&&!caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET);
+        }catch(RuntimeException ignored){return false;} // Let HERE decide if the service is unavailable.
+    }
     void search(boolean suggest){
         final String q=query.getText().toString().trim();
         if(!ready||q.length()<2)return;
         final GeoCoordinates at=lastFix!=null?lastFix:map.getCamera().getState().targetCoordinates;
         int id=++searchId;
+        if(offline()){
+            diagnostic(RuntimeHealth.Event.OFFLINE);
+            if(!suggest)note("Mất kết nối mạng · Thử tìm lại khi có mạng");
+            return;
+        }
         if(suggest)suggestCalls++;else searchCalls++;
         network.execute(()->{
             javax.net.ssl.HttpsURLConnection c=null;
@@ -550,7 +592,11 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
                     }
                     if(items.length()==0&&!suggest)note("Không có kết quả HERE");
                 });
-            }catch(Exception e){ui.post(()->{if(id==searchId)note("Không kết nối được tìm kiếm HERE");});}
+            }catch(Exception e){ui.post(()->{
+                if(id!=searchId||isDestroyed())return;
+                diagnostic(RuntimeHealth.Event.SEARCH_FAILED);
+                if(!suggest)note("Không kết nối được tìm kiếm HERE");
+            });}
             finally{if(c!=null)c.disconnect();}
         });
     }
@@ -563,10 +609,19 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
         
         route(lastFix);
     }
+    void failedPreview(){
+        boolean lost=offline();
+        diagnostic(lost?RuntimeHealth.Event.OFFLINE:RuntimeHealth.Event.ROUTE_FAILED);
+        status.setText(lost?"Mất kết nối mạng":"Không có tuyến HERE");
+        routeRetry.setVisibility(View.VISIBLE);
+        fitHud();
+    }
     void route(GeoCoordinates origin){
+        routeRetry.setVisibility(View.GONE);
         if(!routes.isEmpty()){routes=Collections.emptyList();draw();actions.setVisibility(View.GONE);choices.removeAllViews();}
         bottom.setVisibility(View.VISIBLE);shortcuts.setVisibility(View.GONE);
         int ticket=++generation;
+        if(offline()){failedPreview();return;}
         status.setText("Đang tính tuyến HERE…");routeCalls++;
         RoutingOptions opts=RoutingOptions.fromDefaultParameterConfiguration();
         opts.routeOptions.alternatives=2;opts.routeOptions.optimizationMode=OptimizationMode.FASTEST;
@@ -574,7 +629,8 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
         opts.textOptions.language=com.here.sdk.core.LanguageCode.VI_VN;
         engine.calculateRoute(Arrays.asList(new Waypoint(origin),new Waypoint(destination)),opts,(CalculateRouteCallback)(err,list)->{
             if(ticket!=generation||isDestroyed())return;
-            if(err!=null||list==null||list.isEmpty()){status.setText("Không có tuyến HERE");return;}
+            if(err!=null||list==null||list.isEmpty()){failedPreview();return;}
+            diagnostic(RuntimeHealth.Event.ROUTE_OK);
             routes=list;selected=0;routedAt=SystemClock.elapsedRealtime();
             Log.i("EVPure","route requested=3 received="+routes.size());
             choices.removeAllViews();
@@ -750,6 +806,11 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
     }
     void reroute(){
         if(!drive||destination==null||routing||!fresh()||onRoute)return;
+        if(offline()){
+            diagnostic(RuntimeHealth.Event.OFFLINE);
+            announce("Mất mạng · Giữ tuyến hiện tại",true);
+            return;
+        }
         final int ticket=++generation;
         routing=true;routeCalls++;
         RoutingOptions opts=RoutingOptions.fromDefaultParameterConfiguration();
@@ -765,6 +826,7 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
             routing=false;rerouting(false);
             if(!fresh()||onRoute||accuracy>18)return;
             if(err!=null||list==null||list.isEmpty()){
+                diagnostic(RuntimeHealth.Event.REROUTE_FAILED);
                 Log.w("EVPure","reroute failed");announce("Chưa lấy được tuyến mới",true);return;
             }
             // Replace only the navigation data. Leave gestures and the vehicle state untouched.
@@ -1162,6 +1224,7 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
         active();
     }
     void clear(){
+        routeRetry.setVisibility(View.GONE);
         generation++;searchId++;resetEvents();routing=false;drive=sim=paused=false;routes=Collections.emptyList();points=null;destination=null;
         panel.setVisibility(View.VISIBLE);choices.removeAllViews();choices.setVisibility(View.VISIBLE);
         guidance.setVisibility(View.GONE);trip.setVisibility(View.GONE);actions.setVisibility(View.GONE);fitHud();simButton.setText("▶ Thử");
@@ -1364,6 +1427,8 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
         }
         if(dt>0){frames++;frameSum+=dt;worst=Math.max(worst,dt);if(dt>.05)slow++;}
         if(now-lastMetrics>3000&&frames>0){
+            sampleThermal(now);
+            diagnostic(RuntimeHealth.Event.SAMPLE);
             double lag=pos==null||!follow?-1:distance(pos,map.getCamera().getState().targetCoordinates);
             Log.i("EVPure",String.format(Locale.US,"sim=%s rate=%d frames=%d seconds=%.3f worstMs=%.1f over50=%d cameraMeters=%.2f follow=%s city=%s day=%s tilt=%.1f bearing=%.1f range=%.1f traffic=%s routes=%d suggest=%d search=%d scenes=%d",
                 sim,rate,frames,frameSum,worst*1000,slow,lag,follow,!highway,day,map.getCamera().getState().orientationAtTarget.tilt,map.getCamera().getState().orientationAtTarget.bearing,map.getCamera().getState().distanceToTargetInMeters,traffic,routeCalls,suggestCalls,searchCalls,scenes));

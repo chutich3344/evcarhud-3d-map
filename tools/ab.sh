@@ -8,9 +8,11 @@ i=1
 while [ $i -le "$4" ]; do
   for side in base proof; do
     dir=$1; [ $side = proof ] && dir=$2
-    $ADB install -r -d -g "$dir/app.apk" >/dev/null && $ADB install -r -d -g "$dir/test.apk" >/dev/null
+    $ADB install -r -d -g "$dir/app.apk" >/dev/null
+    $ADB install -r -d -g "$dir/test.apk" >/dev/null
     printf '%s%s ' $side $i
-    python tools/probe.py compare "$3" "$side$i" 2>&1 | tail -1
+    result=$(python tools/probe.py compare "$3" "$side$i") || { printf '%s\n' "$result" >&2; exit 1; }
+    printf '%s\n' "$result" | tail -1
   done
   i=$((i+1))
 done

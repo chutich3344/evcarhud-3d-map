@@ -4,6 +4,7 @@ Usage (from repo root):
   python tools/probe.py compare <out_dir> <prefix>   # 9 paired screenshots + 8.5 s benchmark + SurfaceFlinger latency
   python tools/probe.py touch   <out_dir> <prefix>   # GestureProbe touch/follow regression (12 checks)
   python tools/probe.py poi     <out_dir> <prefix>   # drive, weak/lost GPS, stopped recovery
+  python tools/probe.py resilience <out_dir> <prefix> # VF7 only, cycles radios + thermal override
   python tools/probe.py perf    <out_dir> <prefix>   # print FPS / mean / P95 / CPU / PSS from <prefix>-motion.txt and <prefix>.log
 
 Requires: emulator-5554 running, app + androidTest APK installed, GPS test provider enabled
@@ -17,6 +18,7 @@ from pathlib import Path
 ADB = r'C:\Users\KEVIN\AppData\Local\Android\Sdk\platform-tools\adb.exe'
 PKG = 'com.evcarhud.map3d.pure'
 import os
+import shutil
 SHADOWS = os.environ.get('SHADOWS') == '1'
 SCENES = ['idle', 'routes', 'night', 'highway', '2d', 'day', 'day-highway', 'day-2d', 'traffic']
 
@@ -56,6 +58,59 @@ def sf(out, name):
     (out / (name + '.txt')).write_text(sh('dumpsys', 'SurfaceFlinger', '--latency', f"'{layer}'"))
 
 
+def resilience(runner, dump):
+    """VF7 only. Refuse a pre-existing override or disabled radio. Restore even after test failure."""
+    def radios(enabled):
+        for service in ('wifi', 'data'):
+            sh('svc', service, 'enable' if enabled else 'disable')
+
+    def settings():
+        return [sh('settings', 'get', 'global', name).strip()
+                for name in ('airplane_mode_on', 'wifi_on', 'mobile_data')]
+
+    if (sh('getprop', 'ro.kernel.qemu').strip() != '1' or settings() != ['0', '1', '1']
+            or 'IsStatusOverride: false' not in sh('dumpsys', 'thermalservice')):
+        raise RuntimeError('Expected emulator with radios enabled and no thermal override')
+    phase = None
+    deadline = time.monotonic() + 95
+    try:
+        while runner.poll() is None and time.monotonic() < deadline:
+            fix()
+            events = re.findall(r'EVProbe\s*: phase=(\w+)', dump())
+            if events and phase != events[-1]:
+                phase = events[-1]
+                print('phase', phase, flush=True)
+                if phase in ('disconnect', 'warm'):
+                    radios(False)
+                    if phase == 'warm':
+                        sh('cmd', 'thermalservice', 'override-status', '2')
+                elif phase in ('reconnect', 'cool'):
+                    radios(True)
+                    if phase == 'cool':
+                        sh('cmd', 'thermalservice', 'reset')
+            time.sleep(.55)
+    finally:
+        try:
+            sh('cmd', 'thermalservice', 'reset')
+        finally:
+            radios(True)
+        time.sleep(2)
+        if settings() != ['0', '1', '1'] or 'IsStatusOverride: false' not in sh('dumpsys', 'thermalservice'):
+            raise RuntimeError('Check VF7 radio and thermal restoration')
+
+
+def gpu_sample():
+    """Host-wide NVIDIA sample. No per-app attribution or simulated device temperature."""
+    exe = shutil.which('nvidia-smi')
+    if not exe:
+        return 'host GPU unavailable'
+    try:
+        return sp.check_output([exe, '--query-gpu=utilization.gpu,temperature.gpu,memory.used',
+                                '--format=csv'], timeout=2, stderr=sp.DEVNULL).decode().strip()
+    except (OSError, sp.SubprocessError):
+        return 'host GPU unavailable'
+
+
 def runprobe(mode, out, prefix):
     out.mkdir(parents=True, exist_ok=True)
     # Seed before Activity startup. A still-fresh fix from the previous probe may otherwise win.
@@ -70,6 +125,7 @@ def runprobe(mode, out, prefix):
         print('stale screenshot cleanup skipped:', e)
     runner = batch('shell', 'am', 'instrument', '-w', *(['-e', 'compare', 'yes'] if mode == 'compare' else []),
                    *(['-e', 'events', 'yes'] if mode == 'events' else []),
+                   *(['-e', 'resilience', 'yes'] if mode == 'resilience' else []),
                    *(['-e', 'reroute', 'yes'] if mode == 'reroute' else []),
                    *(['-e', 'structures', os.environ.get('STRUCT_DEST', 'yes')] if mode == 'structures' else []),
                    *(['-e', 'soak', os.environ.get('SOAK_MIN', '10')] if mode == 'soak' else []),
@@ -87,8 +143,10 @@ def runprobe(mode, out, prefix):
         time.sleep(.72)
 
     def dump():
-        return adb('logcat', '-d', '--pid=' + pid, '-s', 'EVProbe:I', 'EVPure:I', 'AndroidRuntime:E').decode('utf8', 'replace')
+        return adb('logcat', '-d', '--pid=' + pid, '-s', 'EVProbe:I', 'EVPure:I', 'EVHealth:I', 'AndroidRuntime:E').decode('utf8', 'replace')
 
+    if mode == 'resilience':
+        resilience(runner, dump)
     if mode == 'reroute':
         # Leave the route at a right angle (bearing 311 deg) at ~11 m/s, 5 m accuracy.
         y, x = 10.77657, 106.70121
@@ -111,13 +169,37 @@ def runprobe(mode, out, prefix):
                 [x for x in mem.splitlines() if 'TOTAL PSS' in x] + [x for x in cpu.splitlines() if PKG + ':' in x]))
             time.sleep(1.25)
             sf(out, prefix + '-motion')
-    r = runner.communicate(timeout=(260 if mode == 'structures' else 120) + (float(os.environ.get('SOAK_MIN', '10')) * 60 if mode == 'soak' else 0))[0].decode('utf8', 'replace')
+            thermal = [s.strip() for s in sh('dumpsys', 'thermalservice').splitlines()
+                       if 'Thermal Status:' in s or 'IsStatusOverride:' in s]
+            (out / (prefix + '-device.txt')).write_text(
+                'Host NVIDIA (all processes, one sample)\n' + gpu_sample() +
+                '\nEmulator (synthetic)\n' + '\n'.join(thermal) + '\n', encoding='utf8')
+    if mode == 'soak':
+        # Continue draining instrumentation output. UI callbacks alone do not show HERE FPS.
+        started = time.monotonic()
+        end = started + float(os.environ.get('SOAK_MIN', '10')) * 60 + 120
+        while True:
+            try:
+                data = runner.communicate(timeout=30)[0]
+                break
+            except sp.TimeoutExpired:
+                if time.monotonic() > end:
+                    raise
+                name = f'{prefix}-sf-{round(time.monotonic()-started)}'
+                try:
+                    sf(out, name)
+                    print(name, frame_stats(out / (name + '.txt')), flush=True)
+                except (RuntimeError, StopIteration, sp.SubprocessError) as exc:
+                    print(name, 'unavailable', type(exc).__name__, flush=True)
+    else:
+        data = runner.communicate(timeout=260 if mode == 'structures' else 120)[0]
+    r = data.decode('utf8', 'replace')
     print(r[-250:])
     lines = dump()
     (out / (prefix + '.log')).write_text(lines, encoding='utf8')
     print('\n'.join(x for x in lines.splitlines() if 'EVProbe' in x or 'camera return' in x or 'FATAL EXCEPTION' in x)[-2500:])
-    if mode in ('events', 'reroute', 'structures', 'routing'):
-        for name in ['pulse', 'pulse2', 'congestion', 'arrow', 'arrow2', 'arrive', 'lanes', 'reroute', 'rerouted', 'structure', 'structure-in', 'tunnel', 'tunnel-in', 'route-offgraph', 'route-ongraph']:
+    if mode in ('events', 'reroute', 'structures', 'routing', 'resilience'):
+        for name in ['pulse', 'pulse2', 'congestion', 'arrow', 'arrow2', 'arrive', 'lanes', 'reroute', 'rerouted', 'structure', 'structure-in', 'tunnel', 'tunnel-in', 'route-offgraph', 'route-ongraph', 'offline', 'recovered']:
             data = adb('exec-out', 'run-as', PKG, 'cat', 'files/compare-' + name + '.png')
             if data.startswith(b'\x89PNG'):
                 (out / (prefix + '-' + name + '.png')).write_bytes(data)
@@ -129,14 +211,22 @@ def runprobe(mode, out, prefix):
     return r
 
 
-def perf(out, prefix):
-    rows = [x.split() for x in (out / (prefix + '-motion.txt')).read_text().splitlines()]
+def frame_stats(path):
+    rows = [x.split() for x in path.read_text().splitlines()]
     t = sorted({int(x[1]) for x in rows if len(x) == 3 and 0 < int(x[1]) < 2 ** 62})
     d = [(b - a) / 1e6 for a, b in zip(t, t[1:]) if a >= t[-1] - 3_000_000_000]
+    if not d:
+        raise RuntimeError('No SurfaceFlinger frame intervals')
+    ordered = sorted(d)
+    p5, p95 = (ordered[math.ceil(p * len(d)) - 1] for p in (.05, .95))
+    return dict(fps=1000 / statistics.mean(d), mean=statistics.mean(d), p5=p5, p95=p95, n=len(d))
+
+
+def perf(out, prefix):
+    res = frame_stats(out / (prefix + '-motion.txt'))
     cpu, wall, pss = map(int, re.search(r'cpuMs=(\d+) wallMs=(\d+) pssKB=(\d+)',
                                         (out / (prefix + '.log')).read_text(encoding='utf8')).groups())
-    p95 = sorted(d)[math.ceil(.95 * len(d)) - 1]
-    res = dict(fps=1000 / statistics.mean(d), mean=statistics.mean(d), p95=p95, cpu=cpu, wall=wall, pss=pss, n=len(d))
+    res.update(cpu=cpu, wall=wall, pss=pss)
     print(' '.join(f'{k}={v:.2f}' if isinstance(v, float) else f'{k}={v}' for k, v in res.items()))
     return res
 
@@ -236,6 +326,8 @@ if __name__ == '__main__':
     elif mode == 'poi':
         sys.exit(0 if poi(out, prefix) else 1)
     else:
-        runprobe(mode, out, prefix)
+        result = runprobe(mode, out, prefix)
+        if not re.search(r'result=(PASS|DONE)\b', result):
+            sys.exit(1)
         if mode == 'compare':
             perf(out, prefix)

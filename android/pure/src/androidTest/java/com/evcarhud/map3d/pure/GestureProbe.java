@@ -11,6 +11,38 @@ import android.util.Log;
 public final class GestureProbe extends Instrumentation {
     Drive app;
     boolean comparison;
+    boolean resilience;
+    void resilience() throws Exception {
+        Log.i("EVProbe","phase=disconnect");
+        waitFor(()->app.offline(),"network down");
+        runOnMainSync(()->{
+            app.destination=new com.here.sdk.core.GeoCoordinates(10.80001,106.71808);
+            app.route(app.lastFix);
+            check(app.routeRetry.isShown()&&app.routeCalls==0,"offline offers retry without network request");
+        });
+        SystemClock.sleep(400);shot("offline");
+        Log.i("EVProbe","phase=reconnect");
+        waitFor(()->!app.offline(),"network up");
+        SystemClock.sleep(2200);
+        runOnMainSync(()->app.routeRetry.performClick());
+        waitFor(()->!app.routes.isEmpty(),"HERE retry");
+        runOnMainSync(()->{
+            check(app.routeCalls==1&&!app.routeRetry.isShown(),"one manual retry restored preview");
+            app.startGps();
+        });
+        SystemClock.sleep(800);shot("recovered");
+        Log.i("EVProbe","phase=warm");
+        waitFor(()->app.health.limited&&app.appliedCap==30&&app.offline(),"thermal limit and outage");
+        runOnMainSync(()->check(app.drive&&app.follow&&app.fresh()&&!app.lines.isEmpty(),
+            "guidance retained offline under thermal pressure"));
+        Log.i("EVProbe","phase=cool");
+        waitFor(()->!app.offline()&&app.health.thermal==0,"thermal reset");
+        runOnMainSync(()->check(app.appliedCap==30,"no immediate bounce to 40"));
+        SystemClock.sleep(7000);
+        waitFor(()->!app.health.limited,"cooling complete");
+        runOnMainSync(()->check(app.appliedCap==(app.eco?30:40)&&app.drive&&app.fresh()&&app.routeCalls==1,
+            "original cap restored and route intact"));
+    }
     void capture(String label) throws Exception {
         // Lock the comparison principal point to the R14.6 baseline. Production FSD is filmed separately.
         runOnMainSync(()->{
@@ -46,10 +78,21 @@ public final class GestureProbe extends Instrumentation {
         });
     }
     void compare() throws Exception {
-        // Optional R14.8 run with HERE building shadows. Restores the saved preference afterwards.
-        if(shadows!=app.scheme.shadows&&!SceneStyle.EMULATOR)runOnMainSync(()->app.shadowButton.performClick());
-        // R18: optional 30 FPS power-saving run; restored afterwards.
-        if(eco!=app.eco)runOnMainSync(()->app.ecoButton.performClick());
+        // Instrumentation can exit before SharedPreferences.apply() is flushed.
+        // Override only the live renderer, leaving disk preferences alone even on a timeout.
+        boolean savedEco=app.eco, savedShadows=app.scheme.shadows;
+        try{
+            runOnMainSync(()->renderOptions(eco,shadows));
+            measureScenes();
+        }finally{
+            runOnMainSync(()->renderOptions(savedEco,savedShadows));
+        }
+    }
+    void renderOptions(boolean useEco,boolean useShadows){
+        app.eco=useEco;app.frameRate();
+        if(!SceneStyle.EMULATOR)app.scheme.shadows(app.map.getMapScene(),useShadows);
+    }
+    void measureScenes() throws Exception {
         runOnMainSync(()->{
             app.heading=221.1;app.targetHeading=221.1;app.zoom=1;app.pitch=74;
             app.camera();app.nextSkyCheck=Long.MAX_VALUE;
@@ -80,8 +123,6 @@ public final class GestureProbe extends Instrumentation {
         SystemClock.sleep(8500);
         Log.i("EVProbe","cpuMs="+(android.os.Process.getElapsedCpuTime()-cpu)+" wallMs="+(SystemClock.elapsedRealtime()-wall)+" pssKB="+android.os.Debug.getPss());
         Log.i("EVProbe","benchmark end shadows="+app.scheme.shadows+" eco="+app.eco);
-        if(app.eco)runOnMainSync(()->app.ecoButton.performClick());
-        if(shadows&&!SceneStyle.EMULATOR)runOnMainSync(()->app.shadowButton.performClick());
     }
 
     void shot(String label) throws Exception {
@@ -275,7 +316,7 @@ public final class GestureProbe extends Instrumentation {
     long down;
     boolean ok;
     double beforeRange, beforeBearing, beforeProgress;
-    @Override public void onCreate(Bundle args) { super.onCreate(args); expectedOrigin=args==null?null:args.getString("origin"); comparison=args!=null&&args.containsKey("compare"); shadows=args!=null&&args.containsKey("shadows"); eco=args!=null&&args.containsKey("eco"); eventRun=args!=null&&args.containsKey("events"); rerouteMode=args!=null&&args.containsKey("reroute"); structureRun=args!=null&&args.containsKey("structures"); if(structureRun&&args.getString("structures").contains(","))structureDest=args.getString("structures"); routingRun=args!=null&&args.containsKey("routing");if(routingRun&&args.getString("routing").contains(","))routingDest=args.getString("routing");expectSnap=args!=null&&"yes".equals(args.getString("snap"));soakMinutes=args!=null&&args.containsKey("soak")?Double.parseDouble(args.getString("soak")):0; start(); }
+    @Override public void onCreate(Bundle args) { super.onCreate(args); resilience=args!=null&&args.containsKey("resilience"); expectedOrigin=args==null?null:args.getString("origin"); comparison=args!=null&&args.containsKey("compare"); shadows=args!=null&&args.containsKey("shadows"); eco=args!=null&&args.containsKey("eco"); eventRun=args!=null&&args.containsKey("events"); rerouteMode=args!=null&&args.containsKey("reroute"); structureRun=args!=null&&args.containsKey("structures"); if(structureRun&&args.getString("structures").contains(","))structureDest=args.getString("structures"); routingRun=args!=null&&args.containsKey("routing");if(routingRun&&args.getString("routing").contains(","))routingDest=args.getString("routing");expectSnap=args!=null&&"yes".equals(args.getString("snap"));soakMinutes=args!=null&&args.containsKey("soak")?Double.parseDouble(args.getString("soak")):0; start(); }
     double soakMinutes;
     boolean rerouteMode;
     String expectedOrigin;
@@ -331,6 +372,7 @@ public final class GestureProbe extends Instrumentation {
         try{
             app=(Drive)startActivitySync(new Intent(getTargetContext(),Drive.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             waitFor(()->app.ready&&app.fresh(),"GPS or scene");
+            if(resilience){resilience();summary.putString("result",ok?"PASS":"FAIL");finish(ok?-1:0,summary);return;}
             if(comparison){compare();summary.putString("result","DONE");finish(-1,summary);return;}
             if(rerouteMode){rerouteRun();summary.putString("result",ok?"PASS":"FAIL");finish(ok?-1:0,summary);return;}
             if(soakMinutes>0){soak();summary.putString("result",ok?"PASS":"FAIL");finish(ok?-1:0,summary);return;}
