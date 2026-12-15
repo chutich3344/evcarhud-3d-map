@@ -3,6 +3,7 @@
 Usage (from repo root):
   python tools/probe.py compare <out_dir> <prefix>   # 9 paired screenshots + 8.5 s benchmark + SurfaceFlinger latency
   python tools/probe.py touch   <out_dir> <prefix>   # GestureProbe touch/follow regression (12 checks)
+  python tools/probe.py poi     <out_dir> <prefix>   # drive, weak/lost GPS, stopped recovery
   python tools/probe.py perf    <out_dir> <prefix>   # print FPS / mean / P95 / CPU / PSS from <prefix>-motion.txt and <prefix>.log
 
 Requires: emulator-5554 running, app + androidTest APK installed, GPS test provider enabled
@@ -57,6 +58,8 @@ def sf(out, name):
 
 def runprobe(mode, out, prefix):
     out.mkdir(parents=True, exist_ok=True)
+    # Seed before Activity startup. A still-fresh fix from the previous probe may otherwise win.
+    fix()
     if mode == 'soak':
         adb('logcat', '-G', '8M')
     adb('logcat', '-c')
@@ -70,7 +73,8 @@ def runprobe(mode, out, prefix):
                    *(['-e', 'reroute', 'yes'] if mode == 'reroute' else []),
                    *(['-e', 'structures', os.environ.get('STRUCT_DEST', 'yes')] if mode == 'structures' else []),
                    *(['-e', 'soak', os.environ.get('SOAK_MIN', '10')] if mode == 'soak' else []),
-                   *(['-e', 'routing', os.environ.get('ROUTE_DEST', 'yes'), '-e', 'snap', os.environ.get('SNAP', 'no')] if mode == 'routing' else []),
+                   *(['-e', 'routing', os.environ.get('ROUTE_DEST', 'yes'), '-e', 'snap', os.environ.get('SNAP', 'no'),
+                      '-e', 'origin', os.environ.get('ORIGIN', '10.77657,106.70121')] if mode == 'routing' else []),
                    *(['-e', 'shadows', 'yes'] if SHADOWS else []),
                    *(['-e', 'eco', 'yes'] if os.environ.get('ECO') else []),
                    PKG + '.test/' + PKG + '.GestureProbe')
@@ -178,12 +182,59 @@ def gps(out, prefix):
     return ok and notice
 
 
+def poi(out, prefix):
+    """VF7 mock GPS in follow mode, without a route. Check actual HERE layer transitions."""
+    out.mkdir(parents=True, exist_ok=True)
+    sh('am', 'force-stop', PKG)
+    adb('logcat', '-c')
+    fix()
+    sh('am', 'start', '-W', '-n', PKG + '/.Drive')
+    pid = pidof()
+
+    def log():
+        return adb('logcat', '-d', '--pid=' + pid, '-s', 'EVPure:I').decode('utf8', 'replace')
+
+    def transitions():
+        return re.findall(r'poiHidden=(true|false)', log())
+
+    for _ in range(5):
+        fix()
+        time.sleep(.7)
+    for step in range(1, 7):
+        lat = 10.77657 + step * .00009
+        fix(lat, 106.70121)
+        time.sleep(.7)
+    moving = transitions()
+    for _ in range(5):
+        fix(lat, 106.70121, 34)
+        time.sleep(.7)
+    time.sleep(5.5)
+    lost = transitions()
+    for _ in range(6):
+        fix(lat, 106.70121)
+        time.sleep(.8)
+    short = transitions()
+    for _ in range(7):
+        fix(lat, 106.70121)
+        time.sleep(.8)
+    stopped = transitions()
+    lines = log()
+    (out / (prefix + '.log')).write_text(lines, encoding='utf8')
+    states = re.findall(r'gpsStatus=(\d)', lines)
+    ok = (moving == ['false', 'true'] and moving == lost == short and stopped == moving + ['false']
+          and '1231' in ''.join(states))
+    print('PASS' if ok else 'FAIL', 'gps', states, 'POI hidden', moving, lost, short, stopped)
+    return ok
+
+
 if __name__ == '__main__':
     mode, out, prefix = sys.argv[1], Path(sys.argv[2]), sys.argv[3]
     if mode == 'perf':
         perf(out, prefix)
     elif mode == 'gps':
-        gps(out, prefix)
+        sys.exit(0 if gps(out, prefix) else 1)
+    elif mode == 'poi':
+        sys.exit(0 if poi(out, prefix) else 1)
     else:
         runprobe(mode, out, prefix)
         if mode == 'compare':

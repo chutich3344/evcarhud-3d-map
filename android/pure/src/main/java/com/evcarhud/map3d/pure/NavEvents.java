@@ -16,6 +16,8 @@ final class NavEvents {
     long pendingSince;
     boolean arrived, gpsWarned;
     int gpsLevel;
+    static final long NOTICE_MS=2600;
+    private long gpsNoticeUntil;
 
     void reset(){
         java.util.Arrays.fill(used,false);
@@ -88,10 +90,15 @@ final class NavEvents {
             // Escalation (weak then lost) always speaks; the same level again waits 15 s.
             if(!cooled&&state<=gpsLevel)return 0;
             used[i]=true;last[i]=now;gpsLevel=state;
+            gpsNoticeUntil=now+NOTICE_MS;
             gpsWarned=true;return state;
         }
-        if(state==1&&before>=2&&gpsWarned){gpsWarned=false;return 1;}
+        if(state==1&&before>=2&&gpsWarned){gpsWarned=false;gpsNoticeUntil=now+NOTICE_MS;return 1;}
         return 0;
+    }
+    /** Check before consuming a structure. Re-evaluate its distance when GPS recovers. */
+    boolean canAnnounceStructure(boolean simulation,int gpsState,long now){
+        return simulation || gpsState==1 && now>=gpsNoticeUntil;
     }
     /** R20: tunnel or bridge ahead (HERE route attributes). Each structure fires once per route. */
     boolean structure(RoadSpans.Kind kind,int index,long now){

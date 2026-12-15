@@ -55,8 +55,13 @@ public final class NavEventsTest {
         NavEvents g=new NavEvents();
         check(g.gps(-1,0,0)==0&&g.gps(0,1,10)==0,"first fix is silent");
         check(g.gps(1,2,1000)==2,"weak signal warns");
+        check(!g.canAnnounceStructure(false,2,3900),"weak GPS keeps priority after notice timeout");
+        check(g.canAnnounceStructure(true,3,2000),"simulation independent of GPS");
         check(g.gps(2,3,3000)==3,"escalation to lost warns within cooldown");
         check(g.gps(3,1,4000)==1,"recovery after warning");
+        check(!g.canAnnounceStructure(false,1,6599),"preserve recovery notice");
+        check(g.canAnnounceStructure(false,1,6600)&&g.structure(RoadSpans.Kind.BRIDGE,0,6600),
+              "bridge still available after recovery");
         check(g.gps(1,3,4500)==0,"lost again within cooldown stays silent");
         check(g.gps(3,1,4600)==0,"no recovery for a silent loss");
         check(g.gps(1,1,4100)==0&&g.gps(1,2,5000)==0,"no repeat warning within 15 s");

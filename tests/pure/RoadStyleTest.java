@@ -36,6 +36,13 @@ public final class RoadStyleTest {
             boolean ordered = true;
             for (int i = 1; i < 5; i++) if (day ? RoadStyle.luminance(surf[i]) < RoadStyle.luminance(surf[i - 1]) : RoadStyle.luminance(surf[i]) > RoadStyle.luminance(surf[i - 1])) ordered = false;
             check(ordered, t + ": major roads stand out more than local roads");
+            for(int i=0;i<5;i++){
+                String c="Street.Category"+i;
+                check(RoadStyle.contrast((String)d.get(c+".Label.Color"),(String)d.get(c+".Label.Outline.Color"))>=7,
+                      t+": label contrast class "+i);
+                List<?> line=(List<?>)d.get(c+".Outline.Width");
+                check((double)line.get(7)==18 && (double)line.get(8)<=1, t+": slim edge z18 class "+i);
+            }
             check(d.containsKey("Street.Category4.Arrow.Color") && d.get("Street.Category4.Arrow.Color") instanceof List, t + ": one-way arrows zoom expression");
         }
         // Cyan route (#00c8ff family) must stay distinct from the road surface.

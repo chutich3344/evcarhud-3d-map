@@ -100,7 +100,7 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
     int selected, generation, searchId, rate=1, routeCalls, suggestCalls, searchCalls, scenes, fixes;
     boolean ready, day, traffic, highway, three=true, follow=true, sim, paused, drive, resumed, loading;
     GeoCoordinates pos, destination, lastFix, previous;
-    boolean cruisingPoi;
+    final PoiGate poiGate=new PoiGate();
     double heading, targetHeading, kph, progress, zoom=1, total;
     long fixTime, lastFrame, lastUi, lastMetrics;
     MapMarker3D vehicle;
@@ -326,7 +326,7 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
             tilt.setText(three?"Góc nhìn · 3D":"Góc nhìn · 2D");refreshMenu();camera();
         });
         mode=button(options,"Tự động",()->{manualMode=(manualMode+1)%3;updateMode();});
-        theme=button(options,"Bản đồ đêm",()->{if(!loading){day=!day;load();}});
+        theme=button(options,"Bản đồ đêm",()->{if(!loading){day=!day;clearArrow();load();}});
         trafficButton=button(options,"Giao thông",()->{traffic=!traffic;features();draw();});
         soundButton=button(options,"Âm thanh",()->{sound=!sound;preferences();});
         effectsButton=button(options,"Hiệu ứng",()->{effects=!effects;preferences();});
@@ -488,7 +488,7 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
                 if(!ready){waiting.setText("Không tải được bản đồ HERE  ·  Thử lại");waiting.setOnClickListener(v->{if(!loading)load();});}
                 note("Không tải được bản đồ HERE");return;
             }
-            boolean initial=!ready;ready=true;rearImage();scheme.apply(map.getMapScene(),day,drive||sim);scheme.buildings(map.getMapScene(),!footprints);features();theme.setText(day?"Bản đồ · Ngày":"Bản đồ · Đêm");refreshMenu();
+            boolean initial=!ready;ready=true;rearImage();scheme.apply(map.getMapScene(),day,drive||sim||poiGate.hidden);scheme.buildings(map.getMapScene(),!footprints);features();theme.setText(day?"Bản đồ · Ngày":"Bản đồ · Đêm");refreshMenu();
             if(follow&&pos!=null)camera();
             if(initial)reveal();
             if(!routes.isEmpty())draw();
@@ -586,6 +586,7 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
                 TextView b=button(choices,String.format(Locale.US,"Tuyến %d  ·  %d phút%s\n%s",i+1,(r.getDuration().getSeconds()+59)/60,
                     delay>=1?"  ·  kẹt +"+delay+"'":"",audit.card()),()->choose(index));
                 b.setMaxLines(3);b.setEllipsize(TextUtils.TruncateAt.END);
+                b.setIncludeFontPadding(false);b.setTextSize(13);
                 b.setTextColor(i==0?CYAN:0xffc3d3e5);
             }
             choose(0);
@@ -645,7 +646,7 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
             notice.animate().alpha(1).translationY(0).setDuration(220).start();
         }
         notice.announceForAccessibility(message);
-        ui.postDelayed(hideNotice,2600);
+        ui.postDelayed(hideNotice,NavEvents.NOTICE_MS);
     }
     void resetEvents(){
         clearArrow();
@@ -710,6 +711,7 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
         }
         guided=distance;
         for(RoadSpans.Kind kind:RoadSpans.Kind.values()){
+            if(!nav.canAnnounceStructure(sim,gpsPanel.state,now))break;
             int k=structures.ahead(kind,distance,highway?600:250);
             if(!nav.structure(kind,k,now))continue;
             boolean tunnel=kind==RoadSpans.Kind.TUNNEL;
@@ -886,7 +888,7 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
         for(int k=0;k<=steps;k++)geo.add(along(start+(to-start)*k/steps));
         try{
             pulse=new MapPolyline(new com.here.sdk.core.GeoPolyline(geo),new MapPolyline.SolidRepresentation(
-                new MapMeasureDependentRenderSize(RenderSize.Unit.PIXELS,dp(6)),com.here.sdk.core.Color.valueOf(CYAN),LineCap.ROUND));
+                new MapMeasureDependentRenderSize(RenderSize.Unit.PIXELS,dp(traffic?3.5:5)),com.here.sdk.core.Color.valueOf(CYAN),LineCap.ROUND));
             pulse.setProgressColor(com.here.sdk.core.Color.valueOf(0xffeafdff));
             pulse.setProgressGradientLength(new MapMeasureDependentRenderSize(RenderSize.Unit.PIXELS,dp(60)));
             pulse.setProgress(0);
@@ -929,13 +931,13 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
         int steps=Math.max(2,(int)Math.ceil((to-from)/4));
         for(int k=0;k<=steps;k++)geo.add(along(from+(to-from)*k/steps));
         try{
-            arrow=new MapArrow(new com.here.sdk.core.GeoPolyline(geo),dp(22),com.here.sdk.core.Color.valueOf(0xfff4fbff));
-            // Tail width in pixels per zoom level: about the width of a city carriageway in 3D follow.
+            arrow=new MapArrow(new com.here.sdk.core.GeoPolyline(geo),dp(18),com.here.sdk.core.Color.valueOf(day?0xff073e66:0xfff4fbff));
+            // Keep some asphalt visible around the turn even at close guidance zoom.
             Map<MapMeasure,Double> width=new HashMap<>();
             width.put(new MapMeasure(MapMeasure.Kind.ZOOM_LEVEL,13),(double)dp(6));
-            width.put(new MapMeasure(MapMeasure.Kind.ZOOM_LEVEL,16),(double)dp(16));
-            width.put(new MapMeasure(MapMeasure.Kind.ZOOM_LEVEL,18),(double)dp(30));
-            width.put(new MapMeasure(MapMeasure.Kind.ZOOM_LEVEL,20),(double)dp(48));
+            width.put(new MapMeasure(MapMeasure.Kind.ZOOM_LEVEL,16),(double)dp(12));
+            width.put(new MapMeasure(MapMeasure.Kind.ZOOM_LEVEL,18),(double)dp(22));
+            width.put(new MapMeasure(MapMeasure.Kind.ZOOM_LEVEL,20),(double)dp(34));
             arrow.setMeasureDependentTailWidth(width);
             arrow.setProgressColor(com.here.sdk.core.Color.valueOf(CYAN));
             arrow.setProgress(Math.max(0,Math.min(1,(guidance-from)/(to-from))));
@@ -1000,9 +1002,9 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
                 // cost about 14% FPS on VF7 (artifacts/R148/exp): keep every route colour opaque.
                 boolean halo=primary&&!traffic;
                 var style=new MapPolyline.SolidRepresentation(
-                    new MapMeasureDependentRenderSize(unit,dp(primary?(traffic?3.5:6):3.5)),
+                    new MapMeasureDependentRenderSize(unit,dp(primary?(traffic?3.5:5):3)),
                     com.here.sdk.core.Color.valueOf(primary?CYAN:ALT),
-                    new MapMeasureDependentRenderSize(unit,dp(traffic?.5:halo?2.2:1.2)),
+                    new MapMeasureDependentRenderSize(unit,dp(traffic?.5:halo?1.4:1)),
                     com.here.sdk.core.Color.valueOf(halo?(day?0xff0a5a7e:0xff0d6f99):primary?0xff053350:0xffccd9e3),LineCap.ROUND);
                 MapPolyline p;
                 if(lines.size()==routes.size()){
@@ -1166,7 +1168,7 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
         for(int i=0;i<actions.getChildCount();i++)actions.getChildAt(i).setVisibility(View.VISIBLE);
         status.setText("GPS");limit.setText("–");query.clearFocus();query.setText("");
         footprints=false;stableFrom=Double.NaN;scheme.buildings(map.getMapScene(),true);
-        scheme.labels(map.getMapScene(),false);track=null;matched=Double.NaN;traceRoute=onRoute=false;
+        scheme.labels(map.getMapScene(),poiGate.hidden);track=null;matched=Double.NaN;traceRoute=onRoute=false;
         if(!hasCourse)pitch=22;
         draw();originFix=pos=lastFix;heading=targetHeading;setFollow(true);camera();
         if(!fresh()){curtain.setVisibility(View.VISIBLE);waitingLabel();}
@@ -1315,9 +1317,8 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
             if(!loading){
                 double range=map.getCamera().getState().distanceToTargetInMeters;
                 if(!follow&&vehicle!=null)sizeVehicle(range);
-                // R19: also hide POI icons while following the car on a real drive (feedback: too many POIs).
-                cruisingPoi=follow&&fresh()&&kph>(cruisingPoi?5:12);
-                scheme.labels(map.getMapScene(),drive||sim||range>1700||cruisingPoi);
+                boolean cruising=poiGate.update(follow,gpsPanel.state==1&&fresh(),kph,accuracy,now);
+                scheme.labels(map.getMapScene(),drive||sim||range>1250||cruising);
             }
             lastUi=now;
             String speedLabel=(sim?(paused?"0":"50"):fresh()?String.valueOf(Math.round(kph)):"–")+"\nkm/h";
@@ -1380,7 +1381,15 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
             }
         }
         watch();gpsPanel.watch();waitingLabel();reveal();lastFrame=0;Choreographer.getInstance().postFrameCallback(this);}}
-    @Override protected void onPause(){if(gpsPanel!=null)gpsPanel.stop();controller.release(SystemClock.elapsedRealtime());resumed=false;Choreographer.getInstance().removeFrameCallback(this);if(gps!=null&&listening){gps.removeUpdates(this);listening=false;}if(map!=null)map.onPause();super.onPause();}
+    @Override protected void onPause(){
+        poiGate.interruptStop();
+        if(gpsPanel!=null)gpsPanel.stop();
+        controller.release(SystemClock.elapsedRealtime());resumed=false;
+        Choreographer.getInstance().removeFrameCallback(this);
+        if(gps!=null&&listening){gps.removeUpdates(this);listening=false;}
+        if(map!=null)map.onPause();
+        super.onPause();
+    }
     @Override protected void onDestroy(){
         if(gps!=null&&listening)gps.removeUpdates(this);
         if(tone!=null)tone.release();

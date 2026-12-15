@@ -26,28 +26,29 @@ final class SceneStyle {
         scene.enableFeatures(flags);
         try {
             JSONObject defs=new JSONObject();
-            // R19 Road Reality: asphalt surface, light ribbon edge, HERE one-way arrows. Colours only, no widths.
+            // R25: refine outlines without changing HERE road widths.
             for(Map.Entry<String,Object> e:RoadStyle.definitions(day).entrySet())defs.put(e.getKey(),json(e.getValue()));
-            defs.put("ExtrudedBuilding.Color",day?"#bfc9d4":"#36597b");
-            defs.put("ExtrudedBuilding.Outline.Color",day?"#7d93ab":"#6f9cc6");
-            defs.put("ExtrudedBuilding.Outline.Width",day?1:1.3);
+            // Compensate for thinner outlines with a less saturated, lighter roof.
+            defs.put("ExtrudedBuilding.Color",day?"#cad4de":"#495f73");
+            defs.put("ExtrudedBuilding.Outline.Color",day?"#a2b3c3":"#536f8a");
+            defs.put("ExtrudedBuilding.Outline.Width",.55);
             defs.put("ExtrudedBuilding.Outline.Lighting.Enabled",day);
             defs.put("Building.Color",day?"#d3dfe9":"#22394d");
             // R14.8 depth: HERE directional lighting separates sunlit walls, shaded walls and roofs.
             // Both schemes read the *.Day keys while the day cycle is off.
-            defs.put("ExtrudedBuilding.Ambient.Factor.Day",day?.54:.48);
-            defs.put("ExtrudedBuilding.Diffuse.Factor.Day",day?.66:.74);
-            defs.put("ExtrudedBuilding.Gradient.Ambient.Factor.Day",day?.54:.48);
-            defs.put("ExtrudedBuilding.Gradient.Diffuse.Factor.Day",day?.66:.74);
-            defs.put("ExtrudedBuilding.Specular.Factor",day?.22:.12);
+            defs.put("ExtrudedBuilding.Ambient.Factor.Day",day?.60:.57);
+            defs.put("ExtrudedBuilding.Diffuse.Factor.Day",day?.54:.60);
+            defs.put("ExtrudedBuilding.Gradient.Ambient.Factor.Day",day?.60:.57);
+            defs.put("ExtrudedBuilding.Gradient.Diffuse.Factor.Day",day?.54:.60);
+            defs.put("ExtrudedBuilding.Specular.Factor",day?.12:.08);
             defs.put("ExtrudedBuilding.Roof.Shininess",day?14:8);
             defs.put("ExtrudedBuilding.FakeAO.Height",9);
             defs.put("3dBuilding.Gradient.Darken.Factor",day?.82:1.15);
             defs.put("3dBuilding.Gradient.FadeOut.Factor",day?.52:.32);
             defs.put("3dBuilding.FakeAO.FadeOut.Factor",day?.5:.45);
             // Fade far blocks earlier: fewer distant volumes to shade and a calmer skyline.
-            defs.put("ExtrudedBuilding.FadeDistance.Start",.55);
-            defs.put("ExtrudedBuilding.FadeDistance.Far",.72);
+            defs.put("ExtrudedBuilding.FadeDistance.Start",.45);
+            defs.put("ExtrudedBuilding.FadeDistance.Far",.65);
             defs.put("Fog.Density",day?.55:.75);
             defs.put("Fog.Distance.Color",day?"#c6d2de":"#0d1a29");
             // R22: day scene about 25% darker (owner feedback): deeper sky, softer haze, less glaring walls.

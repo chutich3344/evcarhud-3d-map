@@ -3,7 +3,7 @@
 set -e
 cd "$(dirname "$0")/.."
 export JAVA_HOME="C:/Users/KEVIN/.jdks/jbr-17.0.14"
-./android/gradlew.bat -p android :pure:assembleDebug :pure:assembleDebugAndroidTest --offline --quiet 2>&1 | grep -v "SDK XML" || true
+./android/gradlew.bat -p android :pure:assembleDebug :pure:assembleDebugAndroidTest --offline --quiet
 test -f android/pure/build/outputs/apk/debug/pure-debug.apk
 ADB="$LOCALAPPDATA/Android/Sdk/platform-tools/adb.exe"
 "$ADB" -s emulator-5554 install -r -g android/pure/build/outputs/apk/debug/pure-debug.apk

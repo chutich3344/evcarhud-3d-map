@@ -112,3 +112,7 @@ Mục tiêu ≥30% đạt cho RMSE vận tốc hiển thị trong Replay.java. K
 ## R24.0 · Vehicle & Camera · 4.22.0 (495)
 
 [Bàn giao](HANDOFF_R24.0.md) · [APK](artifacts/HERE-R24.0-495-test.apk) · [So sánh](artifacts/R24/Compare.html). Xe mặc định nhỏ hơn 35% (menu "Cỡ xe · 65/80/100%" để A/B trên điện thoại), co giãn quanh điểm GPS nên không nổi; log tỷ lệ so với VF7 thật (R22 ~3–4×, R24 ~2–2,6×). Trời khi dẫn đường 25% → 22% (đo 26,3% → 23,0%), nhiều mặt đường hơn. Events/touch/reroute/unit test PASS, menu vừa màn hình OPPO giả lập. A/B R23 → R24: FPS giữ trần 40, CPU +5,1% (góc camera khác). Điện thoại NOT TESTED.
+
+## R25.0 · Driving Reality · 4.23.0 (496)
+
+[Bàn giao](HANDOFF_R25.0.md) · [APK](artifacts/HERE-R25.0-496-test.apk) · [A/B R22](artifacts/R250/Compare.html). Viền đường và tuyến mảnh hơn, tên đường tương phản cao, mũi tên theo ngày/đêm, nhà 3D dịu hơn. POI giữ trạng thái khi GPS yếu, GPS ưu tiên hơn cầu/hầm. Emulator VF7 PASS hồi quy, Replay, đối chiếu đỉnh HERE trên ba tuyến. R22 đối chứng trượt 1 mục làn mô phỏng, đã sửa bộ thử. FPS trung vị 40,02, CPU trung vị +16,2% với biến động lớn giữa các lượt. Điện thoại NOT TESTED.

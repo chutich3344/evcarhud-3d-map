@@ -121,7 +121,12 @@ public final class GestureProbe extends Instrumentation {
         check(pulsed,"turn pulse shown");
         check(warned,"congestion warning shown");
         // R18 lane pipeline, simulation only: a SIMULATED source is accepted in simulation.
-        runOnMainSync(()->{app.arrived=false;app.progress=Math.min(app.total*.2,app.progress);app.laneSource=()->Lanes.Snapshot.of(4,0b0110,2,Lanes.Origin.SIMULATED,1,SystemClock.elapsedRealtime());});
+        runOnMainSync(()->{
+            app.arrived=false;app.progress=Math.min(app.total*.2,app.progress);
+            // Timestamp the fixture before the HUD samples it, never after its freshness check begins.
+            var sample=Lanes.Snapshot.of(4,0b0110,2,Lanes.Origin.SIMULATED,1,SystemClock.elapsedRealtime());
+            app.laneSource=()->sample;
+        });
         SystemClock.sleep(900);
         boolean[] lane={false,true};
         runOnMainSync(()->lane[0]=app.laneStrip.getVisibility()==android.view.View.VISIBLE);
@@ -170,15 +175,32 @@ public final class GestureProbe extends Instrumentation {
     /** R23: real HERE route from the current (test) GPS fix to Pearl Plaza's HERE access point. Checks the
      * route cards explain each route (main road, alleys) and that the off-graph notice matches expectSnap. */
     void routing() throws Exception {
+        String[] p=expectedOrigin==null?null:expectedOrigin.split(",");
+        var origin=p==null?null:new com.here.sdk.core.GeoCoordinates(Double.parseDouble(p[0]),Double.parseDouble(p[1]));
+        if(origin!=null)waitFor(()->app.fresh()&&Drive.distance(app.lastFix,origin)<1,"requested mock origin");
         runOnMainSync(()->{String[] d=routingDest.split(",");app.destination=new com.here.sdk.core.GeoCoordinates(Double.parseDouble(d[0]),Double.parseDouble(d[1]));app.route(app.lastFix);});
         waitFor(()->app.points!=null&&!app.routes.isEmpty(),"HERE route to Pearl Plaza");
-        SystemClock.sleep(2500);
+        SystemClock.sleep(1500);
         String[] cards={"",""};boolean[] seen={false};
         runOnMainSync(()->{
             for(int i=0;i<app.choices.getChildCount();i++)cards[0]+=((android.widget.TextView)app.choices.getChildAt(i)).getText().toString().replace('\n',' ')+" | ";
             cards[1]=app.notice.getText().toString();
             seen[0]=app.notice.getVisibility()==android.view.View.VISIBLE&&cards[1].contains("chưa có trong dữ liệu HERE");
             Log.i("EVProbe","routes="+app.routes.size()+" cards: "+cards[0]);
+            var source=app.routes.get(app.selected).getGeometry().vertices;
+            var dep=app.routes.get(app.selected).getSections().get(0).getDeparturePlace();
+            if(origin!=null){
+                check(dep.originalCoordinates!=null&&Drive.distance(dep.originalCoordinates,origin)<1,"requested departure used by HERE");
+            }
+            check(Drive.audit(app.routes.get(app.selected)).snapped()==expectSnap,"origin snap independent of current banner");
+            var drawn=app.lines.get(app.selected).getGeometry().vertices;
+            double error=0;
+            if(drawn.size()!=source.size()||app.cumulative.length!=source.size())error=Double.POSITIVE_INFINITY;
+            else for(int i=0;i<source.size();i++){
+                error=Math.max(error,Drive.distance(source.get(i),drawn.get(i)));
+                error=Math.max(error,Drive.distance(source.get(i),app.along(app.cumulative[i])));
+            }
+            check(error<.01,"HERE vertices vs polyline and progress n="+source.size()+" maxM="+error);
             Log.i("EVProbe","notice visible="+(app.notice.getVisibility()==android.view.View.VISIBLE)+" text="+cards[1]);
         });
         shot(expectSnap?"route-offgraph":"route-ongraph");
@@ -253,9 +275,10 @@ public final class GestureProbe extends Instrumentation {
     long down;
     boolean ok;
     double beforeRange, beforeBearing, beforeProgress;
-    @Override public void onCreate(Bundle args) { super.onCreate(args); comparison=args!=null&&args.containsKey("compare"); shadows=args!=null&&args.containsKey("shadows"); eco=args!=null&&args.containsKey("eco"); eventRun=args!=null&&args.containsKey("events"); rerouteMode=args!=null&&args.containsKey("reroute"); structureRun=args!=null&&args.containsKey("structures"); if(structureRun&&args.getString("structures").contains(","))structureDest=args.getString("structures"); routingRun=args!=null&&args.containsKey("routing");if(routingRun&&args.getString("routing").contains(","))routingDest=args.getString("routing");expectSnap=args!=null&&"yes".equals(args.getString("snap"));soakMinutes=args!=null&&args.containsKey("soak")?Double.parseDouble(args.getString("soak")):0; start(); }
+    @Override public void onCreate(Bundle args) { super.onCreate(args); expectedOrigin=args==null?null:args.getString("origin"); comparison=args!=null&&args.containsKey("compare"); shadows=args!=null&&args.containsKey("shadows"); eco=args!=null&&args.containsKey("eco"); eventRun=args!=null&&args.containsKey("events"); rerouteMode=args!=null&&args.containsKey("reroute"); structureRun=args!=null&&args.containsKey("structures"); if(structureRun&&args.getString("structures").contains(","))structureDest=args.getString("structures"); routingRun=args!=null&&args.containsKey("routing");if(routingRun&&args.getString("routing").contains(","))routingDest=args.getString("routing");expectSnap=args!=null&&"yes".equals(args.getString("snap"));soakMinutes=args!=null&&args.containsKey("soak")?Double.parseDouble(args.getString("soak")):0; start(); }
     double soakMinutes;
     boolean rerouteMode;
+    String expectedOrigin;
     boolean eventRun;
     boolean shadows, eco, structureRun;
     String structureDest="10.7745,106.7255";
