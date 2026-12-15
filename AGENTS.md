@@ -41,7 +41,7 @@ javac/java tests/pure/*Test.java, tests/pure/Replay.java   # test Java thuần
 - Tính năng mới R16–R18: SUV PBR bake, mũi tên rẽ `MapArrow`, thông báo GPS, `Lanes`/`LaneStrip`, Tiết kiệm pin 30 FPS, `probe.py soak|gps`, `ECO=1` cho benchmark.
 - Mở: CPU R18 +4,7% so với R17 trên emulator chưa rõ nguyên nhân; toàn bộ kiểm thử thiết bị thật NOT TESTED.
 
-## Auto Runner V1 (từ 15/12/2026)
+## Auto Runner V1.1 (từ 15/12/2026)
 
 Tài liệu đầy đủ: `docs/AUTO_RUNNER.md`. Task Scheduler `EVCarHUD Auto Runner` chạy `AUTO_RUNNER.ps1 -Action Tick` mỗi 10 phút. Codex và Claude thay phiên **tuần tự** theo hạn mức, không bao giờ chạy cùng lúc.
 
@@ -50,7 +50,11 @@ Tài liệu đầy đủ: `docs/AUTO_RUNNER.md`. Task Scheduler `EVCarHUD Auto R
   - đọc ghi chú bàn giao trong lời nhắc
   - ngừng viết code 15 phút trước mốc dừng cứng
   - kết thúc bằng một dòng `TASK-DONE`, `TASK-BLOCKED: lý do` hoặc `TASK-CONTINUE`
-  - không push, không upload: Runner tự phát hành APK đã ký lên Google Drive và cập nhật GitHub Issue
-- **Cổng nghiệm thu:** đang **đóng** cho tới khi người dùng nghiệm thu R18 trên điện thoại (`AUTO_RUNNER.ps1 -Action Accept -Version R18.0`). Khi cổng đóng, chỉ chạy nhiệm vụ GitHub có nhãn `no-code`.
+  - không push, không upload: Runner tự push nhánh làm việc (fast-forward, đã quét bí mật), phát hành APK đã ký lên Google Drive và bình luận link lên GitHub Issue
+  - nhiệm vụ nhiều phiên bản: mỗi phiên bản là một checkpoint trọn vẹn (commit + APK + HANDOFF) trước khi sang bản kế
+- **Cổng nghiệm thu:** `hold`, `develop` hoặc `open`.
+  - Từ 15/12/2026, chủ dự án cho phép phát triển R19–R22 (Issue #4) khi R18 **chưa** nghiệm thu điện thoại, nên cổng ở `develop`. Không được ghi R18 hay bản nào là PASS trên điện thoại thật.
+  - Khi cổng `hold`, Runner chỉ chạy nhiệm vụ có nhãn `no-code`.
+  - Chủ repo điều khiển từ xa bằng bình luận trên Issue: `/run`, `/pause`, `/resume`, `/status`, `/develop`, `/hold`, `/stop` (chi tiết trong `docs/AUTO_RUNNER.md`).
 - **Git hook** `pre-commit`/`pre-push`: chặn commit hoặc push vào `main`, force push, file khóa, APK, `.idea`, `.autorunner`.
 - **Phát hành:** APK đặt tên `artifacts/HERE-R<x.y>-<build>-test.apk`, không ghi đè; ảnh/nhật ký đặt trong `artifacts/R<xy>/`; tạo `HANDOFF_R<x.y>.md`; tiêu đề commit bắt đầu bằng `R<x.y>`. Thiếu một trong các mục này thì gói Drive sẽ thiếu CHANGELOG, báo cáo hoặc minh chứng.

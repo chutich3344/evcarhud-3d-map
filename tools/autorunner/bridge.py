@@ -1,8 +1,19 @@
-"""EVCarHUD Auto Runner V1 · Remote Task Bridge (GitHub Issues).
+"""EVCarHUD Auto Runner V1.1 · Remote Task Bridge (GitHub Issues).
 
 Nhận nhiệm vụ từ Issue mở có label `auto-dev` do chủ repo tạo, hoặc được chủ repo phê duyệt bằng
 bình luận `/approve`. Đưa vào hàng đợi, cập nhật trạng thái QUEUED → RUNNING → TESTING → DONE / BLOCKED
-bằng label `status:*` và bình luận. Lệnh từ chủ repo (bình luận): /pause, /resume, /stop.
+bằng label `status:*` và bình luận.
+
+Lệnh điều khiển từ xa: dòng đầu một bình luận của chủ repo (hoặc người có quyền admin/maintain)
+trên bất kỳ Issue `auto-dev` đang mở. Bình luận của người khác bị bỏ qua.
+  /run    (/chay)            chạy: mở cổng develop + bỏ tạm dừng + đưa lại Issue BLOCKED vào hàng đợi
+  /pause  (/tam-dung)        tạm dừng sau chu kỳ đang chạy
+  /resume (/continue, /tiep-tuc)  tiếp tục; trên Issue đang BLOCKED: đưa lại vào hàng đợi
+  /status (/progress, /tien-do)   Runner trả lời bằng báo cáo tiến độ
+  /develop (/dev, /mo-cong)  mở cổng phát triển khi R18 CHƯA nghiệm thu điện thoại (không đánh dấu PASS)
+  /hold   (/dong-cong)       đóng cổng: chỉ chạy nhiệm vụ `no-code`
+  /stop                      dừng nhiệm vụ của Issue này (không ngắt build/test đang chạy)
+  /approve                   duyệt Issue do người khác tạo
 
 Bridge chỉ đọc/ghi GitHub và file hàng đợi .autorunner/bridge.json (có khóa riêng), không bao giờ đụng
 working tree, nên có thể chạy song song với một chu kỳ AI đang build/test mà không ngắt nó.
@@ -21,7 +32,16 @@ from pathlib import Path
 STATUSES = ("queued", "running", "testing", "done", "blocked")
 LABEL_COLORS = {"auto-dev": "0e8a16", "no-code": "c5def5", "status:queued": "fbca04", "status:running": "1d76db",
                 "status:testing": "5319e7", "status:done": "0e8a16", "status:blocked": "b60205"}
-CMD_RE = re.compile(r"^\s*/(pause|resume|stop|approve)\b", re.I | re.M)
+CMD_ALIASES = {"pause": "pause", "tam-dung": "pause", "resume": "resume", "continue": "resume", "tiep-tuc": "resume",
+               "status": "status", "progress": "status", "tien-do": "status", "develop": "develop", "dev": "develop",
+               "mo-cong": "develop", "hold": "hold", "dong-cong": "hold", "stop": "stop", "approve": "approve",
+               "run": "run", "chay": "run"}
+CMD_RE = re.compile(r"\A\s*/(" + "|".join(sorted(CMD_ALIASES, key=len, reverse=True)) + r")(?![\w-])", re.I)
+
+
+def command_of(body: str) -> str | None:
+    m = CMD_RE.match(body or "")
+    return CMD_ALIASES[m.group(1).lower()] if m else None
 MARK = "<!-- evcarhud-autorunner -->"
 
 
@@ -182,8 +202,7 @@ class Bridge:
                 comments = self.gh.comments(iss["number"])
                 trusted = lambda login: login == owner or self.gh.can_approve(login)  # noqa: E731
                 approved = trusted(author) or any(
-                    CMD_RE.match(c.get("body", "")) and CMD_RE.match(c["body"]).group(1).lower() == "approve"
-                    and trusted(c["user"]["login"]) for c in comments)
+                    command_of(c.get("body", "")) == "approve" and trusted(c["user"]["login"]) for c in comments)
                 t = d["tasks"].get(n)
                 # lệnh mới của chủ repo
                 for c in comments:
@@ -191,11 +210,37 @@ class Bridge:
                     if cid in seen or MARK in c.get("body", ""):
                         continue
                     seen.add(cid)
-                    m = CMD_RE.match(c.get("body", ""))
-                    if not m or not trusted(c["user"]["login"]):
+                    cmd = command_of(c.get("body", ""))
+                    if not cmd or not trusted(c["user"]["login"]):
                         continue
-                    cmd = m.group(1).lower()
-                    if cmd == "pause":
+                    who = c["user"]["login"]
+                    if cmd == "status":
+                        d.setdefault("status_requests", []).append(iss["number"])
+                        events.append(f"status #{n}")
+                    elif cmd == "run":
+                        d["paused"] = None
+                        d["gate"] = {"state": "develop", "by": who, "issue": iss["number"], "at": c["created_at"],
+                                     "since": time.time(), "reason": "lệnh /run của chủ repo"}
+                        msg = ("🚀 **RUN**: cổng phát triển mở (R18 vẫn **chưa** được đánh dấu nghiệm thu điện thoại), "
+                               "bỏ tạm dừng.")
+                        if t and t["status"] == "blocked":
+                            t.update(status="queued", stop=False, cycles=0, queued_at=time.time(), gate_noted=False)
+                            self.safe_status(iss["number"], "queued")
+                            msg += " Issue này được đưa lại vào hàng đợi."
+                        events.append(f"run #{n}")
+                        self.safe_comment(iss["number"], msg + " Runner nhận chu kỳ ở lần kiểm tra kế tiếp (≤ 10 phút).")
+                    elif cmd in ("develop", "hold"):
+                        reason = (c.get("body", "").strip().split("\n", 1)[0].split(None, 1)[1:] or [""])[0].strip()
+                        d["gate"] = {"state": cmd, "by": who, "issue": iss["number"], "at": c["created_at"],
+                                     "since": time.time(), "reason": reason}
+                        events.append(f"{cmd} #{n}")
+                        self.safe_comment(iss["number"], (
+                            "🔓 **DEVELOP**: cổng phát triển đã mở theo lệnh chủ repo. Runner được sửa mã nguồn và phát hành "
+                            "APK mới. R18 **vẫn chưa** được đánh dấu nghiệm thu trên điện thoại thật."
+                            if cmd == "develop" else
+                            "🔒 **HOLD**: cổng phát triển đã đóng. Chu kỳ đang chạy (nếu có) được làm xong; sau đó chỉ chạy "
+                            "nhiệm vụ có nhãn `no-code` cho tới khi có `/develop`."))
+                    elif cmd == "pause":
                         d["paused"] = f"/pause từ #{n} lúc {c['created_at']}"
                         events.append("pause")
                         self.safe_comment(iss["number"], "⏸ **PAUSE**: Auto Runner hoàn tất chu kỳ đang chạy (nếu có) rồi tạm dừng, "
@@ -203,7 +248,13 @@ class Bridge:
                     elif cmd == "resume":
                         d["paused"] = None
                         events.append("resume")
-                        self.safe_comment(iss["number"], "▶ **RESUME**: Auto Runner tiếp tục hàng đợi.")
+                        msg = "▶ **RESUME**: Auto Runner tiếp tục hàng đợi."
+                        if t and t["status"] == "blocked":
+                            t.update(status="queued", stop=False, cycles=0, queued_at=time.time(), gate_noted=False)
+                            self.safe_status(iss["number"], "queued")
+                            msg += " Nhiệm vụ này được đưa lại vào hàng đợi (QUEUED), đếm chu kỳ làm lại từ đầu."
+                            events.append(f"requeue #{n}")
+                        self.safe_comment(iss["number"], msg)
                     elif cmd == "stop" and t and t["status"] not in ("done", "blocked"):
                         t["stop"] = True
                         events.append(f"stop #{n}")
@@ -238,6 +289,25 @@ class Bridge:
     def paused(self) -> str | None:
         return self.snapshot().get("paused") if self.enabled else None
 
+    def gate(self) -> dict | None:
+        """Cổng do chủ repo đặt từ xa (/develop, /hold), hoặc None."""
+        return self.snapshot().get("gate") if self.enabled else None
+
+    def set_gate(self, gate: dict | None) -> None:
+        with self.locked() as d:
+            d["gate"] = gate
+
+    def take_status_requests(self) -> list[int]:
+        if not self.enabled:
+            return []
+        with self.locked() as d:
+            req = sorted(set(d.get("status_requests") or []))
+            d["status_requests"] = []
+            return req
+
+    def tasks(self) -> list[dict]:
+        return sorted(self.snapshot()["tasks"].values(), key=lambda x: x["queued_at"]) if self.enabled else []
+
     def next_task(self, gate_open: bool) -> dict | None:
         """Nhiệm vụ đang chạy dở (ưu tiên) hoặc nhiệm vụ cũ nhất trong hàng đợi. Nhiệm vụ sửa code chờ cổng mở."""
         if not self.enabled:
@@ -253,8 +323,9 @@ class Bridge:
                 if not gate_open and not t["no_code"]:
                     if not t.get("gate_noted"):
                         t["gate_noted"] = True
-                        self.safe_comment(t["number"], "⏳ Đang chờ người dùng nghiệm thu R18 trên điện thoại. Nhiệm vụ sửa mã nguồn "
-                                                       "giữ ở QUEUED; nhiệm vụ có nhãn `no-code` vẫn chạy được.")
+                        self.safe_comment(t["number"], "⏳ Cổng phát triển đang đóng (R18 chưa nghiệm thu). Nhiệm vụ sửa mã nguồn "
+                                                       "giữ ở QUEUED; nhiệm vụ có nhãn `no-code` vẫn chạy được. Chủ repo "
+                                                       "bình luận `/develop` để cho phép phát triển tiếp mà không cần nghiệm thu.")
                     continue
                 return dict(t)
         return None

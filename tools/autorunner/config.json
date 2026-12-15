@@ -21,7 +21,7 @@
       "cmd": ["claude", "-p", "--output-format", "json", "--permission-mode", "auto",
               "--disallowedTools", "Bash(git push --force*)", "Bash(git push -f*)", "Bash(git merge*)",
               "Bash(git checkout main*)", "Bash(git switch main*)", "Bash(git reset --hard*)", "Bash(git clean*)",
-              "Bash(git rebase*)", "Bash(rm -rf*)", "Bash(rclone*)"],
+              "Bash(git rebase*)", "Bash(git push*)", "Bash(rm -rf*)", "Bash(rclone*)"],
       "probe_cmd": ["claude", "-p", "--output-format", "json", "--permission-mode", "plan", "--tools", ""]
     }
   },
@@ -37,8 +37,10 @@
     "enabled": true,
     "repo": "chutich3344/evcarhud-3d-map",
     "poll_minutes": 10,
-    "max_cycles_per_task": 6
+    "max_cycles_per_task": 24
   },
+  "push": {"enabled": true, "remote": "origin"},
+  "develop_runs_default_task": false,
   "release": {
     "backend": "auto",
     "folder": "auto",

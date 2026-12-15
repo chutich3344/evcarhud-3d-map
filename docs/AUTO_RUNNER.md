@@ -1,4 +1,4 @@
-# EVCarHUD Auto Runner V1
+# EVCarHUD Auto Runner V1.1
 
 Bộ điều phối phát triển tự động trên Windows. Codex và Claude Code làm việc tuần tự, có quản lý hạn mức, checkpoint và phát hành APK lên Google Drive. Nhiệm vụ có thể nhận từ xa qua GitHub Issues.
 
@@ -6,7 +6,7 @@ Bộ điều phối phát triển tự động trên Windows. Codex và Claude C
 
 | File | Vai trò |
 | --- | --- |
-| `AUTO_RUNNER.ps1` | Bộ điều phối PowerShell: `-Action Install/Start/Stop/Status/Tick/Publish/Probe/Accept/Hold/Uninstall` |
+| `AUTO_RUNNER.ps1` | Bộ điều phối PowerShell: `-Action Install/Start/Stop/Status/Tick/Publish/Probe/Accept/Develop/Hold/Report/Uninstall` |
 | `START_AUTO.cmd`, `STOP_AUTO.cmd`, `STATUS_AUTO.cmd` | Nút bấm nhanh |
 | `tools/autorunner/runner.py` | Lõi: khóa, chọn AI, gọi thử hạn mức, chạy chu kỳ, snapshot, kiểm tra quy tắc, phát hành |
 | `tools/autorunner/bridge.py` | Remote Task Bridge (GitHub Issues) |
@@ -73,7 +73,7 @@ Khi cả hai AI đều hết hạn mức, vòng 10 phút chỉ đọc `state.jso
   - APK phải qua `apksigner verify` với v2 = true
   - bản sao và bản trên Drive phải khớp SHA-256 / MD5 / kích thước
   - quét bí mật trên mọi file văn bản: chặn mẫu khóa và giá trị thật đọc từ `android/local.properties`, `www/here.local.js`; chặn tên file `local.properties`, `*.local.js`, `rclone.conf`, keystore
-- **Sau upload:** với rclone, chạy `rclone check` và lấy ID file làm link thật `https://drive.google.com/file/d/<ID>/view`. Với Drive for Desktop, link là đường dẫn trong My Drive; file đồng bộ ở chế độ riêng tư. File để riêng tư, không tạo link công khai. Sau đó ghi `LATEST_RELEASE.md` (repo và Drive).
+- **Sau upload:** với rclone, chạy `rclone check` và lấy ID file làm link thật `https://drive.google.com/file/d/<ID>/view`. Với Drive for Desktop, Runner đọc (chỉ đọc) metadata cục bộ của DriveFS (`%LOCALAPPDATA%\Google\DriveFS\<tài khoản>\metadata_sqlite_db`). Khi file còn đang upload, id có dạng `local-N` và kích thước 0. Khi Drive đồng bộ xong, file có ID thật và đúng kích thước; lúc đó Runner ghi link `https://drive.google.com/file/d/<ID>/view` và bình luận lên Issue đang chạy. Trước đó trạng thái là "Drive đang đồng bộ". File để riêng tư, không tạo link công khai. Sau đó ghi `LATEST_RELEASE.md` (repo và Drive).
 - **Lưu ý:** APK debug có khóa HERE cục bộ (do cách build), không chia sẻ công khai.
 
 ## Remote Task Bridge (GitHub Issues)
@@ -90,12 +90,31 @@ Khi cả hai AI đều hết hạn mức, vòng 10 phút chỉ đọc `state.jso
 - **Khi cổng nghiệm thu đóng:** chỉ Issue có label `no-code` được chạy. Runner tự kiểm tra HEAD và `git diff` không đổi, nếu đổi thì BLOCKED. Issue sửa code giữ ở QUEUED và được thông báo một lần.
 - **AI báo kết thúc:** dòng cuối của AI là `TASK-DONE`, `TASK-BLOCKED: lý do` hoặc `TASK-CONTINUE`.
   - Hết hạn mức hoặc timeout: nhiệm vụ vẫn RUNNING và AI kế tiếp tiếp quản.
-  - Tối đa 6 chu kỳ, quá thì BLOCKED.
-- **Lệnh (bình luận của chủ repo):**
-  - `/pause`: chu kỳ đang chạy hoàn tất rồi mới dừng
-  - `/resume`
-  - `/stop`: gỡ khỏi hàng đợi; nếu đang chạy thì chờ chu kỳ hiện tại xong, không ngắt build, rồi BLOCKED
-  - `/approve`
+  - Tối đa 24 chu kỳ (đủ cho nhiệm vụ nhiều phiên bản như R19–R22), quá thì BLOCKED.
+  - Nhiệm vụ nhiều phiên bản: AI làm từng phiên bản trọn vẹn (commit + APK), in `TASK-CONTINUE` cho tới bản cuối.
+- **Mỗi APK mới:** Runner bình luận link Drive thật, SHA-256 và thư mục lên Issue đang chạy, mỗi bản một lần.
+- **Push:** sau chu kỳ có commit mới, Runner push fast-forward nhánh làm việc lên `origin` để xem code trên GitHub. Trước khi push, Runner fetch rồi quét phần chưa push: chặn file cấm và chặn khóa (theo mẫu và theo giá trị thật trong file khóa cục bộ). Runner không bao giờ force push hay push vào `main`; AI thì không được push.
+
+### Điều khiển từ xa (V1.1)
+
+Lệnh nằm ở **dòng đầu** một bình luận của chủ repo (hoặc người có quyền admin/maintain) trên bất kỳ Issue `auto-dev` nào đang mở. Bình luận của người khác bị bỏ qua. Runner kiểm tra GitHub mỗi 10 phút, kể cả khi đang có chu kỳ AI chạy: lúc đó nó chỉ ghi nhận lệnh, không ngắt build hay kiểm thử.
+
+| Lệnh | Bí danh | Tác dụng |
+|---|---|---|
+| `/run` | `/chay` | mở cổng develop, bỏ tạm dừng; Issue đang BLOCKED được đưa lại vào hàng đợi |
+| `/pause` | `/tam-dung` | chu kỳ đang chạy hoàn tất rồi mới dừng |
+| `/resume` | `/continue`, `/tiep-tuc` | bỏ tạm dừng; Issue đang BLOCKED được đưa lại vào hàng đợi |
+| `/status` | `/progress`, `/tien-do` | Runner bình luận báo cáo tiến độ: AI đang chạy, cổng, hạn mức, hàng đợi, chu kỳ, commit, link APK |
+| `/develop [lý do]` | `/dev`, `/mo-cong` | mở cổng phát triển khi **chưa** nghiệm thu điện thoại; R18 không bị ghi là PASS |
+| `/hold` | `/dong-cong` | đóng cổng: chỉ chạy Issue `no-code` |
+| `/stop` | | gỡ Issue khỏi hàng đợi; nếu đang chạy thì chờ chu kỳ xong (không ngắt build) rồi BLOCKED |
+| `/approve` | | duyệt Issue do người khác tạo |
+
+- **Cổng hiệu lực:** lệnh mới nhất thắng, giữa lệnh trên máy (`Accept`/`Develop`/`Hold`) và lệnh trên GitHub (`/develop`, `/hold`, `/run`).
+  - `open`: đã nghiệm thu, ghi phiên bản
+  - `develop`: được phát triển, trạng thái nghiệm thu điện thoại giữ nguyên "CHƯA"
+  - `hold`: đóng
+- **Hạn mức:** khi cả hai AI hết hạn mức, Runner ghi giờ reset đọc được từ CLI. Nếu không đọc được giờ reset, nó chờ 60 phút. Đến giờ đó, Runner gọi thử rẻ để xác nhận hạn mức đã thật sự phục hồi, rồi tự tiếp tục. Chủ dự án không cần thao tác gì trên PC.
 
 ## Vận hành
 
@@ -104,7 +123,9 @@ START_AUTO.cmd                       bật lịch + chạy một vòng
 STOP_AUTO.cmd                        tắt lịch, dừng chu kỳ AI đang chạy (WIP được snapshot)
 STATUS_AUTO.cmd                      trạng thái, hạn mức, phát hành, 15 dòng log cuối
 AUTO_RUNNER.ps1 -Action Accept -Version R18.0 [-TaskFile MASTER_TASK_X.md]   mở cổng sau nghiệm thu
+AUTO_RUNNER.ps1 -Action Develop [-Reason "..."]                               mở cổng phát triển, R18 CHƯA nghiệm thu
 AUTO_RUNNER.ps1 -Action Hold -Reason "..."                                    đóng cổng
+AUTO_RUNNER.ps1 -Action Report                                                báo cáo tiến độ (như /status)
 python tools/autorunner/runner.py claim "Claude tương tác" / release          phiên tương tác giữ working tree
 python tools/autorunner/runner.py cycle codex --minutes 15 --task-file F      chu kỳ thử ngắn (bỏ qua cổng)
 ```

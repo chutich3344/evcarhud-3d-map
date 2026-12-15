@@ -1,4 +1,4 @@
-Bạn là {agent}, đang chạy KHÔNG GIÁM SÁT trong EVCarHUD Auto Runner V1 (Windows Task Scheduler).
+Bạn là {agent}, đang chạy KHÔNG GIÁM SÁT trong EVCarHUD Auto Runner V1.1 (Windows Task Scheduler).
 Không có người trả lời câu hỏi: tự quyết theo AGENTS.md, ghi lại mọi quyết định.
 
 Chu kỳ này bắt đầu {start}, tối đa {minutes} phút.
@@ -19,6 +19,13 @@ Trình tự bắt buộc:
    (không ghi đè APK cũ), ≥ 8 cặp ảnh trước/sau vào `artifacts/R<xy>/`, kết quả PASS/FAIL/NOT TESTED,
    phân biệt Emulator và điện thoại thật, `HANDOFF_R<x.y>.md`, mục mới trong AUTO_PROGRESS.md, commit
    với tiêu đề bắt đầu bằng `R<x.y>`. Runner tự phát hành APK đã ký lên Google Drive, bạn KHÔNG upload.
+   Video kiểm thử: `adb -s emulator-5554 shell screenrecord --time-limit 30 /sdcard/x.mp4` rồi `adb pull` vào
+   `artifacts/R<xy>/` (≤ 60 MB tổng ảnh + video được đưa lên Drive). Đo FPS/CPU/RAM bằng `tools/probe.py`.
+6. Nhiệm vụ nhiều phiên bản (ví dụ R19 → R22): làm tuần tự. Mỗi phiên bản xong trọn bước 5 (một checkpoint,
+   một commit, một APK) rồi mới sang bản kế, để hết hạn mức giữa chừng vẫn còn checkpoint an toàn. Chỉ in
+   `TASK-DONE` khi xong phiên bản cuối; còn bản chưa làm thì in `TASK-CONTINUE`.
+7. Cổng `develop`: chủ dự án cho phép phát triển tiếp khi R18 CHƯA nghiệm thu trên điện thoại thật. Không ghi
+   R18 (hay bản nào) là PASS trên điện thoại; mọi kết quả thiết bị thật để NOT TESTED.
 
 Cấm tuyệt đối:
 - Không push, không merge, không rebase, không sửa/checkout main, không force push, không xóa nhánh.

@@ -8,13 +8,15 @@ EVCarHUD Auto Runner V1 · bộ điều phối PowerShell
   AUTO_RUNNER.ps1 -Action Tick       một vòng (Task Scheduler gọi)
   AUTO_RUNNER.ps1 -Action Publish    chỉ phát hành APK mới lên Google Drive
   AUTO_RUNNER.ps1 -Action Accept -Version R18.0 [-TaskFile MASTER_TASK_X.md]   mở cổng sau nghiệm thu
+  AUTO_RUNNER.ps1 -Action Develop [-Reason "..."]                               mở cổng phát triển, R18 CHƯA nghiệm thu
+  AUTO_RUNNER.ps1 -Action Report                                                báo cáo tiến độ (như /status)
   AUTO_RUNNER.ps1 -Action Hold -Reason "..."                                    đóng cổng
   AUTO_RUNNER.ps1 -Action Uninstall  gỡ tác vụ lịch
 
 Logic nằm trong tools\autorunner\runner.py (Python 3). Nhật ký: .autorunner\runner.log, errors.log, logs\.
 #>
 param(
-    [ValidateSet('Install', 'Uninstall', 'Start', 'Stop', 'Status', 'Tick', 'Publish', 'Accept', 'Hold', 'Probe')]
+    [ValidateSet('Install', 'Uninstall', 'Start', 'Stop', 'Status', 'Tick', 'Publish', 'Accept', 'Hold', 'Develop', 'Report', 'Probe')]
     [string]$Action = 'Status',
     [string]$Version,
     [string]$TaskFile,
@@ -120,4 +122,6 @@ switch ($Action) {
         exit (Invoke-Core $a)
     }
     'Hold' { exit (Invoke-Core @('hold', $Reason)) }
+    'Develop' { if ($PSBoundParameters.ContainsKey('Reason')) { exit (Invoke-Core @('develop', $Reason)) } else { exit (Invoke-Core @('develop')) } }
+    'Report' { exit (Invoke-Core @('report')) }
 }

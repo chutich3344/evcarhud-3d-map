@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""EVCarHUD Auto Runner V1 · lõi điều phối (AUTO_RUNNER.ps1 gọi file này).
+"""EVCarHUD Auto Runner V1.1 · lõi điều phối (AUTO_RUNNER.ps1 gọi file này).
 
 Mỗi "tick" (Task Scheduler, 15 phút một lần và khi đăng nhập):
   khóa độc quyền / watchdog -> phục hồi phiên bị ngắt -> phát hành APK mới lên Drive
@@ -7,8 +7,9 @@ Mỗi "tick" (Task Scheduler, 15 phút một lần và khi đăng nhập):
   -> gọi thử (xác nhận hạn mức thật sự còn) -> chạy một chu kỳ ≤ 4 giờ 45 phút
   -> snapshot WIP, kiểm tra quy tắc, ghi chú bàn giao -> phát hành APK.
 
-Hai AI không bao giờ chạy cùng lúc (khóa file + chỉ một tiến trình con). Runner không push,
-không merge, không mua credits: xóa API key khỏi môi trường để CLI chỉ dùng gói thuê bao.
+Hai AI không bao giờ chạy cùng lúc (khóa file + chỉ một tiến trình con). AI không push; Runner push
+nhánh làm việc (fast-forward, sau khi quét bí mật) để chủ dự án xem code trên GitHub. Không merge,
+không mua credits: xóa API key khỏi môi trường để CLI chỉ dùng gói thuê bao.
 """
 from __future__ import annotations
 
@@ -21,6 +22,7 @@ import json
 import os
 import re
 import shutil
+import sqlite3
 import subprocess
 import sys
 import time
@@ -30,7 +32,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from bridge import Bridge, redact, summary_of, task_marker  # noqa: E402
 DEFAULT_REPO = HERE.parent.parent
-VERSION = "1.0"
+VERSION = "1.1"
 PROBE_PROMPT = "Chỉ trả lời đúng một từ: PONG. Không đọc, không chạy lệnh, không sửa file nào."
 
 # ================================================================ tiện ích
@@ -540,7 +542,8 @@ class Runner:
         for p in sorted((self.repo / "artifacts").glob(rel.get("pattern", "HERE-R*-test.apk"))):
             v = self.version_of(p.name)
             done = self.state["releases"].get(p.name, {})
-            if v and v[:2] >= since[:2] and not done.get("link") and time.time() - p.stat().st_mtime > 60:
+            if v and v[:2] >= since[:2] and not done.get("link") and not done.get("uploaded") \
+                    and time.time() - p.stat().st_mtime > 60:
                 out.append(p)
         return out
 
@@ -684,6 +687,69 @@ class Runner:
             return "folder", f
         return b, None
 
+    @staticmethod
+    def drive_cloud_id(dest: Path, base: Path | None = None) -> str | None:
+        """ID Drive thật của file đã đồng bộ xong qua Google Drive for Desktop (đọc metadata cục bộ, chỉ đọc).
+
+        Khi còn đang upload, DriveFS ghi id dạng `local-N` và kích thước 0: trả None."""
+        base = base or Path(os.path.expandvars(r"%LOCALAPPDATA%\Google\DriveFS"))
+        try:
+            size = dest.stat().st_size
+        except OSError:
+            return None
+        for db in sorted(base.glob("*/metadata_sqlite_db")):
+            try:
+                c = sqlite3.connect(f"file:{db.as_posix()}?mode=ro", uri=True, timeout=10)
+            except sqlite3.Error:
+                continue
+            try:
+                rows = c.execute("select stable_id, id from items where local_title = ? and file_size = ? and trashed = 0 "
+                                 "and is_tombstone = 0", (dest.name, size)).fetchall()
+                for sid, cid in rows:
+                    parents = [t for (t,) in c.execute(
+                        "select i.local_title from stable_parents p join items i on i.stable_id = p.parent_stable_id "
+                        "where p.item_stable_id = ?", (sid,))]
+                    if dest.parent.name in parents and cid and not cid.startswith("local"):
+                        return cid
+            except sqlite3.Error:
+                continue
+            finally:
+                c.close()
+        return None
+
+    def resolve_links(self) -> list[str]:
+        """APK đã chép vào Drive for Desktop: lấy link thật khi đồng bộ xong."""
+        msgs = []
+        for name, e in self.state["releases"].items():
+            if e.get("uploaded") and not e.get("link") and e.get("local_file"):
+                fid = self.drive_cloud_id(Path(e["local_file"]))
+                if fid:
+                    e.update(link=f"https://drive.google.com/file/d/{fid}/view", drive_id=fid, synced=iso(now()))
+                    msgs.append(f"Drive đồng bộ xong {name} -> {e['link']}")
+        if msgs:
+            self.save()
+            self.write_latest()
+            for m in msgs:
+                self.log(m)
+        return msgs
+
+    def announce_releases(self) -> None:
+        """Bình luận link APK lên Issue đang chạy khi phát hành, mỗi bản một lần."""
+        changed = False
+        for name, e in self.state["releases"].items():
+            if not e.get("link") or e.get("announced"):
+                continue
+            n = e.get("issue")
+            if n:
+                self.bridge.safe_comment(n, f"📦 **{e['version']} (build {e['build']})** đã lên Google Drive (riêng tư)\n\n"
+                                            f"- APK: {e['link']}\n- SHA-256: `{e['sha256']}` · {e['size']:,} byte · chữ ký v2 hợp lệ\n"
+                                            f"- Thư mục: `{self.cfg['release']['root']}/{e['folder']}` (CHANGELOG, HANDOFF, "
+                                            f"TEST_REPORT, minh chứng)".replace(",", "."))
+            e["announced"] = True
+            changed = True
+        if changed:
+            self.save()
+
     def drive_ready(self) -> tuple[bool, str]:
         rel = self.cfg.get("release", {})
         b, folder = self.backend()
@@ -707,8 +773,9 @@ class Runner:
     def publish(self) -> list[str]:
         rel = self.cfg.get("release", {})
         backend, folder = self.backend()
-        msgs = []
+        msgs = self.resolve_links()
         apks = self.new_apks()
+        running = next((t["number"] for t in self.bridge.tasks() if t["status"] in ("running", "testing")), None)
         ready, why = self.drive_ready() if apks else (True, "")
         for apk in apks:
             entry = self.state["releases"].setdefault(apk.name, {})
@@ -718,6 +785,8 @@ class Runner:
                 entry["pending"] = why
                 continue
             entry.pop("pending", None)
+            if running and not entry.get("issue"):
+                entry["issue"] = running
             try:
                 local, meta = self.package(apk)
                 entry.update(meta)
@@ -743,11 +812,14 @@ class Runner:
                     shutil.copytree(local, dest, dirs_exist_ok=True)
                     if sha256(dest / apk.name) != meta["sha256"]:
                         raise RuntimeError("SHA-256 trên thư mục đồng bộ không khớp")
-                    entry.update(link=str(dest / apk.name), drive_path=str(dest))
+                    entry.update(uploaded=True, local_file=str(dest / apk.name), drive_path=str(dest))
+                    fid = self.drive_cloud_id(dest / apk.name)
+                    if fid:
+                        entry.update(link=f"https://drive.google.com/file/d/{fid}/view", drive_id=fid, synced=iso(now()))
                 else:
                     continue
                 entry.update(time=iso(now()), error=None)
-                msgs.append(f"đã phát hành {apk.name} -> {entry['link']}")
+                msgs.append(f"đã phát hành {apk.name} -> {entry.get('link') or entry['local_file'] + ' (Drive đang đồng bộ)'}")
                 self.write_latest()
             except Exception as ex:  # noqa: BLE001
                 entry["error"] = str(ex)[:500]
@@ -785,6 +857,114 @@ class Runner:
         elif b == "folder" and folder:
             shutil.copyfile(p, Path(folder) / rel["root"] / "LATEST_RELEASE.md")
 
+    # ---------------------------------------------------------- cổng phát triển
+
+    def gate(self) -> dict:
+        """Cổng hiệu lực: lệnh mới nhất giữa máy (accept/develop/hold) và GitHub (/develop, /hold).
+
+        state: open (đã nghiệm thu), develop (chủ repo cho phát triển tiếp, CHƯA nghiệm thu), hold."""
+        local = dict(self.state["gate"])
+        remote = self.bridge.gate()
+        lt = parse_iso(local.get("since")).timestamp() if local.get("since") else 0
+        if remote and remote.get("since", 0) >= lt:
+            return {**local, "state": remote["state"], "source": f"GitHub #{remote.get('issue')} ({remote.get('by')})",
+                    "reason": remote.get("reason") or local.get("reason") if remote["state"] == "hold" else
+                    remote.get("reason") or "chủ repo cho phép phát triển tiếp khi chưa nghiệm thu điện thoại"}
+        return {**local, "source": "máy"}
+
+    @staticmethod
+    def gate_open(g: dict) -> bool:
+        return g.get("state") in ("open", "develop")
+
+    def gate_text(self, g: dict | None = None) -> str:
+        g = g or self.gate()
+        acc = self.state["gate"].get("accepted")
+        st = {"open": "MỞ (đã nghiệm thu)", "develop": "MỞ để phát triển (chưa nghiệm thu điện thoại)",
+              "hold": "ĐÓNG"}.get(g.get("state"), g.get("state"))
+        return (f"{st} · nguồn {g.get('source', 'máy')}" + (f" · {g['reason']}" if g.get("reason") else "")
+                + f" · nghiệm thu điện thoại thật: {acc or 'CHƯA'}")
+
+    def progress_report(self) -> str:
+        s = self.state
+        info = self.lock_info()
+        running = info.get("agent") and pid_alive(info.get("pid"))
+        lines = [f"📊 **Tiến độ Auto Runner V{VERSION}** · {now():%H:%M %d/%m/%Y}", ""]
+        if running:
+            st = parse_iso(info.get("started"))
+            hard = st + dt.timedelta(minutes=self.cfg["run_timeout_min"]) if st else None
+            lines.append(f"- Đang chạy: **{info['agent'].capitalize()}** từ {st:%H:%M}" + (f", dừng cứng {hard:%H:%M}" if hard else ""))
+        else:
+            lines.append("- Đang chạy: không có chu kỳ AI")
+        lines.append(f"- Cổng: {self.gate_text()}")
+        paused = s.get("paused") or self.bridge.paused()
+        lines.append(f"- Tạm dừng: {paused or 'không'} · STOP trên máy: {'có' if (self.home / 'stop').exists() else 'không'}")
+        for a in self.cfg["agents_order"]:
+            cu = parse_iso(s["cooldown_until"].get(a))
+            lines.append(f"- {a.capitalize()}: " + (f"chờ hạn mức tới {cu:%H:%M %d/%m}" if cu and cu > now() else "sẵn sàng")
+                         + f" · hôm nay {self.runs_today(a)} chu kỳ")
+        q = [t for t in self.bridge.tasks() if t["status"] in ("queued", "running", "testing")]
+        lines += ["", "**Hàng đợi**"] + ([f"- #{t['number']} {t['title'][:70]} · {t['status'].upper()} · {t.get('cycles', 0)} chu kỳ"
+                                         for t in q] or ["- (trống)"])
+        lines += ["", "**Chu kỳ gần đây**"] + ([f"- {r['start'][5:16].replace('T', ' ')} {r['agent']} → {r['outcome']}"
+                                                f" ({r.get('minutes', '…')} phút, {r.get('commits', 0)} commit)"
+                                                for r in s["runs"][-6:][::-1]] or ["- (chưa có)"])
+        try:
+            log = self.git("log", "--format=%h %s", "-6")
+            lines += ["", f"**Commit mới nhất** (`{self.cfg['work_branch']}`)"] + [f"- `{l}`" for l in log.splitlines()]
+        except RuntimeError:
+            pass
+        rels = [(self.version_of(n) or (0, 0, 0), n, e) for n, e in s["releases"].items()]
+        lines += ["", "**APK trên Google Drive**"] + ([f"- {e.get('version', n)} ({e.get('build', '?')}): "
+                                                     + (e.get("link") or ("đang đồng bộ lên Drive" if e.get("uploaded")
+                                                                          else f"chưa upload ({e.get('error') or e.get('pending')})"))
+                                                     for _, n, e in sorted(rels, reverse=True)[:5]] or ["- (chưa có)"])
+        return "\n".join(lines)
+
+    def answer_status(self) -> None:
+        for n in self.bridge.take_status_requests():
+            self.bridge.safe_comment(n, redact(self.progress_report(), local_secret_values(self.repo)))
+            self.log(f"bridge: đã trả lời /status trên #{n}")
+
+    # ---------------------------------------------------------- push nhánh làm việc
+
+    def safe_push(self) -> str:
+        """Push fast-forward nhánh làm việc sau khi quét bí mật trong phần chưa push. Không bao giờ force."""
+        pc = self.cfg.get("push") or {}
+        if not pc.get("enabled"):
+            return "tắt"
+        br, remote = self.cfg["work_branch"], pc.get("remote", "origin")
+        if self.branch() != br:
+            return f"bỏ qua: đang ở nhánh {self.branch()}"
+        f = subprocess.run(["git", "-C", str(self.repo), "fetch", remote, br], capture_output=True, text=True,
+                           encoding="utf-8", errors="replace", timeout=300)
+        upstream = self.ref_sha(f"{remote}/{br}") if f.returncode == 0 else None
+        if not upstream:  # không đối chiếu được thì không push (không quét được phần mới)
+            self.log(f"push: không fetch được {remote}/{br}: {f.stderr.strip()[-200:]}", "WARN")
+            return "không fetch được"
+        if self.git("rev-parse", "HEAD") == upstream:
+            return "không có commit mới"
+        if subprocess.run(["git", "-C", str(self.repo), "merge-base", "--is-ancestor", upstream, "HEAD"]).returncode:
+            self.log(f"push: {remote}/{br} có commit không nằm trong HEAD, không push (không force)", "WARN")
+            return "lệch nhánh"
+        rng = f"{upstream}..HEAD"
+        names = self.git("diff", "--name-only", upstream, "HEAD")
+        bad = [n for n in names.splitlines() if FORBIDDEN_NAMES.search(n) or re.search(
+            r"^artifacts/.*\.apk$|^android/\.idea/|^node_modules/|\.bak$|^\.autorunner/", n)]
+        patch = self.git("log", "-p", "--format=", rng, strip=False)
+        secrets = local_secret_values(self.repo)
+        added = "\n".join(l for l in patch.splitlines() if l.startswith("+"))
+        if bad or SECRET_RE.search(added) or any(v in added for v in secrets):
+            why = f"file cấm {bad[:5]}" if bad else "nghi có khóa/bí mật trong commit"
+            self.log(f"push bị chặn: {why}", "ERROR")
+            return f"chặn: {why}"
+        r = subprocess.run(["git", "-C", str(self.repo), "push", remote, f"HEAD:refs/heads/{br}"], capture_output=True,
+                           text=True, encoding="utf-8", errors="replace", timeout=600)
+        if r.returncode:
+            self.log("push lỗi: " + r.stderr.strip()[-300:], "WARN")
+            return "lỗi"
+        self.log(f"đã push {br} ({len(self.git('rev-list', rng).splitlines())} commit)")
+        return "đã push"
+
     # ---------------------------------------------------------- vòng điều phối
 
     def recover(self) -> None:
@@ -808,12 +988,15 @@ class Runner:
         if not self.lock():
             res = self.watchdog()
             self.poll_bridge()  # chỉ xếp hàng, không ngắt chu kỳ đang build/test
+            self.answer_status()
             self.write_status(f"đang bận: {res}")
             return res
         try:
             self.recover()
             self.publish()
             self.poll_bridge()
+            self.announce_releases()
+            self.answer_status()
             return self._tick()
         except Exception as ex:  # noqa: BLE001
             self.log(f"lỗi runner: {ex!r}", "ERROR")
@@ -834,10 +1017,13 @@ class Runner:
         rp = self.bridge.paused()
         if rp:
             return self._idle("paused", f"tạm dừng từ GitHub: {rp}")
-        gate_open = s["gate"].get("state") == "open"
+        g = self.gate()
+        gate_open = self.gate_open(g)
         issue = self.bridge.next_task(gate_open)
         if not issue and not gate_open:
-            return self._idle("hold", f"cổng đóng: {s['gate'].get('reason', '')}")
+            return self._idle("hold", f"cổng đóng: {g.get('reason', '')}")
+        if not issue and g.get("state") == "develop" and not self.cfg.get("develop_runs_default_task"):
+            return self._idle("idle", "cổng develop mở, hàng đợi GitHub trống: chờ Issue `auto-dev`")
         act = self.recent_activity()
         if act:
             return self._idle("active", f"có file vừa sửa {int((time.time() - act[1]) / 60)} phút trước ({act[0]}), chờ yên tĩnh")
@@ -942,8 +1128,12 @@ class Runner:
         self.log(f"kết thúc {agent}: {outcome} sau {rec['minutes']} phút, exit {code}, {rec['commits']} commit, "
                  f"WIP {wip[:7] if wip else '-'}; tiếp theo {nxt}")
         self.publish()
+        if not bad and commits:
+            rec["push"] = self.safe_push()
+            self.save()
         if issue:
             self.finish_issue(issue, agent, outcome, text, commits, bad, nxt)
+        self.announce_releases()
         if bad:
             return self._pause("; ".join(bad))
         self.write_status(f"chu kỳ {agent} kết thúc: {outcome}; AI tiếp theo {nxt}")
@@ -977,6 +1167,8 @@ class Runner:
                 if apk.exists() and apk.stat().st_mtime >= since:
                     if e.get("link"):
                         links.append(f"- **{e['version']} ({e['build']})**: {e['link']} · SHA-256 `{e['sha256'][:16]}…`")
+                    elif e.get("uploaded"):
+                        links.append(f"- **{e['version']} ({e['build']})**: Drive đang đồng bộ, link sẽ được bình luận khi xong")
                     else:
                         errs.append(f"{name}: {e.get('error') or e.get('pending') or 'chưa phát hành'}")
             if errs:
@@ -992,7 +1184,7 @@ class Runner:
         if marker == "blocked" and outcome == "ok":
             self.bridge.mark(n, "blocked", f"⛔ **BLOCKED** · {agent.capitalize()} báo: {reason or 'xem tóm tắt'}\n\n{summary}")
             return
-        cap = self.cfg.get("bridge", {}).get("max_cycles_per_task", 6)
+        cap = self.cfg.get("bridge", {}).get("max_cycles_per_task", 24)
         if cur.get("cycles", 0) >= cap:
             self.bridge.mark(n, "blocked", f"⛔ **BLOCKED** · đã dùng {cap} chu kỳ mà chưa xong. Cần người xem lại.")
             return
@@ -1000,7 +1192,8 @@ class Runner:
                "timeout": "hết 4 giờ 45 phút của chu kỳ; WIP đã lưu, chu kỳ sau tiếp tục",
                "error": "CLI báo lỗi; thử lại ở chu kỳ sau", "stopped": "STOP_AUTO trên máy",
                "ok": "AI báo còn việc (TASK-CONTINUE)"}.get(outcome, outcome)
-        self.bridge.mark(n, "running", f"🔁 Chu kỳ {cur.get('cycles')} kết thúc: {why}.\n\nCommit:\n{clog}")
+        self.bridge.mark(n, "running", f"🔁 Chu kỳ {cur.get('cycles')} kết thúc: {why}.\n\nCommit:\n{clog}"
+                         + (f"\n\n<details><summary>Tóm tắt của AI</summary>\n\n{summary}\n</details>" if summary else ""))
 
     # ---------------------------------------------------------- bàn giao và báo cáo
 
@@ -1025,7 +1218,7 @@ class Runner:
     def write_status(self, headline: str) -> None:
         s = self.state
         rows = [f"# EVCarHUD Auto Runner V{VERSION}", "", f"Cập nhật: {iso(now())}", "", f"**{headline}**", "",
-                f"- Cổng phát triển: {s['gate'].get('state')} — {s['gate'].get('reason') or s['gate'].get('task') or ''}",
+                f"- Cổng phát triển: {self.gate_text()}",
                 f"- Tạm dừng: {s.get('paused') or 'không'} · STOP: {'có' if (self.home / 'stop').exists() else 'không'}",
                 f"- AI ưu tiên kế tiếp: {s.get('current_agent') or self.cfg['agents_order'][0]}"]
         for a in self.cfg["agents_order"]:
@@ -1039,7 +1232,8 @@ class Runner:
                  f"({r.get('minutes', '…')} phút, {r.get('commits', 0)} commit)" for r in s["runs"][-10:][::-1]] or ["- (chưa có)"]
         rows += ["", "## Phát hành", ""]
         for n, e in list(s["releases"].items())[-8:]:
-            rows.append(f"- {n}: " + (e.get("link") or f"chưa upload ({e.get('error') or e.get('pending')})"))
+                rows.append(f"- {n}: " + (e.get("link") or ("Drive đang đồng bộ" if e.get("uploaded")
+                                                       else f"chưa upload ({e.get('error') or e.get('pending')})")))
         (self.home / "STATUS.md").write_text("\n".join(rows) + "\n", encoding="utf-8")
 
 
@@ -1099,6 +1293,8 @@ def main(argv: list[str] | None = None) -> int:
         sub.add_parser(n)
     a = sub.add_parser("accept"); a.add_argument("version"); a.add_argument("--task")
     h = sub.add_parser("hold"); h.add_argument("reason", nargs="+")
+    dv = sub.add_parser("develop", help="mở cổng phát triển khi CHƯA nghiệm thu điện thoại"); dv.add_argument("reason", nargs="*")
+    sub.add_parser("report", help="in báo cáo tiến độ như lệnh /status")
     p = sub.add_parser("pause"); p.add_argument("reason", nargs="+")
     c = sub.add_parser("claim"); c.add_argument("who"); c.add_argument("--pid", type=int)
     y = sub.add_parser("cycle", help="một chu kỳ ngắn với nhiệm vụ chỉ định (chạy thử), bỏ qua cổng")
@@ -1122,11 +1318,18 @@ def main(argv: list[str] | None = None) -> int:
             print("\n".join(r.publish()) or "không có APK mới cần phát hành")
         finally:
             r.unlock()
+    elif args.cmd == "report":
+        print(r.progress_report())
+    elif args.cmd == "develop":
+        s["gate"] = {"state": "develop", "accepted": s["gate"].get("accepted"), "since": iso(now()), "task": s["gate"].get("task"),
+                     "reason": " ".join(args.reason) or "chủ dự án cho phép phát triển tiếp khi chưa nghiệm thu điện thoại"}
+        r.save(); r.log(f"cổng develop: {s['gate']['reason']} (nghiệm thu điện thoại: {s['gate']['accepted'] or 'CHƯA'})")
     elif args.cmd == "accept":
         s["gate"] = {"state": "open", "accepted": args.version, "since": iso(now()), "task": args.task or s["gate"].get("task")}
         r.save(); r.log(f"cổng mở: người dùng nghiệm thu {args.version}; nhiệm vụ {s['gate']['task'] or r.cfg.get('default_task')}")
     elif args.cmd == "hold":
-        s["gate"] = {"state": "hold", "reason": " ".join(args.reason), "since": iso(now()), "task": s["gate"].get("task")}
+        s["gate"] = {"state": "hold", "reason": " ".join(args.reason), "since": iso(now()), "task": s["gate"].get("task"),
+                     "accepted": s["gate"].get("accepted")}
         r.save(); r.log(f"cổng đóng: {s['gate']['reason']}")
     elif args.cmd == "pause":
         s["paused"] = " ".join(args.reason); r.save(); r.log(f"tạm dừng: {s['paused']}")
