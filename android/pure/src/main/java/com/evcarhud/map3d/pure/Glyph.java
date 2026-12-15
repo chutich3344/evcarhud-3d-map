@@ -42,6 +42,7 @@ final class Glyph extends Drawable {
             case "history":c.drawArc(4,4,21,21,-145,289,false,ink);line(c,3,4,3,9,8,9);line(c,12,8,12,13,16,15);break;
             // R15.0 settings menu icons.
             case "view3d":line(c,12,2,21,7,21,17,12,22,3,17,3,7,12,2);line(c,3,7,12,12,21,7);line(c,12,12,12,22);break;
+            case "car":line(c,5,11,7,5,17,5,19,11);line(c,3,11,21,11,21,18,3,18,3,11);line(c,5,18,5,21);line(c,19,18,19,21);c.drawCircle(7,14.5f,1.2f,ink);c.drawCircle(17,14.5f,1.2f,ink);break;
             case "camera":line(c,12,3,19,21,12,17,5,21,12,3);break;
             case "theme":c.drawArc(3,3,21,21,-70,280,false,ink);c.drawArc(9,1,25,17,110,100,false,ink);break;
             case "traffic":

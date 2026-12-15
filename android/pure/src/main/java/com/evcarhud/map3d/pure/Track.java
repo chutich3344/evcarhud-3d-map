@@ -98,4 +98,11 @@ final class Track {
     static double suvScale(double range) {
         return Math.max(.65, Math.min(1.65, 1.35*Math.sqrt(195/Math.max(1, range))));
     }
+    /** R24: display size of the car relative to R22 (menu "Cỡ xe"). Default 65% = 35% smaller. */
+    static final double[] CAR_SIZES = {.65, .8, 1};
+    static double carSize(int choice) { return CAR_SIZES[Math.floorMod(choice, CAR_SIZES.length)]; }
+    /** R24: how many times wider the drawn car is than a real 1.89 m VF7 at the camera target. */
+    static double oversize(double carWidthPx, double pxPerMetre) {
+        return pxPerMetre > 0 ? carWidthPx / (1.89 * pxPerMetre) : Double.NaN;
+    }
 }

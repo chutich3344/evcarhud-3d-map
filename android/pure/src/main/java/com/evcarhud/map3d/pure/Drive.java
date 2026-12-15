@@ -106,7 +106,25 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
     MapMarker3D vehicle;
     ImageView rear;
     android.graphics.Bitmap[] suv;
-    void rearImage(){if(suv!=null)rear.setImageBitmap(suv[day?0:1]);}
+    void rearImage(){if(suv!=null){rear.setImageBitmap(suv[day?0:1]);bodyFraction=body(suv[0]);}}
+    double bodyFraction=Double.NaN;
+    /** R24: share of the sprite width covered by the car body (alpha > 50%), measured once per bitmap. */
+    static double body(android.graphics.Bitmap b){
+        int w=b.getWidth(),h=b.getHeight(),min=w,max=-1;
+        int[] row=new int[w];
+        for(int y=0;y<h;y+=2){b.getPixels(row,0,w,0,y,w,1);for(int x=0;x<w;x++)if((row[x]>>>24)>128){min=Math.min(min,x);max=Math.max(max,x);}}
+        return max<min?Double.NaN:(max-min+1)/(double)w;
+    }
+    /** R24 log: drawn car width vs. a real 1.89 m VF7 at the camera target (1 m sideways, no foreshortening). */
+    String metric(){
+        if(!rearVisible||pos==null||!Double.isFinite(bodyFraction))return "";
+        double a=Math.toRadians(heading+90),d=1./111320;
+        var p0=map.geoToViewCoordinates(pos);
+        var p1=map.geoToViewCoordinates(new GeoCoordinates(pos.latitude+d*Math.cos(a),pos.longitude+d*Math.sin(a)/Math.cos(Math.toRadians(pos.latitude))));
+        if(p0==null||p1==null)return "";
+        double perMetre=Math.hypot(p1.x-p0.x,p1.y-p0.y),car=rear.getWidth()*rear.getScaleX()*bodyFraction;
+        return String.format(Locale.US," carPx=%.0f pxPerM=%.1f oversize=%.2f size=%.2f",car,perMetre,Track.oversize(car,perMetre),Track.carSize(sizeChoice));
+    }
     boolean rearVisible;
 
     List<GeoCoordinates> points;
@@ -173,6 +191,8 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
         }catch(Exception e){note("Không khởi tạo được HERE");finish();return;}
         rear=new ImageView(this);rear.setVisibility(View.INVISIBLE);
         root.addView(rear,new FrameLayout.LayoutParams(dp(86),dp(86)));
+        // R24: scale around the camera target (view y 48 dp) so a smaller car stays on its position, not floating.
+        rear.setPivotX(dp(43));rear.setPivotY(dp(48));
         network.execute(()->{
             try{
                 SuvProjection projection=new SuvProjection();var bitmaps=projection.render(getAssets());
@@ -313,7 +333,9 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
         shadowButton=button(options,"Bóng đổ",()->{scheme.shadows=!scheme.shadows;if(ready&&!loading)scheme.shadows(map.getMapScene(),scheme.shadows);preferences();});
         ecoButton=button(options,"Tiết kiệm pin",()->{eco=!eco;preferences();});
         returnButton=button(options,"Tự về xe",()->{returnChoice=(returnChoice+1)%FollowController.IDLE_CHOICES.length;preferences();});
+        sizeButton=button(options,"Cỡ xe",()->{sizeChoice=(sizeChoice+1)%Track.CAR_SIZES.length;lastScale=-1;preferences();camera();});
         returnChoice=Math.floorMod(getPreferences(0).getInt("returnChoice",0),FollowController.IDLE_CHOICES.length);
+        sizeChoice=Math.floorMod(getPreferences(0).getInt("carSize",0),Track.CAR_SIZES.length);
         eco=getPreferences(0).getBoolean("eco",false);
         sound=getPreferences(0).getBoolean("sound",true);effects=getPreferences(0).getBoolean("effects",true);
         scheme.shadows=getPreferences(0).getBoolean("shadows",false);
@@ -357,7 +379,8 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
         fitHud();
     }
     void preferences(){
-        getPreferences(0).edit().putBoolean("sound",sound).putBoolean("effects",effects).putBoolean("shadows",scheme.shadows).putBoolean("eco",eco).putInt("returnChoice",returnChoice).apply();
+        getPreferences(0).edit().putBoolean("sound",sound).putBoolean("effects",effects).putBoolean("shadows",scheme.shadows).putBoolean("eco",eco).putInt("returnChoice",returnChoice).putInt("carSize",sizeChoice).apply();
+        sizeButton.setText("Cỡ xe · "+Math.round(Track.carSize(sizeChoice)*100)+"%");
         controller.idleMs=FollowController.choice(returnChoice);
         returnButton.setText("Tự về xe · "+controller.idleMs/1000+" s");
         ecoButton.setText(eco?"Tiết kiệm pin · 30 FPS":"Tiết kiệm pin · Tắt");frameRate();
@@ -367,8 +390,8 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
         effectsButton.setText(effects?"Hiệu ứng · Bật":"Hiệu ứng · Tắt");
     }
     boolean eco;
-    int returnChoice;
-    TextView ecoButton, returnButton;
+    int returnChoice, sizeChoice;
+    TextView ecoButton, returnButton, sizeButton;
     LaneStrip laneStrip;
     /** R18 lane extension point; the shipping source never reports lanes. */
     Lanes.Source laneSource=Lanes.Source.NONE;
@@ -405,6 +428,7 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
         menuIcon(shadowButton,"shadow",scheme.shadows&&!SceneStyle.EMULATOR);
         menuIcon(ecoButton,"eco",eco);
         if(returnButton!=null)menuIcon(returnButton,"target",returnChoice!=0);
+        if(sizeButton!=null)menuIcon(sizeButton,"car",sizeChoice!=2);
     }
     void menuIcon(TextView v,String glyph,boolean on){
         v.setCompoundDrawables(new Glyph(glyph,on?CYAN:0xffc3d3e5,dp(20)),null,null,null);
@@ -1085,7 +1109,7 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
     }
     void sizeVehicle(double range){
         // HERE setScale replaces the initial 10 dp model scale.
-        double scale=10*Track.suvScale(range);
+        double scale=10*Track.suvScale(range)*Track.carSize(sizeChoice);
         if(vehicle!=null&&Math.abs(lastScale-scale)>.1){
             vehicle.setScale(scale);lastScale=scale;
             rear.setScaleX((float)(scale/13.5));rear.setScaleY((float)(scale/13.5));
@@ -1104,7 +1128,8 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
         if(far==null||Math.abs(state.orientationAtTarget.tilt-pitch)>1.1)return false;
         horizon=far.y/map.getHeight();
         double before=pitch;
-        double goal=sim||drive?.25:.12;
+        // R24: road-focused guidance camera, sky about 22% (owner: at most ~25%).
+        double goal=sim||drive?.22:.12;
         if(Math.abs(horizon-goal)>.014)
             pitch=Math.max(58,Math.min(80,pitch+Math.max(-.65,Math.min(.65,(goal-horizon)*10))));
         if(pitch==before)nextSkyCheck=now+2500;
@@ -1341,7 +1366,7 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
             double lag=pos==null||!follow?-1:distance(pos,map.getCamera().getState().targetCoordinates);
             Log.i("EVPure",String.format(Locale.US,"sim=%s rate=%d frames=%d seconds=%.3f worstMs=%.1f over50=%d cameraMeters=%.2f follow=%s city=%s day=%s tilt=%.1f bearing=%.1f range=%.1f traffic=%s routes=%d suggest=%d search=%d scenes=%d",
                 sim,rate,frames,frameSum,worst*1000,slow,lag,follow,!highway,day,map.getCamera().getState().orientationAtTarget.tilt,map.getCamera().getState().orientationAtTarget.bearing,map.getCamera().getState().distanceToTargetInMeters,traffic,routeCalls,suggestCalls,searchCalls,scenes));
-            if(follow&&three&&pos!=null)Log.i("EVPure","farY="+Math.round(horizon*1000)+" scale="+Math.round(lastScale*100));
+            if(follow&&three&&pos!=null)Log.i("EVPure","farY="+Math.round(horizon*1000)+" scale="+Math.round(lastScale*100)+metric());
             frames=slow=0;frameSum=worst=0;lastMetrics=now;
         }
     }

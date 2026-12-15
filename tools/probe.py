@@ -61,7 +61,10 @@ def runprobe(mode, out, prefix):
         adb('logcat', '-G', '8M')
     adb('logcat', '-c')
     # Screenshots of an earlier run stay in the app's files dir: clear them so a run never pulls stale images.
-    adb('shell', 'run-as', PKG, 'sh', '-c', 'rm -f files/compare-*.png')
+    try:
+        adb('shell', f"run-as {PKG} sh -c 'rm -f files/compare-*.png'")
+    except Exception as e:
+        print('stale screenshot cleanup skipped:', e)
     runner = batch('shell', 'am', 'instrument', '-w', *(['-e', 'compare', 'yes'] if mode == 'compare' else []),
                    *(['-e', 'events', 'yes'] if mode == 'events' else []),
                    *(['-e', 'reroute', 'yes'] if mode == 'reroute' else []),
