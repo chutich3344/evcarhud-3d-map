@@ -6,12 +6,12 @@ package com.evcarhud.map3d.pure;
  * and incidents fire once each per route.
  */
 final class NavEvents {
-    enum Kind { TURN, ROAD, LIMIT, OVERSPEED, CONGESTION, INCIDENT, REROUTE, ARRIVE, GPS }
-    static final long[] COOLDOWN={1500, 8000, 2500, 20000, 45000, 45000, 12000, 0, 15000};
+    enum Kind { TURN, ROAD, LIMIT, OVERSPEED, CONGESTION, INCIDENT, REROUTE, ARRIVE, GPS, STRUCTURE }
+    static final long[] COOLDOWN={1500, 8000, 2500, 20000, 45000, 45000, 12000, 0, 15000, 6000};
     final long[] last=new long[Kind.values().length];
     final boolean[] used=new boolean[last.length];
 
-    int turned=-1, warnedZone=-1, lastLimit, warnedIncident=-1;
+    int turned=-1, warnedZone=-1, lastLimit, warnedIncident=-1, warnedTunnel=-1, warnedBridge=-1;
     String road="", pendingRoad;
     long pendingSince;
     boolean arrived, gpsWarned;
@@ -19,7 +19,7 @@ final class NavEvents {
 
     void reset(){
         java.util.Arrays.fill(used,false);
-        turned=warnedZone=warnedIncident=-1;lastLimit=0;road="";pendingRoad=null;arrived=false;
+        turned=warnedZone=warnedIncident=warnedTunnel=warnedBridge=-1;lastLimit=0;road="";pendingRoad=null;arrived=false;
     }
     /** Cooldown gate for one kind. */
     boolean allow(Kind k,long now){
@@ -92,6 +92,14 @@ final class NavEvents {
         }
         if(state==1&&before>=2&&gpsWarned){gpsWarned=false;return 1;}
         return 0;
+    }
+    /** R20: tunnel or bridge ahead (HERE route attributes). Each structure fires once per route. */
+    boolean structure(RoadSpans.Kind kind,int index,long now){
+        if(index<0)return false;
+        if(index<=(kind==RoadSpans.Kind.TUNNEL?warnedTunnel:warnedBridge))return false;
+        if(!allow(Kind.STRUCTURE,now))return false;
+        if(kind==RoadSpans.Kind.TUNNEL)warnedTunnel=index;else warnedBridge=index;
+        return true;
     }
     boolean arrive(boolean done){
         if(!done||arrived)return false;

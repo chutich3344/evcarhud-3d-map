@@ -59,6 +59,7 @@ def runprobe(mode, out, prefix):
     runner = batch('shell', 'am', 'instrument', '-w', *(['-e', 'compare', 'yes'] if mode == 'compare' else []),
                    *(['-e', 'events', 'yes'] if mode == 'events' else []),
                    *(['-e', 'reroute', 'yes'] if mode == 'reroute' else []),
+                   *(['-e', 'structures', os.environ.get('STRUCT_DEST', 'yes')] if mode == 'structures' else []),
                    *(['-e', 'soak', os.environ.get('SOAK_MIN', '10')] if mode == 'soak' else []),
                    *(['-e', 'shadows', 'yes'] if SHADOWS else []),
                    *(['-e', 'eco', 'yes'] if os.environ.get('ECO') else []),
@@ -96,13 +97,13 @@ def runprobe(mode, out, prefix):
                 [x for x in mem.splitlines() if 'TOTAL PSS' in x] + [x for x in cpu.splitlines() if PKG + ':' in x]))
             time.sleep(1.25)
             sf(out, prefix + '-motion')
-    r = runner.communicate(timeout=120 + (float(os.environ.get('SOAK_MIN', '10')) * 60 if mode == 'soak' else 0))[0].decode('utf8', 'replace')
+    r = runner.communicate(timeout=(260 if mode == 'structures' else 120) + (float(os.environ.get('SOAK_MIN', '10')) * 60 if mode == 'soak' else 0))[0].decode('utf8', 'replace')
     print(r[-250:])
     lines = dump()
     (out / (prefix + '.log')).write_text(lines, encoding='utf8')
     print('\n'.join(x for x in lines.splitlines() if 'EVProbe' in x or 'camera return' in x or 'FATAL EXCEPTION' in x)[-2500:])
-    if mode in ('events', 'reroute'):
-        for name in ['pulse', 'pulse2', 'congestion', 'arrow', 'arrow2', 'arrive', 'lanes', 'reroute', 'rerouted']:
+    if mode in ('events', 'reroute', 'structures'):
+        for name in ['pulse', 'pulse2', 'congestion', 'arrow', 'arrow2', 'arrive', 'lanes', 'reroute', 'rerouted', 'structure', 'structure-in', 'tunnel', 'tunnel-in']:
             data = adb('exec-out', 'run-as', PKG, 'cat', 'files/compare-' + name + '.png')
             if data.startswith(b'\x89PNG'):
                 (out / (prefix + '-' + name + '.png')).write_bytes(data)

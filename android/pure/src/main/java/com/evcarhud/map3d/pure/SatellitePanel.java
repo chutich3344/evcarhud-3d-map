@@ -80,7 +80,7 @@ final class SatellitePanel extends GnssStatus.Callback {
             if(!a.sim&&a.curtain.getVisibility()!=View.VISIBLE){
                 int event=a.nav.gps(old,state,now);
                 if(event==2)a.announce("GPS yếu  ·  ±"+Math.round(a.accuracy)+" m  ·  Vị trí có thể lệch",true);
-                else if(event==3)a.announce("Mất GPS  ·  Đang dùng vị trí cuối",true);
+                else if(event==3)a.announce(a.inTunnel()?"Mất GPS trong hầm  ·  Đang dùng vị trí cuối":"Mất GPS  ·  Đang dùng vị trí cuối",true);
                 else if(event==1)a.announce("✓  Đã khôi phục GPS",false);
                 if(event!=0)Log.i("EVPure","event=gps state="+state);
             }

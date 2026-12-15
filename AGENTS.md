@@ -37,8 +37,9 @@ javac/java tests/pure/*Test.java, tests/pure/Replay.java   # test Java thuần
 
 ## Trạng thái mới nhất
 
-- R19.0 (4.17.0, 490), `HANDOFF_R19.0.md`, audit `docs/R19_ROAD_REALITY_AUDIT.md`. Các mốc: R16.0 `153371c`, R17.0 `954dd48`, R18.0 `80f30c0`, R19.0 commit kế tiếp.
+- R20.0 (4.18.0, 491), `HANDOFF_R20.0.md`; audit `docs/R19_ROAD_REALITY_AUDIT.md`. Các mốc: R16.0 `153371c`, R17.0 `954dd48`, R18.0 `80f30c0`, R19.0 `55dde5f`, R20.0 commit kế tiếp.
 - R19: style mặt đường qua `RoadStyle` (chỉ màu/viền, không đổi bề rộng). Vạch làn/dải phân cách không có dữ liệu với HERE Explore tại VN.
+- R20: cầu/hầm trên tuyến qua `RoadSpans` (từ `StreetAttributes`), probe `structures`.
 - Tính năng mới R16–R18: SUV PBR bake, mũi tên rẽ `MapArrow`, thông báo GPS, `Lanes`/`LaneStrip`, Tiết kiệm pin 30 FPS, `probe.py soak|gps`, `ECO=1` cho benchmark.
 - Mở: CPU R18 +4,7% so với R17 trên emulator chưa rõ nguyên nhân; toàn bộ kiểm thử thiết bị thật NOT TESTED.
 

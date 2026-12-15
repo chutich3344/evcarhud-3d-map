@@ -601,7 +601,7 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
     }
     void resetEvents(){
         clearArrow();
-        alerts.reset();nav.reset();stopPulse();rerouting(false);flashed=-1;arrived=false;lastRoad="";lastSign=0;nearMotorway=false;
+        alerts.reset();nav.reset();stopPulse();rerouting(false);flashed=-1;arrived=false;lastRoad="";lastSign=0;nearMotorway=false;guided=-1;
         junctionTarget=junctionBlend=0;keepZoomUntil=0;
         ui.removeCallbacks(hideNotice);notice.setVisibility(View.GONE);
         speed.setTextColor(Color.WHITE);background(gauges,NAVY,27);
@@ -659,6 +659,17 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
                 announce(incidentText[incident]+"  ·  "+ahead+" m",true);
                 Log.i("EVPure","event=incident text="+incidentText[incident]+" aheadM="+ahead);
             }
+        }
+        guided=distance;
+        for(RoadSpans.Kind kind:RoadSpans.Kind.values()){
+            int k=structures.ahead(kind,distance,highway?600:250);
+            if(!nav.structure(kind,k,now))continue;
+            boolean tunnel=kind==RoadSpans.Kind.TUNNEL;
+            long ahead=Math.round(structures.start(kind,k)-distance),len=Math.round(structures.length(kind,k));
+            // Real GPS only: a tunnel usually blocks satellites, say so before it happens.
+            announce((tunnel?"Hầm":"Cầu")+" phía trước  ·  "+ahead+" m  ·  dài "+(len>=1000?String.format(Locale.US,"%.1f km",len/1000.):len+" m")+
+                (tunnel&&!sim?"  ·  GPS có thể mất":""),false);
+            Log.i("EVPure","event=structure kind="+kind+" aheadM="+ahead+" lengthM="+len);
         }
         boolean turning=turn!=null&&junctions.contains(turn.getKey());
         if(turning&&left<=115){
@@ -728,11 +739,18 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
         total=cumulative[points.size()-1];turns.clear();limits.clear();streets.clear();junctions.clear();motorways.clear();flashed=-1;
         int base=0;
         List<double[]> zones=new ArrayList<>();
+        RoadSpans found=new RoadSpans();
         TreeMap<Double,String> incidents=new TreeMap<>();
         for(Section s:r.getSections()){
             var listed=s.getTrafficIncidents();
             for(Span span:s.getSpans()){
                 double at=cumulative[Math.min(points.size()-1,base+span.getSectionPolylineOffset())];
+                // R20: tunnels and bridges from HERE route attributes only.
+                var flags=span.getStreetAttributes();
+                if(flags!=null){
+                    if(flags.contains(StreetAttributes.TUNNEL))found.add(RoadSpans.Kind.TUNNEL,at,span.getLengthInMeters());
+                    if(flags.contains(StreetAttributes.BRIDGE))found.add(RoadSpans.Kind.BRIDGE,at,span.getLengthInMeters());
+                }
                 var dyn=span.getDynamicSpeedInfo();
                 double jam=dyn==null?0:dyn.calculateJamFactor();
                 if(NavEvents.jamLabel(jam)!=null){
@@ -778,6 +796,8 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
         for(int k=0;k<zones.size();k++){zoneStart[k]=zones.get(k)[0];zoneJam[k]=zones.get(k)[1];}
         incidentAt=new double[incidents.size()];incidentText=new String[incidents.size()];
         int k=0;for(var e:incidents.entrySet()){incidentAt[k]=e.getKey();incidentText[k++]=e.getValue();}
+        structures=found.done();
+        Log.i("EVPure","structures tunnels="+structures.tunnels.size()+" bridges="+structures.bridges.size());
         Log.i("EVPure","traffic zones="+zones.size()+" incidents="+incidents.size()+" delayS="+r.getTrafficDelay().getSeconds());
     }
     static String incidentLabel(com.here.sdk.routing.TrafficIncidentOnRoute t){
@@ -797,6 +817,10 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
         return kind+" phía trước";
     }
     final NavEvents nav=new NavEvents();
+    RoadSpans structures=new RoadSpans();
+    double guided=-1;
+    /** R20: last guided position lies inside a HERE tunnel span of the current route. */
+    boolean inTunnel(){return drive&&guided>=0&&structures.inside(RoadSpans.Kind.TUNNEL,guided)>=0;}
     double[] zoneStart,zoneJam,incidentAt;
     String[] incidentText;
     long routedAt;

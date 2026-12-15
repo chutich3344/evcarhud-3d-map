@@ -135,6 +135,38 @@ public final class GestureProbe extends Instrumentation {
         check(done,"arrival event");
     }
 
+    /** R20: real HERE route from District 1 across the Saigon river to Thu Thiem (tunnel or bridge on the
+     * route as tagged by HERE). Simulation 4x; checks the structure notice. Does not touch saved history. */
+    void structures() throws Exception {
+        runOnMainSync(()->{String[] d=structureDest.split(",");app.destination=new com.here.sdk.core.GeoCoordinates(Double.parseDouble(d[0]),Double.parseDouble(d[1]));app.route(app.lastFix);});
+        waitFor(()->app.points!=null&&!app.routes.isEmpty(),"HERE route to Thu Thiem");
+        int[] n={0,0};
+        runOnMainSync(()->{n[0]=app.structures.tunnels.size();n[1]=app.structures.bridges.size();
+            Log.i("EVProbe","route lengthM="+Math.round(app.total)+" tunnels="+n[0]+" bridges="+n[1]);});
+        check(n[0]+n[1]>0,"HERE route attributes contain a tunnel or bridge ("+n[0]+"/"+n[1]+")");
+        // A route with a tunnel must announce the tunnel; otherwise a bridge.
+        RoadSpans.Kind want=n[0]>0?RoadSpans.Kind.TUNNEL:RoadSpans.Kind.BRIDGE;
+        Log.i("EVProbe","structure expected="+want);
+        runOnMainSync(()->{app.simulate();app.rateButton.performClick();app.rateButton.performClick();});
+        boolean noticed=false,inside=false;
+        long end=SystemClock.elapsedRealtime()+150000;
+        while(SystemClock.elapsedRealtime()<end&&!(noticed&&inside)){
+            boolean[] st=new boolean[3];
+            runOnMainSync(()->{String t=app.notice.getText().toString();
+                st[0]=app.notice.getVisibility()==android.view.View.VISIBLE&&t.startsWith(want==RoadSpans.Kind.TUNNEL?"Hầm phía trước":"Cầu phía trước");
+                st[1]=app.structures.inside(want,app.progress)>=0;
+                st[2]=app.arrived;
+                if(st[0])Log.i("EVProbe","structure notice: "+t);});
+            if(st[0]&&!noticed){noticed=true;shot(want==RoadSpans.Kind.TUNNEL?"tunnel":"structure");}
+            if(st[1]&&!inside){inside=true;SystemClock.sleep(300);shot(want==RoadSpans.Kind.TUNNEL?"tunnel-in":"structure-in");}
+            if(st[2])break;
+            SystemClock.sleep(80);
+        }
+        check(noticed,"tunnel/bridge notice shown before the structure");
+        check(inside,"simulation reached the structure");
+        check(!app.sim||!app.notice.getText().toString().contains("GPS có thể mất"),"no GPS hint in simulation");
+    }
+
     /** R18 soak: 4x simulation looped over the HERE route for soakMinutes, day/night every lap.
      * Logs PSS, Java heap, threads and CPU every 30 s; the host reads FPS from the app's own log. */
     void soak() throws Exception {
@@ -180,9 +212,12 @@ public final class GestureProbe extends Instrumentation {
         runOnMainSync(()->{st[0]=app.drive;st[1]=app.onRoute;});
         check(st[0]&&st[1],"GPS guidance starts on route");
         boolean seen=false,done=false;
+        int[] calls={0};
+        runOnMainSync(()->calls[0]=app.routeCalls);
         long end=SystemClock.elapsedRealtime()+45000;
         while(SystemClock.elapsedRealtime()<end&&!done){
-            runOnMainSync(()->{st[0]=app.routing;st[1]=app.notice.getVisibility()==android.view.View.VISIBLE;});
+            // A fast HERE answer can start and finish between two samples: a new route call also counts.
+            runOnMainSync(()->{st[0]=app.routing||app.routeCalls>calls[0];calls[0]=Math.max(calls[0],app.routing?app.routeCalls-1:app.routeCalls);st[1]=app.notice.getVisibility()==android.view.View.VISIBLE;});
             if(st[0]&&!seen){seen=true;SystemClock.sleep(200);shot("reroute");}
             if(seen&&!st[0])done=true;
             SystemClock.sleep(80);
@@ -198,11 +233,12 @@ public final class GestureProbe extends Instrumentation {
     long down;
     boolean ok;
     double beforeRange, beforeBearing, beforeProgress;
-    @Override public void onCreate(Bundle args) { super.onCreate(args); comparison=args!=null&&args.containsKey("compare"); shadows=args!=null&&args.containsKey("shadows"); eco=args!=null&&args.containsKey("eco"); eventRun=args!=null&&args.containsKey("events"); rerouteMode=args!=null&&args.containsKey("reroute"); soakMinutes=args!=null&&args.containsKey("soak")?Double.parseDouble(args.getString("soak")):0; start(); }
+    @Override public void onCreate(Bundle args) { super.onCreate(args); comparison=args!=null&&args.containsKey("compare"); shadows=args!=null&&args.containsKey("shadows"); eco=args!=null&&args.containsKey("eco"); eventRun=args!=null&&args.containsKey("events"); rerouteMode=args!=null&&args.containsKey("reroute"); structureRun=args!=null&&args.containsKey("structures"); if(structureRun&&args.getString("structures").contains(","))structureDest=args.getString("structures"); soakMinutes=args!=null&&args.containsKey("soak")?Double.parseDouble(args.getString("soak")):0; start(); }
     double soakMinutes;
     boolean rerouteMode;
     boolean eventRun;
-    boolean shadows, eco;
+    boolean shadows, eco, structureRun;
+    String structureDest="10.7745,106.7255";
     void check(boolean pass, String label) {
         Log.i("EVProbe",(pass?"PASS ":"FAIL ")+label);
         if(!pass)ok=false;
@@ -253,6 +289,7 @@ public final class GestureProbe extends Instrumentation {
             if(comparison){compare();summary.putString("result","DONE");finish(-1,summary);return;}
             if(rerouteMode){rerouteRun();summary.putString("result",ok?"PASS":"FAIL");finish(ok?-1:0,summary);return;}
             if(soakMinutes>0){soak();summary.putString("result",ok?"PASS":"FAIL");finish(ok?-1:0,summary);return;}
+            if(structureRun){structures();summary.putString("result",ok?"PASS":"FAIL");finish(ok?-1:0,summary);return;}
             if(eventRun){events();summary.putString("result",ok?"PASS":"FAIL");finish(ok?-1:0,summary);return;}
             runOnMainSync(()->app.saved("Lịch sử",false));
             waitFor(()->app.points!=null,"recent destination");

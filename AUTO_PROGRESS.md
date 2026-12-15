@@ -90,3 +90,7 @@ Mục tiêu ≥30% đạt cho RMSE vận tốc hiển thị trong Replay.java. K
 ## R19.0 · Road Reality · 4.17.0 (490)
 
 [Bàn giao](HANDOFF_R19.0.md) · [APK](artifacts/HERE-R19.0-490-test.apk) · [So sánh 11 cặp](artifacts/R190/Compare.html) · [Audit SDK](docs/R19_ROAD_REALITY_AUDIT.md). Auto Runner (Claude), Issue #4. Audit HERE Explore 4.28.2: tại VN chỉ có tim đường + thuộc tính, không có bề rộng/làn/vạch/dải phân cách (polygon road chỉ Nhật) → không thêm hình học, chỉ đổi style native: mặt nhựa xám theo cấp, viền sáng như vạch biên, mũi tên một chiều từ dữ liệu `oneway`, ẩn POI khi bám xe đang chạy. Bề rộng đường giữ nguyên. A/B R18 → R19 (emulator headless, 3 vòng): FPS −0,7%, CPU −9,1%, không suy giảm. Touch 12/12, events 6/6, reroute 5/5, GPS, unit test PASS. Điện thoại NOT TESTED. R20 phần vạch/đảo/gạch chéo: BLOCKER dữ liệu.
+
+## R20.0 · Traffic Geometry · 4.18.0 (491)
+
+[Bàn giao](HANDOFF_R20.0.md) · [APK](artifacts/HERE-R20.0-491-test.apk) · [So sánh](artifacts/R200/Compare.html) · [Video](artifacts/R200/bridge-tunnel-4x.mp4). Vạch/đảo/gạch chéo: BLOCKER dữ liệu HERE Explore tại VN, không vẽ giả. Làm phần có dữ liệu: cầu/hầm từ `StreetAttributes` tuyến HERE → thông báo trước 250/600 m, "Mất GPS trong hầm". Thử tuyến thật Q1 → Thủ Thiêm: cầu Ba Son, hầm chui Mai Chí Thọ PASS. Hồi quy PASS (reroute probe sửa lỗi lấy mẫu). A/B R19 → R20 không suy giảm. Điện thoại NOT TESTED.
