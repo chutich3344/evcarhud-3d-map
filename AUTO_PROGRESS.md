@@ -98,3 +98,9 @@ Mục tiêu ≥30% đạt cho RMSE vận tốc hiển thị trong Replay.java. K
 ## R21.0 · Vehicle Grounding · 4.19.0 (492)
 
 [Bàn giao](HANDOFF_R21.0.md) · [APK](artifacts/HERE-R21.0-492-test.apk) · [So sánh](artifacts/R210/Compare.html) · [Video](artifacts/R210/fsd-camera-touch.mp4). Bóng tiếp xúc SUV dưới bánh/cản sau (tính một lần, 0 chi phí khung), xe thấp hơn trên màn hình khi dẫn đường 3D (0,73 → 0,765) để nhìn xa hơn, mục menu "Tự về xe · 8/15/30 s". Hồi quy PASS, menu 9 mục vừa màn hình điện thoại giả lập. A/B R20 → R21 không suy giảm FPS. Điện thoại NOT TESTED.
+
+## R22.0 · Premium Environment · 4.20.0 (493)
+
+[Bàn giao](HANDOFF_R22.0.md) · [APK](artifacts/HERE-R22.0-493-test.apk) · [So sánh](artifacts/R220/Compare.html) · [Soak](artifacts/R220/soak/summary.md). Cảnh ngày tối hơn ~25% (đo luminance: 3D −27,9%, cao tốc −24,0%; đêm không đổi): trời đậm, sương xa, tường nhà bớt chói. Soak 5 phút PASS, hồi quy PASS. A/B R21 → R22 không suy giảm (emulator giảm thông lượng giữa phiên, chỉ so tương đối). 30 FPS điện thoại NOT TESTED.
+
+**Trạng thái cho phiên tiếp theo:** Issue #4 R19–R22 xong trên emulator (4 checkpoint, 4 APK). Chờ chủ dự án nghiệm thu điện thoại. Vạch làn/dải phân cách: BLOCKER dữ liệu HERE Explore.

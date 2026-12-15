@@ -28,17 +28,17 @@ final class SceneStyle {
             JSONObject defs=new JSONObject();
             // R19 Road Reality: asphalt surface, light ribbon edge, HERE one-way arrows. Colours only, no widths.
             for(Map.Entry<String,Object> e:RoadStyle.definitions(day).entrySet())defs.put(e.getKey(),json(e.getValue()));
-            defs.put("ExtrudedBuilding.Color",day?"#d4dde7":"#36597b");
+            defs.put("ExtrudedBuilding.Color",day?"#bfc9d4":"#36597b");
             defs.put("ExtrudedBuilding.Outline.Color",day?"#7d93ab":"#6f9cc6");
             defs.put("ExtrudedBuilding.Outline.Width",day?1:1.3);
             defs.put("ExtrudedBuilding.Outline.Lighting.Enabled",day);
             defs.put("Building.Color",day?"#d3dfe9":"#22394d");
             // R14.8 depth: HERE directional lighting separates sunlit walls, shaded walls and roofs.
             // Both schemes read the *.Day keys while the day cycle is off.
-            defs.put("ExtrudedBuilding.Ambient.Factor.Day",day?.62:.48);
-            defs.put("ExtrudedBuilding.Diffuse.Factor.Day",day?.78:.74);
-            defs.put("ExtrudedBuilding.Gradient.Ambient.Factor.Day",day?.62:.48);
-            defs.put("ExtrudedBuilding.Gradient.Diffuse.Factor.Day",day?.78:.74);
+            defs.put("ExtrudedBuilding.Ambient.Factor.Day",day?.54:.48);
+            defs.put("ExtrudedBuilding.Diffuse.Factor.Day",day?.66:.74);
+            defs.put("ExtrudedBuilding.Gradient.Ambient.Factor.Day",day?.54:.48);
+            defs.put("ExtrudedBuilding.Gradient.Diffuse.Factor.Day",day?.66:.74);
             defs.put("ExtrudedBuilding.Specular.Factor",day?.22:.12);
             defs.put("ExtrudedBuilding.Roof.Shininess",day?14:8);
             defs.put("ExtrudedBuilding.FakeAO.Height",9);
@@ -49,7 +49,13 @@ final class SceneStyle {
             defs.put("ExtrudedBuilding.FadeDistance.Start",.55);
             defs.put("ExtrudedBuilding.FadeDistance.Far",.72);
             defs.put("Fog.Density",day?.55:.75);
-            defs.put("Fog.Distance.Color",day?"#e3ecf5":"#0d1a29");
+            defs.put("Fog.Distance.Color",day?"#c6d2de":"#0d1a29");
+            // R22: day scene about 25% darker (owner feedback): deeper sky, softer haze, less glaring walls.
+            if(day){
+                defs.put("Sky.Top.Color.Day","#1b5c9e");
+                defs.put("Sky.Intermediate.Color.Day","#9fbad6");
+                defs.put("Sky.Bottom.Color.Day","#c4d0dc");
+            }
             // Landscape from HERE land use polygons only. No synthetic trees.
             defs.put("Park.Color",day?"#b4e6c3":"#134239");
             defs.put("Woodland.Color",day?"#bfeccb":"#103b33");
