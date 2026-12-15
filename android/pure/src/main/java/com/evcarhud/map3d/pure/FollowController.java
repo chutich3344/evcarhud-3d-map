@@ -3,6 +3,10 @@ package com.evcarhud.map3d.pure;
 /** Monotonic time only. A route preview never arms a return to the car. */
 final class FollowController {
     static final long IDLE_MS = 8000;
+    /** R21: user setting for the automatic return to the car after map gestures. */
+    static final long[] IDLE_CHOICES = {8000, 15000, 30000};
+    long idleMs = IDLE_MS;
+    static long choice(int index) { return IDLE_CHOICES[Math.floorMod(index, IDLE_CHOICES.length)]; }
     private long released = -1, returning = -1;
     private double seconds;
     private boolean exploring, touching;
@@ -32,7 +36,7 @@ final class FollowController {
     }
 
     boolean due(long now) {
-        return exploring && !touching && released >= 0 && now - released >= IDLE_MS;
+        return exploring && !touching && released >= 0 && now - released >= idleMs;
     }
 
     void begin(long now, double lat, double lon, double bearing, double pitch,

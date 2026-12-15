@@ -94,3 +94,7 @@ Mục tiêu ≥30% đạt cho RMSE vận tốc hiển thị trong Replay.java. K
 ## R20.0 · Traffic Geometry · 4.18.0 (491)
 
 [Bàn giao](HANDOFF_R20.0.md) · [APK](artifacts/HERE-R20.0-491-test.apk) · [So sánh](artifacts/R200/Compare.html) · [Video](artifacts/R200/bridge-tunnel-4x.mp4). Vạch/đảo/gạch chéo: BLOCKER dữ liệu HERE Explore tại VN, không vẽ giả. Làm phần có dữ liệu: cầu/hầm từ `StreetAttributes` tuyến HERE → thông báo trước 250/600 m, "Mất GPS trong hầm". Thử tuyến thật Q1 → Thủ Thiêm: cầu Ba Son, hầm chui Mai Chí Thọ PASS. Hồi quy PASS (reroute probe sửa lỗi lấy mẫu). A/B R19 → R20 không suy giảm. Điện thoại NOT TESTED.
+
+## R21.0 · Vehicle Grounding · 4.19.0 (492)
+
+[Bàn giao](HANDOFF_R21.0.md) · [APK](artifacts/HERE-R21.0-492-test.apk) · [So sánh](artifacts/R210/Compare.html) · [Video](artifacts/R210/fsd-camera-touch.mp4). Bóng tiếp xúc SUV dưới bánh/cản sau (tính một lần, 0 chi phí khung), xe thấp hơn trên màn hình khi dẫn đường 3D (0,73 → 0,765) để nhìn xa hơn, mục menu "Tự về xe · 8/15/30 s". Hồi quy PASS, menu 9 mục vừa màn hình điện thoại giả lập. A/B R20 → R21 không suy giảm FPS. Điện thoại NOT TESTED.

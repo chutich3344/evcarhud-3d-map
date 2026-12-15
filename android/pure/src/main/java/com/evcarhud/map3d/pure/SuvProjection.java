@@ -138,7 +138,7 @@ final class SuvProjection {
             }
             // Ground contact fades outside the rear tires.
             double e=Math.pow((i-128)/108.,2)+Math.pow((j-206)/47.,2);
-            double sa=j>=135&&e<1?171*(1-e)/255.:0;
+            double sa=Math.max(j>=135&&e<1?171*(1-e)/255.:0,contact(i,j));
             double ca=a/(255.*SS*SS);
             double cr=a>0?r/(double)a:0,cg=a>0?g/(double)a:0,cb=a>0?b/(double)a:0;
             // Shadow colour 0x071224 under the body (premultiplied "over").
@@ -153,6 +153,18 @@ final class SuvProjection {
             out[j*SIZE+i]=clamp(outA*255)<<24|clamp(outR/outA)<<16|clamp(outG/outA)<<8|clamp(outB/outA);
         }
         return Bitmap.createBitmap(out,SIZE,SIZE,Bitmap.Config.ARGB_8888);
+    }
+
+    /** R21 grounding: soft ground shadow under the rear half reaching past the bumper (the body ends near
+     * row 236 of 256), plus dark contact patches under the rear tyres so the SUV sits on the road. */
+    static double contact(int i,int j){
+        double soft=Math.pow((i-128)/120.,2)+Math.pow((j-232)/27.,2);
+        double a=soft<1?.6*Math.pow(1-soft,1.1):0;
+        for(int x:new int[]{56,200}){
+            double t=Math.pow((i-x)/21.,2)+Math.pow((j-238)/8.5,2);
+            if(t<1)a=Math.max(a,.86*Math.sqrt(1-t));
+        }
+        return a;
     }
 
     /** Box-blurred mask of the visible red lamps, at output resolution. */

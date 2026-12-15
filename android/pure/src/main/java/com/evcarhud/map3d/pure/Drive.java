@@ -312,6 +312,8 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
         effectsButton=button(options,"Hiệu ứng",()->{effects=!effects;preferences();});
         shadowButton=button(options,"Bóng đổ",()->{scheme.shadows=!scheme.shadows;if(ready&&!loading)scheme.shadows(map.getMapScene(),scheme.shadows);preferences();});
         ecoButton=button(options,"Tiết kiệm pin",()->{eco=!eco;preferences();});
+        returnButton=button(options,"Tự về xe",()->{returnChoice=(returnChoice+1)%FollowController.IDLE_CHOICES.length;preferences();});
+        returnChoice=Math.floorMod(getPreferences(0).getInt("returnChoice",0),FollowController.IDLE_CHOICES.length);
         eco=getPreferences(0).getBoolean("eco",false);
         sound=getPreferences(0).getBoolean("sound",true);effects=getPreferences(0).getBoolean("effects",true);
         scheme.shadows=getPreferences(0).getBoolean("shadows",false);
@@ -355,7 +357,9 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
         fitHud();
     }
     void preferences(){
-        getPreferences(0).edit().putBoolean("sound",sound).putBoolean("effects",effects).putBoolean("shadows",scheme.shadows).putBoolean("eco",eco).apply();
+        getPreferences(0).edit().putBoolean("sound",sound).putBoolean("effects",effects).putBoolean("shadows",scheme.shadows).putBoolean("eco",eco).putInt("returnChoice",returnChoice).apply();
+        controller.idleMs=FollowController.choice(returnChoice);
+        returnButton.setText("Tự về xe · "+controller.idleMs/1000+" s");
         ecoButton.setText(eco?"Tiết kiệm pin · 30 FPS":"Tiết kiệm pin · Tắt");frameRate();
         shadowButton.setText(SceneStyle.EMULATOR?"Bóng đổ · Máy ảo":scheme.shadows?"Bóng đổ · Bật":"Bóng đổ · Tắt");
         shadowButton.setEnabled(!SceneStyle.EMULATOR);shadowButton.setAlpha(SceneStyle.EMULATOR?.5f:1f);refreshMenu();
@@ -363,7 +367,8 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
         effectsButton.setText(effects?"Hiệu ứng · Bật":"Hiệu ứng · Tắt");
     }
     boolean eco;
-    TextView ecoButton;
+    int returnChoice;
+    TextView ecoButton, returnButton;
     LaneStrip laneStrip;
     /** R18 lane extension point; the shipping source never reports lanes. */
     Lanes.Source laneSource=Lanes.Source.NONE;
@@ -399,6 +404,7 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
         menuIcon(effectsButton,"effects",effects);
         menuIcon(shadowButton,"shadow",scheme.shadows&&!SceneStyle.EMULATOR);
         menuIcon(ecoButton,"eco",eco);
+        if(returnButton!=null)menuIcon(returnButton,"target",returnChoice!=0);
     }
     void menuIcon(TextView v,String glyph,boolean on){
         v.setCompoundDrawables(new Glyph(glyph,on?CYAN:0xffc3d3e5,dp(20)),null,null,null);
@@ -419,7 +425,7 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
         eta.setVisibility(moving?View.VISIBLE:View.GONE);
         bottom.getLayoutParams().width=Math.min(max,dp(moving?(sim?(wide?604:424):392):routes.isEmpty()?184:510));
         if(shortView)bottom.getLayoutParams().width=Math.min(w-dp(166),dp(wide&&sim?604:430));
-        // R18: the menu has 8 rows; on short landscape phones (411 dp) shrink rows so the last one stays visible.
+        // R18/R21: the menu has 9 rows; on short landscape phones (411 dp) shrink rows so the last one stays visible.
         int rows=Math.max(1,options.getChildCount());
         int row=Math.max(30,Math.min(44,(int)((h/getResources().getDisplayMetrics().density-64)/rows)-6));
         for(int i=0;i<options.getChildCount();i++)((TextView)options.getChildAt(i)).setMinHeight(dp(row));
@@ -1037,7 +1043,8 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
             cam.setOrientationAtTarget(new GeoOrientationUpdate(state.orientationAtTarget.bearing,three?pitch:0.));
             return;
         }
-        double y=sim||drive?(three?.73:.67):.58;
+        // R21: the car sits lower in 3D guidance so more road ahead is visible (sky stays near 25%).
+        double y=sim||drive?(three?.765:.67):.58;
         if(lastWidth!=map.getWidth()||lastHeight!=map.getHeight()||principalY!=y){
             lastWidth=map.getWidth();lastHeight=map.getHeight();principalY=y;nextSkyCheck=0;
             cam.setPrincipalPoint(new Point2D(lastWidth*.5,lastHeight*y));
