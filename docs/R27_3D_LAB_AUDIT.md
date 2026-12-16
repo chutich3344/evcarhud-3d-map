@@ -58,3 +58,27 @@ Tuyến thí điểm Nguyễn Hữu Cảnh (10.7880,106.7150) → Vũ Tông Phan
 2. **Hybrid chỉ cho vật thể neo màn hình** (xe, ghim, mũi tên gần) mà không cần bị nhà che. Đây là phạm vi R16 đã chứng minh.
 3. **Dữ liệu làn thật:** cần nguồn khác (HERE HD Live Map, gói trả phí và cần tài khoản), hoặc ghi LANE AI thật từ camera xe. Cả hai cần chủ dự án quyết định và không thuộc phạm vi Agent (không mua credits, không đăng nhập dịch vụ mới).
 4. **Renderer riêng toàn phần (bỏ HERE renderer):** cần tile vector có giấy phép render riêng. Hiện không có. Trái với kiến trúc khóa của dự án.
+
+## 6. R28–R29 bổ sung trong Lab
+
+- R28: cầu và hầm theo `Span.getStreetAttributes()` của tuyến HERE. Cầu vẽ mặt bê tông 3,6 m với vạch biên, hầm chỉ vẽ vạch cyan đứt. Không dùng altitude để nâng lớp Filament (HERE vẽ bản đồ phẳng, nâng sẽ lệch).
+- R29: nút "Giao thông" (HERE traffic flow) và viền dải tuyến tô theo jam factor thật của span HERE: cam từ 5 (chậm), đỏ từ 8 (ùn tắc/chặn), cùng ngưỡng `NavEvents.jamLabel`. Vạch tuyến luôn cyan nên không lẫn với màu traffic. Nút cự ly 70/115/180 m. Tỷ lệ trời đo bằng chiếu điểm cách 20 km trên mặt đất: 0% ở tilt 62° (mọi cự ly). App lái xe giữ 22–23% (R24).
+
+## 7. Đối chiếu tiêu chí kiểu CarView AA (không khẳng định ngang bằng)
+
+Không có ảnh tham chiếu CarView AA trong repo. Bảng dưới đây so theo tiêu chí, dựa trên ảnh VF7 trong `artifacts/R27`–`R29`.
+
+| Tiêu chí | A HERE gốc | B HERE + PBR | C Concept | Ghi chú |
+|---|---|---|---|---|
+| Mặt đường đúng bề rộng, số làn | Không (HERE vẽ theo cấp đường) | Không. Dải tuyến 3 m hiển thị | Không. Làn DEMO | BLOCKER dữ liệu VN |
+| Vạch làn, vạch qua đường, đảo | Không | Không | Tổng hợp, có nhãn | Không dùng ở chế độ GPS thật |
+| Xe 3D tỷ lệ thật, PBR | Marker cố định dp | Có (1:1 mét) | Có | Ở 115 m xe nhỏ, 70 m rõ hơn |
+| Ánh sáng, bóng | Phẳng | Mặt trời + IBL. Đã bật bóng xe nhưng không thấy rõ trên ảnh VF7 | Như B | Không có bóng lên mặt bản đồ HERE |
+| Tuyến tách khỏi màu traffic | Có | Có, viền cam/đỏ theo jam | Như B | |
+| Ngày/đêm | Có | Có | Có | |
+| Trời ≤ 25% | 0% | 0% | 0% | |
+| Nhà che tuyến/xe đúng | Đúng | **Sai** (không có depth) | **Sai** | Giới hạn kiến trúc |
+| Cử chỉ kéo, xoay, về xe | PASS | PASS (lớp Filament bám theo, 0 px) | PASS | `tools/lab.py touch` |
+| Chi phí | Thấp | CPU ~3×, Filament ~10 khung/s trên VF7 | Như B | Điện thoại NOT TESTED |
+
+Kết luận: B/C đẹp hơn A ở dải tuyến, xe và traffic trên tuyến. Kém hơn A ở việc nhà không che được lớp Filament, và chi phí cao hơn. Chưa đạt mức "3D chân thực" kiểu CarView. Thiếu dữ liệu làn/bề rộng và depth HERE.

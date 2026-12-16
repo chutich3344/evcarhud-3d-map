@@ -132,3 +132,7 @@ Mục tiêu ≥30% đạt cho RMSE vận tốc hiển thị trong Replay.java. K
 ## R28.0 · Vòng đời điểm đến + cầu/hầm từ HERE · 4.26.0 (499)
 
 [Bàn giao](HANDOFF_R28.0.md) · [APK](artifacts/HERE-R28.0-499-test.apk) · [So sánh](artifacts/R28/Compare.html). Bài thử điểm đến đi qua `select()`: ghim, 16× tới đích, Hủy. Ghim không bị HUD che (0/25 mẫu), giữ qua tính lại tuyến. Lab B/C vẽ cầu (mặt bê tông) và hầm (vạch đứt) chỉ từ `StreetAttributes` của tuyến HERE. Bề rộng/làn/dải phân cách/vạch qua đường vẫn BLOCKER dữ liệu, không làm giả. Emulator PASS, điện thoại NOT TESTED.
+
+## R29.0 · Lab 3D: traffic trên tuyến, cự ly, đối chiếu tiêu chí · 4.27.0 (500)
+
+[Bàn giao](HANDOFF_R29.0.md) · [APK](artifacts/HERE-R29.0-500-test.apk) · [10 cặp ảnh](artifacts/R29/Compare.html). Chỉ đổi Lab. Viền dải tuyến cam/đỏ theo jam factor thật của span HERE, tuyến luôn cyan. Nút Giao thông, cự ly 70/115/180 m, trời 0% (≤ 25%). Thêm bảng tiêu chí kiểu CarView AA trong audit: không khẳng định ngang bằng. Nhà không che được lớp Filament, thiếu dữ liệu làn. Replay 16× và kéo bản đồ PASS trên VF7. Điện thoại NOT TESTED.

@@ -48,6 +48,7 @@ public final class Lab3D extends Activity implements Choreographer.FrameCallback
     ReplayClock clock;String[] eventText;int[] eventIndex;
     double heading=Double.NaN;
     RoadSpans structures=new RoadSpans();
+    final List<double[]> jams=new ArrayList<>();
     // Created after the HERE SDK is initialised (GeoCoordinates is native).
     GeoCoordinates from,to;
     MapPolyline hereLine;MapMarker3D hereCar,pin;
@@ -59,17 +60,19 @@ public final class Lab3D extends Activity implements Choreographer.FrameCallback
     /** VF7 workaround (intent extra "sync"): Filament's frame skipper waited forever on GPU fences under gfxstream. */
     boolean waitGpu;
     // Stats
-    int frames,filFrames,syncSamples,skipped;double filNs,syncMax,syncSum,lastSyncMax=Double.NaN;long cpuAt;
+    int frames,filFrames,syncSamples,skipped;double filNs,syncMax,syncSum,lastSyncMax=Double.NaN,sky;long cpuAt;
     double tilt=62,range=115;
     // UI
-    TextView title,info,banner,demo,rateButton,playButton,followButton;
+    TextView title,info,banner,demo,rateButton,playButton,followButton,rangeButton,trafficButton;
+    boolean traffic;
     TextView[] modeButtons=new TextView[3];
     LinearLayout bar;
 
     @Override protected void onCreate(Bundle state){
         super.onCreate(state);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        day=!getIntent().hasExtra("night");
+        day=!getIntent().hasExtra("night");traffic=getIntent().hasExtra("traffic");
+        String rangeExtra=getIntent().getStringExtra("range");if(rangeExtra!=null)range=Double.parseDouble(rangeExtra);
         String m=getIntent().getStringExtra("mode");if(m!=null&&m.length()==1&&"ABC".contains(m))mode=m.charAt(0);
         if(!filamentLoaded){Filament.init();Gltfio.init();filamentLoaded=true;}
         if(SDKNativeEngine.getSharedInstance()==null){
@@ -109,11 +112,18 @@ public final class Lab3D extends Activity implements Choreographer.FrameCallback
         ready=false;
         map.getMapScene().loadScene(day?MapScheme.NORMAL_DAY:MapScheme.NORMAL_NIGHT,e->{
             if(e!=null){info.setText("Lỗi tải bản đồ HERE");return;}
-            map.getMapScene().enableFeatures(Collections.singletonMap(MapFeatures.EXTRUDED_BUILDINGS,MapFeatureModes.EXTRUDED_BUILDINGS_ALL));
+            features();
             ready=true;principal();lights();
             if(pts==null)route();
             Choreographer.getInstance().removeFrameCallback(this);Choreographer.getInstance().postFrameCallback(this);
         });
+    }
+    void features(){
+        Map<String,String> f=new HashMap<>();
+        f.put(MapFeatures.EXTRUDED_BUILDINGS,MapFeatureModes.EXTRUDED_BUILDINGS_ALL);
+        if(traffic)f.put(MapFeatures.TRAFFIC_FLOW,MapFeatureModes.TRAFFIC_FLOW_WITH_FREE_FLOW);
+        else map.getMapScene().disableFeatures(Collections.singletonList(MapFeatures.TRAFFIC_FLOW));
+        map.getMapScene().enableFeatures(f);
     }
     // ---------------- UI ----------------
     int dp(double v){return (int)Math.round(v*getResources().getDisplayMetrics().density);}
@@ -143,6 +153,8 @@ public final class Lab3D extends Activity implements Choreographer.FrameCallback
         playButton=button(bar,"⏸",()->{if(clock==null)return;if(clock.arrived()){clock.seek(0);clock.arrived=false;}clock.paused=!clock.paused;refresh();});
         rateButton=button(bar,"1×",()->{if(clock!=null){clock.nextRate();refresh();}});
         button(bar,"Ngày/Đêm",()->{day=!day;load();});
+        rangeButton=button(bar,"115 m",()->{range=range<100?115:range<150?180:70;follow=true;refresh();});
+        trafficButton=button(bar,"Giao thông",()->{traffic=!traffic;features();refresh();});
         followButton=button(bar,"Về xe",()->{follow=true;refresh();});
         FrameLayout.LayoutParams bp=new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,ViewGroup.LayoutParams.WRAP_CONTENT,Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);bp.bottomMargin=dp(14);
         root.addView(bar,bp);
@@ -154,6 +166,8 @@ public final class Lab3D extends Activity implements Choreographer.FrameCallback
         demo.setVisibility(mode=='C'?View.VISIBLE:View.GONE);
         if(clock!=null){rateButton.setText(clock.rate()+"×");playButton.setText(clock.paused||clock.arrived()?"▶":"⏸");}
         bg(followButton,follow?0xff1d2d44:0xff205fea,14);
+        bg(trafficButton,traffic?0xff0e7490:0xff1d2d44,14);
+        rangeButton.setText(Math.round(range)+" m");
     }
     @Override public boolean dispatchTouchEvent(MotionEvent e){
         if(e.getActionMasked()==MotionEvent.ACTION_DOWN){
@@ -200,8 +214,11 @@ public final class Lab3D extends Activity implements Choreographer.FrameCallback
         RoadSpans found=new RoadSpans();int base=0;
         for(Section s:r.getSections()){
             for(Span span:s.getSpans()){
-                var flags=span.getStreetAttributes();if(flags==null)continue;
                 double at=cum[Math.min(pts.size()-1,base+span.getSectionPolylineOffset())];
+                // R29: live HERE traffic on the route (jam factor), same thresholds as NavEvents.
+                var dyn=span.getDynamicSpeedInfo();double jam=dyn==null?0:dyn.calculateJamFactor();
+                if(NavEvents.jamLabel(jam)!=null)jams.add(new double[]{at,at+span.getLengthInMeters(),jam});
+                var flags=span.getStreetAttributes();if(flags==null)continue;
                 if(flags.contains(StreetAttributes.TUNNEL))found.add(RoadSpans.Kind.TUNNEL,at,span.getLengthInMeters());
                 if(flags.contains(StreetAttributes.BRIDGE))found.add(RoadSpans.Kind.BRIDGE,at,span.getLengthInMeters());
             }
@@ -211,6 +228,7 @@ public final class Lab3D extends Activity implements Choreographer.FrameCallback
         StringBuilder st=new StringBuilder();
         for(double[] b:structures.bridges)st.append(String.format(Locale.US," bridge=%.0f-%.0f",b[0],b[1]));
         for(double[] b:structures.tunnels)st.append(String.format(Locale.US," tunnel=%.0f-%.0f",b[0],b[1]));
+        for(double[] j:jams)st.append(String.format(Locale.US," jam=%.0f-%.0f/%.1f",j[0],j[1],j[2]));
         Log.i(TAG,"structures"+st);
         double[] o=new double[off.size()];for(int i=0;i<o.length;i++)o[i]=off.get(i);
         clock=new ReplayClock(total,o);
@@ -339,6 +357,10 @@ public final class Lab3D extends Activity implements Choreographer.FrameCallback
             at=Math.max(at,c[1]);
         }
         if(at<total){strip(band,0,3.0,.06,at,total);strip(line,0,1.1,.14,at,total);}
+        // Congestion edges (orange slow, red jam/blocked) beside the cyan line: traffic stays readable, the route stays cyan.
+        Glb.Strip slow=new Glb.Strip(),jam=new Glb.Strip();
+        for(double[] j:jams){Glb.Strip t=j[2]>=8?jam:slow;strip(t,-1.2,.5,.16,j[0],j[1]);strip(t,1.2,.5,.16,j[0],j[1]);}
+        slow.addTo(g,g.material(.95,.45,.02,0,.5,.35,.12,0));jam.addTo(g,g.material(.85,.05,.05,0,.5,.35,.0,0));
         band.addTo(g,asphalt);deck.addTo(g,concrete);edge.addTo(g,g.material(.75,.76,.78,0,.5,0,0,0));line.addTo(g,cyan);
         road=asset(g.build(),false);
         Glb l=new Glb();
@@ -419,9 +441,9 @@ public final class Lab3D extends Activity implements Choreographer.FrameCallback
         if(statAt==0){statAt=now;cpuAt=cpu();}
         else if(now-statAt>3_000_000_000L){
             long c=cpu();
-            Log.i(TAG,String.format(Locale.US,"stat mode=%c rate=%d uiFps=%.1f filamentFrames=%d skipped=%d filamentMainMs=%.2f cpuPct=%.1f pssKB=%d syncMaxPx=%.1f syncMeanPx=%.2f samples=%d follow=%s progressM=%.0f",
+            Log.i(TAG,String.format(Locale.US,"stat mode=%c rate=%d uiFps=%.1f filamentFrames=%d skipped=%d filamentMainMs=%.2f cpuPct=%.1f pssKB=%d syncMaxPx=%.1f syncMeanPx=%.2f samples=%d follow=%s progressM=%.0f skyPct=%.1f rangeM=%.0f",
                 mode,clock.rate(),frames*1e9/(now-statAt),filFrames,skipped,filFrames==0?0:filNs/filFrames/1e6,(c-cpuAt)*1e9/(now-statAt)/10.,Debug.getPss(),
-                syncMax,syncSamples==0?0:syncSum/syncSamples,syncSamples,follow,clock.progress()));
+                syncMax,syncSamples==0?0:syncSum/syncSamples,syncSamples,follow,clock.progress(),sky*100,map.getCamera().getState().distanceToTargetInMeters));
             lastSyncMax=syncMax;
             statAt=now;cpuAt=c;frames=filFrames=syncSamples=skipped=0;filNs=syncMax=syncSum=0;
             info.setText(String.format(Locale.US,"%.1f/%.1f km · %d× · sai lệch camera ≤ %.1f px",clock.progress()/1000,total/1000,clock.rate(),lastSyncMax));
@@ -453,6 +475,11 @@ public final class Lab3D extends Activity implements Choreographer.FrameCallback
                 sb.append(String.format(Locale.US," | fwd%.0f here=%s ours=%s",fwd,hq==null?"-":Math.round(hq.x)+","+Math.round(hq.y),oq==null?"-":Math.round(oq[0])+","+Math.round(oq[1])));
             }
             Log.i(TAG,sb.toString());
+        }
+        {
+            double far2=20000,hx=sync.cx+Math.sin(br)*far2,hz=sync.cz-Math.cos(br)*far2;
+            double[] hp=sync.project(hx,0,hz);
+            sky=hp==null?0:Math.max(0,Math.min(1,hp[1]/h));
         }
         // Every 10th frame: compare our projection with HERE's for route vertices ahead (on screen only).
         if(frames%10==0){

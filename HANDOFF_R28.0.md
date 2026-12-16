@@ -21,7 +21,7 @@ Bề rộng đường thật, số làn, dải phân cách, vạch qua đường
 
 | Hạng mục | Kết quả |
 |---|---|
-| `dest` qua select(), 16×, HUD 0/25, đến đích, hủy | PASS 11/11 |
+| `dest` qua select(), 16×, HUD 0/25, đến đích, hủy | PASS 10/10 |
 | `reroute` + giữ ghim | PASS 6/6 |
 | Lab cầu/hầm từ span HERE (2 tuyến) | PASS, log `structures bridge=1988-3018`, `tunnel=2577-2731` |
 | Cặp ảnh R27 → R28 Lab B/C (4 cảnh × 2 chế độ) | 8 cặp |

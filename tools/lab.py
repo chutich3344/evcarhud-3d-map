@@ -23,8 +23,37 @@ def log():
     return adb('logcat', '-d', '-s', 'EVLab:*', 'AndroidRuntime:E', timeout=60).decode('utf8', 'replace')
 
 
-def shot(path):
-    path.write_bytes(adb('exec-out', 'screencap', '-p', timeout=60))
+def blank(path):
+    """VF7 sometimes returns a flat grey frame (mean ~51) while the GPU is stalled."""
+    from PIL import Image
+    im = Image.open(path).convert('L').resize((64, 40))
+    lo, hi = im.getextrema()
+    return hi - lo < 40 or abs(sum(im.getdata()) / 2560 - 51.3) < 1
+
+
+def shot(path, tries=4):
+    for i in range(tries):
+        path.write_bytes(adb('exec-out', 'screencap', '-p', timeout=60))
+        if not blank(path):
+            return True
+        time.sleep(4)
+    print('blank screenshot', path.name)
+    return False
+
+
+def scenes(apkdir, out, prefix, specs, modes='BC'):
+    """specs: name|extra args (space separated). Installs apkdir/app.apk, captures each mode per scene."""
+    out.mkdir(parents=True, exist_ok=True)
+    if apkdir != '-':
+        adb('install', '-r', '-d', '-g', str(Path(apkdir) / 'app.apk'), timeout=300)
+    for spec in specs:
+        name, extra = spec.split('|')
+        start(modes[0], '--es', 'sync', 'yes', '--es', 'paused', 'yes', *extra.split())
+        time.sleep(12)
+        for m in modes:
+            adb('shell', 'am', 'start', '-n', ACT, '--es', 'mode', m, '--es', 'paused', 'yes')
+            time.sleep(6)
+            shot(out / f'{prefix}-{m}-{name}.png')
 
 
 def layer():
@@ -141,6 +170,9 @@ if __name__ == '__main__':
         shots(out)
     elif cmd == 'perf':
         perf(out, float(sys.argv[3]) if len(sys.argv) > 3 else 24)
+    elif cmd == 'scenes':
+        # python tools/lab.py scenes <out> <apkdir|-> <prefix> <modes> "name|--es seek 1600 ..." ...
+        scenes(sys.argv[3], out, sys.argv[4], sys.argv[6:], sys.argv[5])
     elif cmd == 'touch':
         sys.exit(0 if touch(out) else 1)
     elif cmd == 'replay':
