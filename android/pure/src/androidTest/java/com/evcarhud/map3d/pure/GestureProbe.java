@@ -320,7 +320,30 @@ public final class GestureProbe extends Instrumentation {
         runOnMainSync(()->{app.clear();var e=app.getPreferences(0).edit();if(history[0]==null)e.remove("Lịch sử");else e.putString("Lịch sử",history[0]);e.commit();});
     }
 
-    boolean abcRun,offlineRun;
+    boolean abcRun,offlineRun,viewRun;
+    /** R33: guidance camera at fixed route positions with live sky tuning: pitch, horizon (sky share) and a
+     *  screenshot per stop; tools/probe.py counts visible cyan route pixels (buildings hide less = more pixels). */
+    void view() throws Exception {
+        runOnMainSync(()->app.saved("Lịch sử",false));
+        waitFor(()->app.points!=null&&!app.routes.isEmpty(),"recent destination route");
+        SystemClock.sleep(1500);
+        runOnMainSync(()->app.simulate());
+        double[] len={0};runOnMainSync(()->len[0]=app.total);
+        int k=0;
+        for(double f:new double[]{.2,.5,.8}){
+            final double d=len[0]*f;final int n=++k;
+            runOnMainSync(()->{if(app.paused)app.simulate();app.replay.seek(d);});
+            SystemClock.sleep(1200);
+            runOnMainSync(()->{if(!app.paused)app.simulate();});
+            SystemClock.sleep(7000);
+            runOnMainSync(()->{
+                Log.i("EVProbe",String.format(java.util.Locale.US,"view stop=%d progressM=%.0f pitch=%.1f skyPct=%.1f range=%.0f",n,app.progress,app.pitch,app.horizon*100,app.map.getCamera().getState().distanceToTargetInMeters));
+                check(app.horizon<=.25+.02,"sky at most 25% at stop "+n+" ("+Math.round(app.horizon*1000)/10.+"%)");
+            });
+            shot("view-"+n);
+        }
+        runOnMainSync(()->app.clear());
+    }
     void radios(boolean on){
         for(String svc:new String[]{"wifi","data"}){
             try{getUiAutomation().executeShellCommand("svc "+svc+(on?" enable":" disable")).close();}catch(Exception e){Log.w("EVProbe","svc "+e);}
@@ -562,7 +585,7 @@ public final class GestureProbe extends Instrumentation {
     long down;
     boolean ok;
     double beforeRange, beforeBearing, beforeProgress;
-    @Override public void onCreate(Bundle args) { super.onCreate(args); resilience=args!=null&&args.containsKey("resilience"); expectedOrigin=args==null?null:args.getString("origin"); comparison=args!=null&&args.containsKey("compare"); shadows=args!=null&&args.containsKey("shadows"); eco=args!=null&&args.containsKey("eco"); eventRun=args!=null&&args.containsKey("events"); rerouteMode=args!=null&&args.containsKey("reroute"); structureRun=args!=null&&args.containsKey("structures"); if(structureRun&&args.getString("structures").contains(","))structureDest=args.getString("structures"); replayMode=args!=null&&args.containsKey("replay");if(replayMode)replayRate=Integer.parseInt(args.getString("replay"));if(args!=null&&args.getString("replaydest")!=null)replayDest=args.getString("replaydest");destRun=args!=null&&args.containsKey("dest");if(destRun&&args.getString("dest").contains(","))destTarget=args.getString("dest");routingRun=args!=null&&args.containsKey("routing");if(routingRun&&args.getString("routing").contains(","))routingDest=args.getString("routing");expectSnap=args!=null&&"yes".equals(args.getString("snap"));abcRun=args!=null&&args.containsKey("abc");offlineRun=args!=null&&args.containsKey("offline");soakMinutes=args!=null&&args.containsKey("soak")?Double.parseDouble(args.getString("soak")):0; start(); }
+    @Override public void onCreate(Bundle args) { super.onCreate(args); resilience=args!=null&&args.containsKey("resilience"); expectedOrigin=args==null?null:args.getString("origin"); comparison=args!=null&&args.containsKey("compare"); shadows=args!=null&&args.containsKey("shadows"); eco=args!=null&&args.containsKey("eco"); eventRun=args!=null&&args.containsKey("events"); rerouteMode=args!=null&&args.containsKey("reroute"); structureRun=args!=null&&args.containsKey("structures"); if(structureRun&&args.getString("structures").contains(","))structureDest=args.getString("structures"); replayMode=args!=null&&args.containsKey("replay");if(replayMode)replayRate=Integer.parseInt(args.getString("replay"));if(args!=null&&args.getString("replaydest")!=null)replayDest=args.getString("replaydest");destRun=args!=null&&args.containsKey("dest");if(destRun&&args.getString("dest").contains(","))destTarget=args.getString("dest");routingRun=args!=null&&args.containsKey("routing");if(routingRun&&args.getString("routing").contains(","))routingDest=args.getString("routing");expectSnap=args!=null&&"yes".equals(args.getString("snap"));abcRun=args!=null&&args.containsKey("abc");offlineRun=args!=null&&args.containsKey("offline");viewRun=args!=null&&args.containsKey("view");soakMinutes=args!=null&&args.containsKey("soak")?Double.parseDouble(args.getString("soak")):0; start(); }
     double soakMinutes;
     boolean rerouteMode;
     String expectedOrigin;
@@ -630,6 +653,7 @@ public final class GestureProbe extends Instrumentation {
             if(routingRun){routing();summary.putString("result",ok?"PASS":"FAIL");finish(ok?-1:0,summary);return;}
             if(structureRun){structures();summary.putString("result",ok?"PASS":"FAIL");finish(ok?-1:0,summary);return;}
             if(offlineRun){try{offlineMap();}finally{radios(true);runOnMainSync(()->app.setCacheOnly(false));}summary.putString("result",ok?"PASS":"FAIL");finish(ok?-1:0,summary);return;}
+            if(viewRun){view();summary.putString("result",ok?"PASS":"FAIL");finish(ok?-1:0,summary);return;}
             if(abcRun){abc();summary.putString("result",ok?"PASS":"FAIL");finish(ok?-1:0,summary);return;}
             if(eventRun){events();summary.putString("result",ok?"PASS":"FAIL");finish(ok?-1:0,summary);return;}
             runOnMainSync(()->app.saved("Lịch sử",false));

@@ -154,3 +154,13 @@ Mục tiêu ≥30% đạt cho RMSE vận tốc hiển thị trong Replay.java. K
 - chip trạng thái OFFLINE/Mất mạng (không giả traffic).
 
 Tải vùng/tỉnh, tìm kiếm/định tuyến offline, vạch/làn/giao lộ: BLOCKER với HERE Explore 4.28.2 (không có lớp API), không mua credits. Probe `offline` mới PASS (cả ngắt mạng thật và xóa khi mở lại), abc/touch/events PASS trên VF7. Điện thoại NOT TESTED.
+
+## R33.0 · Mũi tên, nhà che đường, trời, xe theo mét · 4.31.0 (504)
+
+[Bàn giao](HANDOFF_R33.0.md) · [APK](artifacts/HERE-R33.0-504-test.apk) · [Cảnh cố định](artifacts/R33/Compare.html) · [Camera + mũi tên](artifacts/R33/View.html).
+- Mũi tên rẽ HERE hẹp hơn ~35%.
+- Mục tiêu trời khi dẫn đường 22% → 18%: đo được 23% → 18,8%, điểm ảnh tuyến thấy được +3,5–8,8%.
+- Menu "Cỡ xe · theo mét" (bề rộng VF7 1,89 m).
+- FPS 39,55 → 39,91. events/touch/unit PASS. Probe `view` mới.
+
+Offline search/routing: BLOCKER Explore. Điện thoại NOT TESTED.

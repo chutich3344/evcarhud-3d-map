@@ -126,7 +126,7 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
         var p1=map.geoToViewCoordinates(new GeoCoordinates(pos.latitude+d*Math.cos(a),pos.longitude+d*Math.sin(a)/Math.cos(Math.toRadians(pos.latitude))));
         if(p0==null||p1==null)return "";
         double perMetre=Math.hypot(p1.x-p0.x,p1.y-p0.y),car=rear.getWidth()*rear.getScaleX()*bodyFraction;
-        return String.format(Locale.US," carPx=%.0f pxPerM=%.1f oversize=%.2f size=%.2f",car,perMetre,Track.oversize(car,perMetre),Track.carSize(sizeChoice));
+        return String.format(Locale.US," carPx=%.0f pxPerM=%.1f oversize=%.2f size=%s",car,perMetre,Track.oversize(car,perMetre),metricCar()?"metric":String.valueOf(Track.carSize(sizeChoice)));
     }
     boolean rearVisible;
 
@@ -338,11 +338,11 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
         shadowButton=button(options,"Bóng đổ",()->{scheme.shadows=!scheme.shadows;if(ready&&!loading)scheme.shadows(map.getMapScene(),scheme.shadows);preferences();});
         ecoButton=button(options,"Tiết kiệm pin",()->{eco=!eco;preferences();});
         returnButton=button(options,"Tự về xe",()->{returnChoice=(returnChoice+1)%FollowController.IDLE_CHOICES.length;preferences();});
-        sizeButton=button(options,"Cỡ xe",()->{sizeChoice=(sizeChoice+1)%Track.CAR_SIZES.length;lastScale=-1;preferences();camera();});
+        sizeButton=button(options,"Cỡ xe",()->{sizeChoice=(sizeChoice+1)%(Track.CAR_SIZES.length+1);lastScale=-1;preferences();camera();});
         labButton=button(options,"So sánh 3D · A/B/C",this::openLab);
         offlineButton=button(options,"Bản đồ offline",this::offlinePanel);
         returnChoice=Math.floorMod(getPreferences(0).getInt("returnChoice",0),FollowController.IDLE_CHOICES.length);
-        sizeChoice=Math.floorMod(getPreferences(0).getInt("carSize",0),Track.CAR_SIZES.length);
+        sizeChoice=Math.floorMod(getPreferences(0).getInt("carSize",0),Track.CAR_SIZES.length+1);
         eco=getPreferences(0).getBoolean("eco",false);
         sound=getPreferences(0).getBoolean("sound",true);effects=getPreferences(0).getBoolean("effects",true);
         scheme.shadows=getPreferences(0).getBoolean("shadows",false);
@@ -397,7 +397,7 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
     }
     void preferences(){
         getPreferences(0).edit().putBoolean("sound",sound).putBoolean("effects",effects).putBoolean("shadows",scheme.shadows).putBoolean("eco",eco).putInt("returnChoice",returnChoice).putInt("carSize",sizeChoice).apply();
-        sizeButton.setText("Cỡ xe · "+Math.round(Track.carSize(sizeChoice)*100)+"%");
+        sizeButton.setText(metricCar()?"Cỡ xe · theo mét":"Cỡ xe · "+Math.round(Track.carSize(sizeChoice)*100)+"%");
         controller.idleMs=FollowController.choice(returnChoice);
         returnButton.setText("Tự về xe · "+controller.idleMs/1000+" s");
         frameRate();
@@ -408,6 +408,16 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
     }
     boolean eco;
     int returnChoice, sizeChoice;
+    /** R33: "theo mét" draws the car at the real VF7 width (1.89 m) at the camera target. */
+    boolean metricCar(){return sizeChoice==Track.CAR_SIZES.length;}
+    /** Pixels per metre sideways at the camera target (no foreshortening), NaN if unknown. */
+    double pxPerMetre(){
+        if(pos==null)return Double.NaN;
+        double a=Math.toRadians(heading+90),d=1./111320;
+        var p0=map.geoToViewCoordinates(pos);
+        var p1=map.geoToViewCoordinates(new GeoCoordinates(pos.latitude+d*Math.cos(a),pos.longitude+d*Math.sin(a)/Math.cos(Math.toRadians(pos.latitude))));
+        return p0==null||p1==null?Double.NaN:Math.hypot(p1.x-p0.x,p1.y-p0.y);
+    }
     TextView ecoButton, returnButton, sizeButton, labButton, offlineButton, netChip;
     /** R32: HERE Explore 4.28.2 has no MapDownloader/offline search/offline routing (docs/R31_LANE_OFFLINE_AUDIT.md).
      *  What it has: an online tile cache and SDKNativeEngine.setOfflineMode (render from cache only). */
@@ -1113,13 +1123,14 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
         int steps=Math.max(2,(int)Math.ceil((to-from)/4));
         for(int k=0;k<=steps;k++)geo.add(along(from+(to-from)*k/steps));
         try{
-            arrow=new MapArrow(new com.here.sdk.core.GeoPolyline(geo),dp(18),com.here.sdk.core.Color.valueOf(day?0xff073e66:0xfff4fbff));
+            // R33: about 35% narrower than R17-R32 (owner feedback: arrow too big).
+            arrow=new MapArrow(new com.here.sdk.core.GeoPolyline(geo),dp(12),com.here.sdk.core.Color.valueOf(day?0xff073e66:0xfff4fbff));
             // Keep some asphalt visible around the turn even at close guidance zoom.
             Map<MapMeasure,Double> width=new HashMap<>();
-            width.put(new MapMeasure(MapMeasure.Kind.ZOOM_LEVEL,13),(double)dp(6));
-            width.put(new MapMeasure(MapMeasure.Kind.ZOOM_LEVEL,16),(double)dp(12));
-            width.put(new MapMeasure(MapMeasure.Kind.ZOOM_LEVEL,18),(double)dp(22));
-            width.put(new MapMeasure(MapMeasure.Kind.ZOOM_LEVEL,20),(double)dp(34));
+            width.put(new MapMeasure(MapMeasure.Kind.ZOOM_LEVEL,13),(double)dp(4));
+            width.put(new MapMeasure(MapMeasure.Kind.ZOOM_LEVEL,16),(double)dp(8));
+            width.put(new MapMeasure(MapMeasure.Kind.ZOOM_LEVEL,18),(double)dp(14));
+            width.put(new MapMeasure(MapMeasure.Kind.ZOOM_LEVEL,20),(double)dp(22));
             arrow.setMeasureDependentTailWidth(width);
             arrow.setProgressColor(com.here.sdk.core.Color.valueOf(CYAN));
             arrow.setProgress(Math.max(0,Math.min(1,(guidance-from)/(to-from))));
@@ -1331,6 +1342,13 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
     void sizeVehicle(double range){
         // HERE setScale replaces the initial 10 dp model scale.
         double scale=10*Track.suvScale(range)*Track.carSize(sizeChoice);
+        if(metricCar()){
+            // Rear sprite width (px) = rear.getWidth()*scale/13.5*bodyFraction; solve for a 1.89 m wide car.
+            double ppm=pxPerMetre();
+            if(Double.isFinite(ppm)&&ppm>0&&rear.getWidth()>0&&Double.isFinite(bodyFraction))
+                scale=Math.max(1.5,Math.min(40,13.5*1.89*ppm/(rear.getWidth()*bodyFraction)));
+            else scale=10*Track.suvScale(range)*Track.carSize(0);
+        }
         if(vehicle!=null&&Math.abs(lastScale-scale)>.1){
             vehicle.setScale(scale);lastScale=scale;
             rear.setScaleX((float)(scale/13.5));rear.setScaleY((float)(scale/13.5));
@@ -1350,12 +1368,14 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
         horizon=far.y/map.getHeight();
         double before=pitch;
         // R24: road-focused guidance camera, sky about 22% (owner: at most ~25%).
-        double goal=sim||drive?.22:.12;
+        // R33: 18%: a flatter camera looks down between buildings, so facades hide less of the road ahead.
+        double goal=sim||drive?SKY_GOAL:.12;
         if(Math.abs(horizon-goal)>.014)
             pitch=Math.max(58,Math.min(80,pitch+Math.max(-.65,Math.min(.65,(goal-horizon)*10))));
         if(pitch==before)nextSkyCheck=now+2500;
         return before!=pitch;
     }
+    static final double SKY_GOAL=.18;
     ReplayClock replay;
     long simBase;
     /** Junction maneuvers crossed by the replay clock and the turn alerts shown, in order (R30 probe). */

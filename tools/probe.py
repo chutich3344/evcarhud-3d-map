@@ -131,6 +131,7 @@ def runprobe(mode, out, prefix):
                    *(['-e', 'dest', os.environ.get('DEST', 'yes')] if mode == 'dest' else []),
                    *(['-e', 'abc', 'yes'] if mode == 'abc' else []),
                    *(['-e', 'offline', 'yes'] if mode == 'offline' else []),
+                   *(['-e', 'view', 'yes'] if mode == 'view' else []),
                    *(['-e', 'replay', os.environ.get('RATE', '16'), *(['-e', 'replaydest', os.environ['REPLAY_DEST']] if os.environ.get('REPLAY_DEST') else [])] if mode == 'replay' else []),
                    *(['-e', 'soak', os.environ.get('SOAK_MIN', '10')] if mode == 'soak' else []),
                    *(['-e', 'routing', os.environ.get('ROUTE_DEST', 'yes'), '-e', 'snap', os.environ.get('SNAP', 'no'),
@@ -148,7 +149,7 @@ def runprobe(mode, out, prefix):
     # R30: on a slow emulator these runs reach their saved-destination route after the seeded fixes are
     # stale (> 5 s), and Drive refuses to route without a fresh fix. Keep the same static fix alive until the
     # end. Modes that move the fix themselves (reroute, gps, resilience, routing) are excluded.
-    if mode in ('compare', 'events', 'touch', 'dest', 'replay', 'structures', 'soak', 'abc', 'offline'):
+    if mode in ('compare', 'events', 'touch', 'dest', 'replay', 'structures', 'soak', 'abc', 'offline', 'view'):
         import threading
         def keep():
             while runner.poll() is None:
@@ -216,14 +217,14 @@ def runprobe(mode, out, prefix):
                 except (RuntimeError, StopIteration, sp.SubprocessError) as exc:
                     print(name, 'unavailable', type(exc).__name__, flush=True)
     else:
-        data = runner.communicate(timeout=600 if mode in ('structures', 'dest', 'replay', 'abc', 'offline') else 120)[0]
+        data = runner.communicate(timeout=600 if mode in ('structures', 'dest', 'replay', 'abc', 'offline', 'view') else 120)[0]
     r = data.decode('utf8', 'replace')
     print(r[-250:])
     lines = dump()
     (out / (prefix + '.log')).write_text(lines, encoding='utf8')
     print('\n'.join(x for x in lines.splitlines() if 'EVProbe' in x or 'camera return' in x or 'FATAL EXCEPTION' in x)[-2500:])
-    if mode in ('events', 'reroute', 'structures', 'routing', 'resilience', 'dest', 'replay', 'abc', 'offline'):
-        for name in ['pulse', 'pulse2', 'congestion', 'arrow', 'arrow2', 'arrive', 'lanes', 'reroute', 'rerouted', 'structure', 'structure-in', 'tunnel', 'tunnel-in', 'route-offgraph', 'route-ongraph', 'offline', 'recovered', 'dest-preview', 'dest-nav3d', 'dest-near2d', 'dest-near3d', 'dest-arrived', 'dest-cleared', 'replay-arrived', 'abc-drive-route', 'abc-menu', 'abc-A', 'abc-B', 'abc-C', 'abc-back', 'offline-panel', 'offline-cacheonly', 'offline-network']:
+    if mode in ('events', 'reroute', 'structures', 'routing', 'resilience', 'dest', 'replay', 'abc', 'offline', 'view'):
+        for name in ['pulse', 'pulse2', 'congestion', 'arrow', 'arrow2', 'arrive', 'lanes', 'reroute', 'rerouted', 'structure', 'structure-in', 'tunnel', 'tunnel-in', 'route-offgraph', 'route-ongraph', 'offline', 'recovered', 'dest-preview', 'dest-nav3d', 'dest-near2d', 'dest-near3d', 'dest-arrived', 'dest-cleared', 'replay-arrived', 'abc-drive-route', 'abc-menu', 'abc-A', 'abc-B', 'abc-C', 'abc-back', 'offline-panel', 'offline-cacheonly', 'offline-network', 'view-1', 'view-2', 'view-3']:
             data = adb('exec-out', 'run-as', PKG, 'cat', 'files/compare-' + name + '.png')
             if data.startswith(b'\x89PNG'):
                 (out / (prefix + '-' + name + '.png')).write_bytes(data)
@@ -232,6 +233,17 @@ def runprobe(mode, out, prefix):
             data = adb('exec-out', 'run-as', PKG, 'cat', 'files/compare-' + name + '.png')
             assert data.startswith(b'\x89PNG'), name
             (out / (prefix + '-' + name + '.png')).write_bytes(data)
+    if mode == 'view':
+        from PIL import Image
+        for n in (1, 2, 3):
+            f = out / f'{prefix}-view-{n}.png'
+            if f.exists():
+                im = Image.open(f).convert('RGB')
+                w, h = im.size
+                # Cyan route/arrow fill (CYAN 0x00c8ff family), map area only (skip top panel and bottom dock).
+                px = im.crop((0, int(h * .12), w, int(h * .80))).getdata()
+                cyan = sum(1 for r, g, b in px if r < 90 and 150 < g < 235 and b > 200)
+                print(f'view stop={n} cyanPx={cyan}')
     if mode == 'offline':
         # R32: the cache clear requested in the panel runs at the next start, before the HERE engine opens it.
         for service in ('wifi', 'data'):

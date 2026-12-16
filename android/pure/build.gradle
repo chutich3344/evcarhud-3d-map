@@ -12,8 +12,8 @@ android {
         minSdk 24
         targetSdk 34
         testInstrumentationRunner "com.evcarhud.map3d.pure.GestureProbe"
-        versionCode 503
-        versionName "4.30.0"
+        versionCode 504
+        versionName "4.31.0"
         [HERE_ACCESS_KEY_ID:props.HERE_ACCESS_KEY_ID,HERE_ACCESS_KEY_SECRET:props.HERE_ACCESS_KEY_SECRET,HERE_WEB:rest.group(1)].each { k,v ->
             if (!v) throw new GradleException("Missing HERE configuration")
             buildConfigField 'String',k,groovy.json.JsonOutput.toJson(v)
