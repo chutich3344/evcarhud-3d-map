@@ -337,6 +337,7 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
         ecoButton=button(options,"Tiết kiệm pin",()->{eco=!eco;preferences();});
         returnButton=button(options,"Tự về xe",()->{returnChoice=(returnChoice+1)%FollowController.IDLE_CHOICES.length;preferences();});
         sizeButton=button(options,"Cỡ xe",()->{sizeChoice=(sizeChoice+1)%Track.CAR_SIZES.length;lastScale=-1;preferences();camera();});
+        labButton=button(options,"So sánh 3D · A/B/C",this::openLab);
         returnChoice=Math.floorMod(getPreferences(0).getInt("returnChoice",0),FollowController.IDLE_CHOICES.length);
         sizeChoice=Math.floorMod(getPreferences(0).getInt("carSize",0),Track.CAR_SIZES.length);
         eco=getPreferences(0).getBoolean("eco",false);
@@ -401,7 +402,30 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
     }
     boolean eco;
     int returnChoice, sizeChoice;
-    TextView ecoButton, returnButton, sizeButton;
+    TextView ecoButton, returnButton, sizeButton, labButton;
+    /** R31: A/B/C comparison opened from the main menu, in this task (Back returns here). Same HERE route
+     *  (current route if one is set, else the pilot Nguyen Huu Canh -> Vu Tong Phan), same replay position and
+     *  camera range. The Lab is simulation-only: C is a labelled DEMO and never drives real guidance. */
+    void openLab(){
+        options.setVisibility(View.GONE);
+        android.content.Intent i=new android.content.Intent(this,Lab3D.class);
+        i.putExtra("fromDrive","yes");
+        if(destination!=null&&points!=null&&!points.isEmpty()){
+            GeoCoordinates a=points.get(0);
+            i.putExtra("from",a.latitude+","+a.longitude);i.putExtra("to",destination.latitude+","+destination.longitude);
+            i.putExtra("routeName",TextUtils.isEmpty(query.getText())?"Tuyến đang chọn":query.getText().toString());
+            if(selected<routes.size()){Lab3D.shared=routes.get(selected);i.putExtra("sharedRoute","yes");}
+            if((sim||drive)&&progress>0)i.putExtra("seek",String.valueOf(Math.round(progress)));
+            if(sim)i.putExtra("rate",String.valueOf(rate));
+        }
+        if(map!=null){double r=map.getCamera().getState().distanceToTargetInMeters;if(r>=40&&r<=400)i.putExtra("range",String.valueOf(Math.round(r)));}
+        if(!day)i.putExtra("night","yes");
+        if(traffic)i.putExtra("traffic","yes");
+        i.putExtra("mode",getPreferences(0).getString("labMode","A"));
+        if(sim&&!paused){paused=true;simButton.setText("▶ Tiếp");}
+        Log.i("EVPure","lab open route="+(destination!=null&&points!=null)+" seek="+i.getStringExtra("seek"));
+        startActivity(i);
+    }
     LaneStrip laneStrip;
     /** R18 lane extension point; the shipping source never reports lanes. */
     Lanes.Source laneSource=Lanes.Source.NONE;
@@ -457,6 +481,7 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
         menuIcon(ecoButton,"eco",eco);
         if(returnButton!=null)menuIcon(returnButton,"target",returnChoice!=0);
         if(sizeButton!=null)menuIcon(sizeButton,"car",sizeChoice!=2);
+        if(labButton!=null)menuIcon(labButton,"view3d",false);
     }
     void menuIcon(TextView v,String glyph,boolean on){
         v.setCompoundDrawables(new Glyph(glyph,on?CYAN:0xffc3d3e5,dp(20)),null,null,null);

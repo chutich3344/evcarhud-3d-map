@@ -37,6 +37,8 @@ import java.util.*;
 public final class Lab3D extends Activity implements Choreographer.FrameCallback {
     static final String TAG="EVLab";
     static boolean filamentLoaded;
+    /** R31: route handed over by Drive.openLab(); consumed once. */
+    static Route shared;
     static final int CYAN=0xff22d3ee,NAVY=0xee0b1626;
     MapView map;
     boolean ready, day=true, follow=true, rendered;
@@ -58,13 +60,16 @@ public final class Lab3D extends Activity implements Choreographer.FrameCallback
     AssetLoader loader;ResourceLoader resources;FilamentAsset car,road,lanes;
     int sun;IndirectLight ibl;boolean shadows=true;
     /** VF7 workaround (intent extra "sync"): Filament's frame skipper waited forever on GPU fences under gfxstream. */
-    boolean waitGpu;
+    boolean waitGpu;double lastSig=Double.NaN;
     // Stats
     int frames,filFrames,syncSamples,skipped;double filNs,syncMax,syncSum,lastSyncMax=Double.NaN,sky;long cpuAt;
     double tilt=62,range=115;
     // UI
-    TextView title,info,banner,demo,rateButton,playButton,followButton,rangeButton,trafficButton;
-    boolean traffic;
+    TextView back,title,hint,info,banner,demo,rateButton,playButton,followButton,rangeButton,trafficButton;
+    boolean traffic, fromDrive;
+    String routeName="Nguyễn Hữu Cảnh → Vũ Tông Phan";
+    /** R31: mode names shown on the buttons, the title and in logs. */
+    static final String[] NAMES={"A · HERE native","B · HERE + Filament","C · Lane DEMO"};
     TextView[] modeButtons=new TextView[3];
     LinearLayout bar;
 
@@ -74,6 +79,8 @@ public final class Lab3D extends Activity implements Choreographer.FrameCallback
         day=!getIntent().hasExtra("night");traffic=getIntent().hasExtra("traffic");
         String rangeExtra=getIntent().getStringExtra("range");if(rangeExtra!=null)range=Double.parseDouble(rangeExtra);
         String m=getIntent().getStringExtra("mode");if(m!=null&&m.length()==1&&"ABC".contains(m))mode=m.charAt(0);
+        fromDrive=getIntent().hasExtra("fromDrive");
+        String rn=getIntent().getStringExtra("routeName");if(rn!=null&&!rn.isEmpty())routeName=rn;
         if(!filamentLoaded){Filament.init();Gltfio.init();filamentLoaded=true;}
         if(SDKNativeEngine.getSharedInstance()==null){
             try{SDKNativeEngine.makeSharedInstance(this,new SDKOptions(AuthenticationMode.withKeySecret(BuildConfig.HERE_ACCESS_KEY_ID,BuildConfig.HERE_ACCESS_KEY_SECRET)));}
@@ -114,7 +121,13 @@ public final class Lab3D extends Activity implements Choreographer.FrameCallback
             if(e!=null){info.setText("Lỗi tải bản đồ HERE");return;}
             features();
             ready=true;principal();lights();
-            if(pts==null)route();
+            if(pts==null){
+                // R31: the exact HERE Route selected in Drive (same process), so A/B/C show the same route.
+                Route r=shared;shared=null;
+                if(r!=null&&getIntent().hasExtra("sharedRoute")){
+                    try{useRoute(r);Log.i(TAG,"route source=drive");}catch(Exception ex){Log.w(TAG,"shared route failed",ex);route();}
+                }else route();
+            }
             Choreographer.getInstance().removeFrameCallback(this);Choreographer.getInstance().postFrameCallback(this);
         });
     }
@@ -130,39 +143,48 @@ public final class Lab3D extends Activity implements Choreographer.FrameCallback
     void bg(View v,int color,int radius){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(radius));v.setBackground(d);}
     TextView button(ViewGroup parent,String text,Runnable action){
         TextView b=new TextView(this);b.setText(text);b.setTextColor(Color.WHITE);b.setTextSize(15);b.setGravity(Gravity.CENTER);
-        b.setPadding(dp(14),dp(8),dp(14),dp(8));bg(b,0xff1d2d44,14);b.setOnClickListener(v->action.run());
+        b.setSingleLine(true);b.setPadding(dp(14),dp(8),dp(14),dp(8));bg(b,0xff1d2d44,14);b.setOnClickListener(v->action.run());
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,dp(44));lp.setMargins(dp(4),0,dp(4),0);
         parent.addView(b,lp);return b;
     }
     void buildUi(FrameLayout root){
         LinearLayout top=new LinearLayout(this);top.setOrientation(LinearLayout.VERTICAL);top.setPadding(dp(14),dp(10),dp(14),dp(10));bg(top,NAVY,16);
         title=new TextView(this);title.setTextColor(CYAN);title.setTextSize(16);top.addView(title);
+        hint=new TextView(this);hint.setTextColor(0xffe2e8f0);hint.setTextSize(12);top.addView(hint);
         info=new TextView(this);info.setTextColor(0xffc3d3e5);info.setTextSize(12);info.setText("Đang tính tuyến HERE…");top.addView(info);
         FrameLayout.LayoutParams tl=new FrameLayout.LayoutParams(dp(420),ViewGroup.LayoutParams.WRAP_CONTENT,Gravity.TOP|Gravity.START);tl.setMargins(dp(12),dp(12),0,0);
         root.addView(top,tl);
         banner=new TextView(this);banner.setTextColor(Color.WHITE);banner.setTextSize(17);banner.setPadding(dp(16),dp(10),dp(16),dp(10));bg(banner,0xff0b5470,16);banner.setVisibility(View.GONE);
-        FrameLayout.LayoutParams bl=new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,ViewGroup.LayoutParams.WRAP_CONTENT,Gravity.TOP|Gravity.CENTER_HORIZONTAL);bl.topMargin=dp(12);
+        FrameLayout.LayoutParams bl=new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,ViewGroup.LayoutParams.WRAP_CONTENT,Gravity.TOP|Gravity.CENTER_HORIZONTAL);bl.topMargin=dp(96);
         root.addView(banner,bl);
         demo=new TextView(this);demo.setTextColor(Color.WHITE);demo.setTextSize(13);demo.setPadding(dp(12),dp(6),dp(12),dp(6));bg(demo,0xffb4321e,10);
-        demo.setText("C · LÀN DEMO TỔNG HỢP 3,5 m, KHÔNG PHẢI DỮ LIỆU THẬT · không có LANE AI");
+        demo.setText("DEMO · C là làn tổng hợp 3,5 m, KHÔNG phải dữ liệu thật\nChỉ mô phỏng, không dùng để dẫn đường");
         FrameLayout.LayoutParams dl=new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,ViewGroup.LayoutParams.WRAP_CONTENT,Gravity.TOP|Gravity.END);dl.setMargins(0,dp(12),dp(12),0);
         root.addView(demo,dl);
-        bar=new LinearLayout(this);bar.setGravity(Gravity.CENTER_VERTICAL);bar.setPadding(dp(8),dp(8),dp(8),dp(8));bg(bar,NAVY,18);
-        String[] names={"A · HERE gốc","B · HERE + PBR","C · Concept"};
-        for(int i=0;i<3;i++){final char c=(char)('A'+i);modeButtons[i]=button(bar,names[i],()->setMode(c));}
-        playButton=button(bar,"⏸",()->{if(clock==null)return;if(clock.arrived()){clock.seek(0);clock.arrived=false;}clock.paused=!clock.paused;refresh();});
-        rateButton=button(bar,"1×",()->{if(clock!=null){clock.nextRate();refresh();}});
-        button(bar,"Ngày/Đêm",()->{day=!day;load();});
-        rangeButton=button(bar,"115 m",()->{range=range<100?115:range<150?180:70;follow=true;refresh();});
-        trafficButton=button(bar,"Giao thông",()->{traffic=!traffic;features();refresh();});
-        followButton=button(bar,"Về xe",()->{follow=true;refresh();});
+        bar=new LinearLayout(this);bar.setOrientation(LinearLayout.VERTICAL);bar.setGravity(Gravity.CENTER_HORIZONTAL);bar.setPadding(dp(8),dp(6),dp(8),dp(6));bg(bar,NAVY,18);
+        // R31: two rows so the three mode names stay readable on a phone in landscape.
+        LinearLayout modesRow=new LinearLayout(this),controls=new LinearLayout(this);
+        modesRow.setGravity(Gravity.CENTER);controls.setGravity(Gravity.CENTER);
+        bar.addView(modesRow,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,ViewGroup.LayoutParams.WRAP_CONTENT));LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,ViewGroup.LayoutParams.WRAP_CONTENT);cp.topMargin=dp(6);bar.addView(controls,cp);
+        // R31: Back to the driving app (or out of the Lab when opened from its own launcher icon).
+        back=button(modesRow,fromDrive?"← Lái xe":"← Thoát",()->{Log.i(TAG,"back fromDrive="+fromDrive);finish();});
+        back.setContentDescription("Quay lại");bg(back,0xff334155,14);
+        for(int i=0;i<3;i++){final char c=(char)('A'+i);modeButtons[i]=button(modesRow,NAMES[i],()->setMode(c));modeButtons[i].getLayoutParams().width=dp(196);}
+        back.getLayoutParams().width=dp(112);
+        playButton=button(controls,"⏸",()->{if(clock==null)return;if(clock.arrived()){clock.seek(0);clock.arrived=false;}clock.paused=!clock.paused;refresh();});
+        rateButton=button(controls,"1×",()->{if(clock!=null){clock.nextRate();refresh();}});
+        button(controls,"Ngày/Đêm",()->{day=!day;load();});
+        rangeButton=button(controls,"115 m",()->{range=range<100?115:range<150?180:70;follow=true;refresh();});
+        trafficButton=button(controls,"Giao thông",()->{traffic=!traffic;features();refresh();});
+        followButton=button(controls,"Về xe",()->{follow=true;refresh();});
         FrameLayout.LayoutParams bp=new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,ViewGroup.LayoutParams.WRAP_CONTENT,Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);bp.bottomMargin=dp(14);
         root.addView(bar,bp);
         refresh();
     }
     void refresh(){
         for(int i=0;i<3;i++){boolean on=mode=='A'+i;bg(modeButtons[i],on?0xff0e7490:0xff1d2d44,14);modeButtons[i].setTextColor(on?Color.WHITE:0xffc3d3e5);}
-        title.setText(mode=='A'?"Lab 3D · A · HERE native (gốc)":mode=='B'?"Lab 3D · B · HERE + Filament PBR (dải tuyến 3 m)":"Lab 3D · C · Concept (có dữ liệu demo)");
+        title.setText("So sánh 3D · "+NAMES[mode-'A']+" · MÔ PHỎNG");
+        hint.setText(mode=='A'?"HERE gốc, không thêm lớp nào":mode=='B'?"HERE + lớp Filament: dải tuyến 3 m, xe PBR theo mét":"B + làn tổng hợp 3,5 m (dữ liệu giả, chỉ minh họa)");
         demo.setVisibility(mode=='C'?View.VISIBLE:View.GONE);
         if(clock!=null){rateButton.setText(clock.rate()+"×");playButton.setText(clock.paused||clock.arrived()?"▶":"⏸");}
         bg(followButton,follow?0xff1d2d44:0xff205fea,14);
@@ -247,7 +269,7 @@ public final class Lab3D extends Activity implements Choreographer.FrameCallback
         pin.setDepthCheckEnabled(false);map.getMapScene().addMapMarker3d(pin);
         buildMeshes();
         setMode(mode);
-        info.setText(String.format(Locale.US,"Nguyễn Hữu Cảnh → Vũ Tông Phan · %.1f km · %d chỉ dẫn",total/1000,o.length));
+        info.setText(String.format(Locale.US,"%s · %.1f km · %d chỉ dẫn",routeName,total/1000,o.length));
     }
     GeoCoordinates along(double d){
         int i=Arrays.binarySearch(cum,d);if(i<0)i=-i-2;i=Math.max(0,Math.min(pts.size()-2,i));
@@ -271,7 +293,8 @@ public final class Lab3D extends Activity implements Choreographer.FrameCallback
             if(mode!='A'){if(road!=null)scene.addEntities(road.getEntities());if(car!=null)scene.addEntities(car.getEntities());}
             if(mode=='C'&&lanes!=null)scene.addEntities(lanes.getEntities());
         }
-        Log.i(TAG,"mode="+mode);
+        Log.i(TAG,"mode="+mode+" name="+NAMES[mode-'A']);
+        getSharedPreferences("Drive",0).edit().putString("labMode",String.valueOf(mode)).apply();
         refresh();
     }
     // ---------------- Filament ----------------
@@ -284,7 +307,7 @@ public final class Lab3D extends Activity implements Choreographer.FrameCallback
         Renderer.ClearOptions clear=new Renderer.ClearOptions();clear.clear=true;clear.clearColor=new double[]{0,0,0,0};
         renderer.setClearOptions(clear);
         int samples=Integer.parseInt(Objects.requireNonNullElse(getIntent().getStringExtra("msaa"),"4"));
-        shadows=!getIntent().hasExtra("noshadow");waitGpu=getIntent().hasExtra("sync");
+        shadows=!getIntent().hasExtra("noshadow");waitGpu=getIntent().hasExtra("sync")||SceneStyle.EMULATOR&&!getIntent().hasExtra("nosync");
         if(samples>1){var msaa=new com.google.android.filament.View.MultiSampleAntiAliasingOptions();msaa.enabled=true;msaa.sampleCount=samples;view.setMultiSampleAntiAliasingOptions(msaa);}
         view.setShadowingEnabled(shadows);
         Log.i(TAG,"filament msaa="+samples+" shadows="+shadows);
@@ -364,10 +387,11 @@ public final class Lab3D extends Activity implements Choreographer.FrameCallback
         band.addTo(g,asphalt);deck.addTo(g,concrete);edge.addTo(g,g.material(.75,.76,.78,0,.5,0,0,0));line.addTo(g,cyan);
         road=asset(g.build(),false);
         Glb l=new Glb();
-        int white=l.material(.8,.8,.78,0,.6,.05,.05,.05);
+        // R31: brighter, wider demo markings for contrast (still the same synthetic 3.5 m layout, labelled DEMO).
+        int white=l.material(.92,.92,.9,0,.45,.22,.22,.22);
         Glb.Strip dash=new Glb.Strip();
-        for(double side:new double[]{-1.75,1.75})dashes(dash,side,.15,3,6,.12);
-        Glb.Strip edges=new Glb.Strip();strip(edges,-5.15,.18,.12,0,total);strip(edges,5.15,.18,.12,0,total);
+        for(double side:new double[]{-1.75,1.75})dashes(dash,side,.22,3,6,.12);
+        Glb.Strip edges=new Glb.Strip();strip(edges,-5.15,.26,.12,0,total);strip(edges,5.15,.26,.12,0,total);
         dash.addTo(l,white);edges.addTo(l,white);
         lanes=asset(l.build(),false);
         Log.i(TAG,"meshes band="+band.quads.size()+" deck="+deck.quads.size()+" line="+line.quads.size()+" lanes="+dash.quads.size());
@@ -433,7 +457,12 @@ public final class Lab3D extends Activity implements Choreographer.FrameCallback
             TransformManager tm=engine.getTransformManager();
             tm.setTransform(tm.getInstance(car.getRoot()),new float[]{c,0,-s,0, 0,1,0,0, s,0,c,0, (float)x,0,(float)z,1});
         }
-        if(swapChain!=null&&(mode!='A'||!rendered)){
+        // R31: redraw Filament only when the HERE camera or the car moved (paused replay = no GPU work),
+        // which also keeps the UI thread idle between frames with the VF7 GPU-wait workaround.
+        var cs=map.getCamera().getState();
+        double sig=cs.targetCoordinates.latitude*1e7+cs.targetCoordinates.longitude*3e7+cs.distanceToTargetInMeters*7+cs.orientationAtTarget.bearing*13+cs.orientationAtTarget.tilt*17+p*19+heading*23;
+        if(sig!=lastSig){lastSig=sig;rendered=false;}
+        if(swapChain!=null&&!rendered){
             long a=System.nanoTime();
             if(renderer.beginFrame(swapChain,0L)){renderer.render(view);renderer.endFrame();filFrames++;rendered=true;if(waitGpu)engine.flushAndWait();}else skipped++;
             filNs+=System.nanoTime()-a;
@@ -446,7 +475,7 @@ public final class Lab3D extends Activity implements Choreographer.FrameCallback
                 syncMax,syncSamples==0?0:syncSum/syncSamples,syncSamples,follow,clock.progress(),sky*100,map.getCamera().getState().distanceToTargetInMeters));
             lastSyncMax=syncMax;
             statAt=now;cpuAt=c;frames=filFrames=syncSamples=skipped=0;filNs=syncMax=syncSum=0;
-            info.setText(String.format(Locale.US,"%.1f/%.1f km · %d× · sai lệch camera ≤ %.1f px",clock.progress()/1000,total/1000,clock.rate(),lastSyncMax));
+            info.setText(String.format(Locale.US,"%s · %.1f/%.1f km · %d× · sai lệch camera ≤ %.1f px",routeName,clock.progress()/1000,total/1000,clock.rate(),lastSyncMax));
         }
     }
     void syncCamera(){
@@ -502,15 +531,19 @@ public final class Lab3D extends Activity implements Choreographer.FrameCallback
     @Override protected void onPause(){Choreographer.getInstance().removeFrameCallback(this);map.onPause();super.onPause();}
     @Override protected void onDestroy(){
         Choreographer.getInstance().removeFrameCallback(this);
+        long t0=SystemClock.elapsedRealtime();
         if(engine!=null){
             ui.detach();
+            Log.i(TAG,"destroy detachMs="+(SystemClock.elapsedRealtime()-t0));
             for(FilamentAsset a:new FilamentAsset[]{road,lanes,car})if(a!=null)loader.destroyAsset(a);
             loader.destroy();resources.destroy();
             if(sun!=0)engine.destroyEntity(sun);if(ibl!=null)engine.destroyIndirectLight(ibl);
             engine.destroyRenderer(renderer);engine.destroyView(view);engine.destroyScene(scene);
             engine.destroyCameraComponent(camera.getEntity());engine.destroy();
+            Log.i(TAG,"destroy filamentMs="+(SystemClock.elapsedRealtime()-t0));
         }
         map.onDestroy();
+        Log.i(TAG,"destroy totalMs="+(SystemClock.elapsedRealtime()-t0));
         // The SDK engine is shared with Drive when both run; the process owns it, never dispose here.
         super.onDestroy();
     }

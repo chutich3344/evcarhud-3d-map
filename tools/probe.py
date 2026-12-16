@@ -129,6 +129,7 @@ def runprobe(mode, out, prefix):
                    *(['-e', 'reroute', 'yes'] if mode == 'reroute' else []),
                    *(['-e', 'structures', os.environ.get('STRUCT_DEST', 'yes')] if mode == 'structures' else []),
                    *(['-e', 'dest', os.environ.get('DEST', 'yes')] if mode == 'dest' else []),
+                   *(['-e', 'abc', 'yes'] if mode == 'abc' else []),
                    *(['-e', 'replay', os.environ.get('RATE', '16'), *(['-e', 'replaydest', os.environ['REPLAY_DEST']] if os.environ.get('REPLAY_DEST') else [])] if mode == 'replay' else []),
                    *(['-e', 'soak', os.environ.get('SOAK_MIN', '10')] if mode == 'soak' else []),
                    *(['-e', 'routing', os.environ.get('ROUTE_DEST', 'yes'), '-e', 'snap', os.environ.get('SNAP', 'no'),
@@ -146,7 +147,7 @@ def runprobe(mode, out, prefix):
     # R30: on a slow emulator these runs reach their saved-destination route after the seeded fixes are
     # stale (> 5 s), and Drive refuses to route without a fresh fix. Keep the same static fix alive until the
     # end. Modes that move the fix themselves (reroute, gps, resilience, routing) are excluded.
-    if mode in ('compare', 'events', 'touch', 'dest', 'replay', 'structures', 'soak'):
+    if mode in ('compare', 'events', 'touch', 'dest', 'replay', 'structures', 'soak', 'abc'):
         import threading
         def keep():
             while runner.poll() is None:
@@ -214,14 +215,14 @@ def runprobe(mode, out, prefix):
                 except (RuntimeError, StopIteration, sp.SubprocessError) as exc:
                     print(name, 'unavailable', type(exc).__name__, flush=True)
     else:
-        data = runner.communicate(timeout=600 if mode in ('structures', 'dest', 'replay') else 120)[0]
+        data = runner.communicate(timeout=600 if mode in ('structures', 'dest', 'replay', 'abc') else 120)[0]
     r = data.decode('utf8', 'replace')
     print(r[-250:])
     lines = dump()
     (out / (prefix + '.log')).write_text(lines, encoding='utf8')
     print('\n'.join(x for x in lines.splitlines() if 'EVProbe' in x or 'camera return' in x or 'FATAL EXCEPTION' in x)[-2500:])
-    if mode in ('events', 'reroute', 'structures', 'routing', 'resilience', 'dest', 'replay'):
-        for name in ['pulse', 'pulse2', 'congestion', 'arrow', 'arrow2', 'arrive', 'lanes', 'reroute', 'rerouted', 'structure', 'structure-in', 'tunnel', 'tunnel-in', 'route-offgraph', 'route-ongraph', 'offline', 'recovered', 'dest-preview', 'dest-nav3d', 'dest-near2d', 'dest-near3d', 'dest-arrived', 'dest-cleared', 'replay-arrived']:
+    if mode in ('events', 'reroute', 'structures', 'routing', 'resilience', 'dest', 'replay', 'abc'):
+        for name in ['pulse', 'pulse2', 'congestion', 'arrow', 'arrow2', 'arrive', 'lanes', 'reroute', 'rerouted', 'structure', 'structure-in', 'tunnel', 'tunnel-in', 'route-offgraph', 'route-ongraph', 'offline', 'recovered', 'dest-preview', 'dest-nav3d', 'dest-near2d', 'dest-near3d', 'dest-arrived', 'dest-cleared', 'replay-arrived', 'abc-drive-route', 'abc-menu', 'abc-A', 'abc-B', 'abc-C', 'abc-back']:
             data = adb('exec-out', 'run-as', PKG, 'cat', 'files/compare-' + name + '.png')
             if data.startswith(b'\x89PNG'):
                 (out / (prefix + '-' + name + '.png')).write_bytes(data)

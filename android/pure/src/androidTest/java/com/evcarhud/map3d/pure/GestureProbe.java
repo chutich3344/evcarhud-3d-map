@@ -60,6 +60,9 @@ public final class GestureProbe extends Instrumentation {
                 c.orientationAtTarget.tilt,c.distanceToTargetInMeters,app.panel.getWidth(),app.panel.getHeight()));
         });
         var bitmap=getUiAutomation().takeScreenshot();
+        // VF7 sometimes stalls its display; never fail a functional check because a screenshot is missing.
+        for(int i=0;bitmap==null&&i<3;i++){SystemClock.sleep(2000);bitmap=getUiAutomation().takeScreenshot();}
+        if(bitmap==null){Log.w("EVProbe","shot="+label+" unavailable (display stalled)");return;}
         try(var file=getTargetContext().openFileOutput("compare-"+label+".png",0)){
             bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,file);
         }
@@ -127,6 +130,9 @@ public final class GestureProbe extends Instrumentation {
 
     void shot(String label) throws Exception {
         var bitmap=getUiAutomation().takeScreenshot();
+        // VF7 sometimes stalls its display; never fail a functional check because a screenshot is missing.
+        for(int i=0;bitmap==null&&i<3;i++){SystemClock.sleep(2000);bitmap=getUiAutomation().takeScreenshot();}
+        if(bitmap==null){Log.w("EVProbe","shot="+label+" unavailable (display stalled)");return;}
         try(var file=getTargetContext().openFileOutput("compare-"+label+".png",0)){
             bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,file);
         }
@@ -314,6 +320,68 @@ public final class GestureProbe extends Instrumentation {
         runOnMainSync(()->{app.clear();var e=app.getPreferences(0).edit();if(history[0]==null)e.remove("Lịch sử");else e.putString("Lịch sử",history[0]);e.commit();});
     }
 
+    boolean abcRun;
+    /** R31: A/B/C comparison from the main menu. Real button clicks: menu, "So sánh 3D", A, B, C, back. */
+    void abc() throws Exception {
+        runOnMainSync(()->app.saved("Lịch sử",false));
+        waitFor(()->app.points!=null&&!app.routes.isEmpty(),"recent destination route");
+        SystemClock.sleep(2500);
+        shot("abc-drive-route");
+        runOnMainSync(()->app.menu.performClick());
+        SystemClock.sleep(1200);
+        runOnMainSync(()->{
+            int[] at=new int[2];app.labButton.getLocationOnScreen(at);
+            check(app.labButton.getVisibility()==android.view.View.VISIBLE&&"So sánh 3D · A/B/C".contentEquals(app.labButton.getText()),"menu item 'So sánh 3D · A/B/C'");
+            check(at[1]+app.labButton.getHeight()<=app.root.getHeight()&&at[1]>=0,"menu item inside the screen (y="+at[1]+")");
+        });
+        shot("abc-menu");
+        var monitor=addMonitor(Lab3D.class.getName(),null,false);
+        double[] driveLen={0};
+        runOnMainSync(()->{driveLen[0]=app.total;app.labButton.performClick();});
+        Lab3D lab=(Lab3D)waitForMonitorWithTimeout(monitor,30000);
+        check(lab!=null,"Lab opened from the menu");
+        if(lab==null)return;
+        for(int i=0;i<120;i++){boolean[] r={false};runOnMainSync(()->r[0]=lab.clock!=null);if(r[0])break;SystemClock.sleep(500);}
+        runOnMainSync(()->{
+            check(lab.clock!=null,"Lab has the HERE route");
+            if(lab.clock==null)return;
+            Log.i("EVProbe",String.format(java.util.Locale.US,"abc driveLengthM=%.0f labLengthM=%.0f",driveLen[0],lab.total));
+            check(Math.abs(lab.total-driveLen[0])<=Math.max(30,driveLen[0]*.02),"Lab uses the Drive route ("+Math.round(driveLen[0])+" / "+Math.round(lab.total)+" m)");
+            check(lab.fromDrive&&lab.back.getText().toString().contains("Lái xe"),"back button '← Lái xe'");
+            for(int i=0;i<3;i++)check(lab.modeButtons[i].getText().toString().equals(Lab3D.NAMES[i])&&lab.modeButtons[i].getLayout()!=null&&lab.modeButtons[i].getLayout().getEllipsisCount(0)==0,"mode name fully visible: "+Lab3D.NAMES[i]);
+            lab.clock.paused=true;lab.refresh();
+        });
+        SystemClock.sleep(1500);
+        double[] progress=new double[3];
+        for(int m=0;m<3;m++){
+            final int k=m;
+            runOnMainSync(()->lab.modeButtons[k].performClick());
+            SystemClock.sleep(7000);
+            shot("abc-"+(char)('A'+m));
+            runOnMainSync(()->{
+                char c=(char)('A'+k);
+                check(lab.mode==c&&lab.title.getText().toString().contains(Lab3D.NAMES[k]),"title names "+Lab3D.NAMES[k]+": "+lab.title.getText());
+                boolean demo=lab.demo.getVisibility()==android.view.View.VISIBLE&&lab.demo.getText().toString().contains("KHÔNG phải dữ liệu thật");
+                check(demo==(c=='C'),"DEMO warning only in C (mode "+c+" demo="+demo+")");
+                progress[k]=lab.clock.progress();
+                Log.i("EVProbe","abc mode="+c+" progressM="+Math.round(progress[k])+" filamentRendered="+lab.rendered);
+                if(c!='A')check(lab.rendered,"Filament layer drawn in "+c);
+            });
+        }
+        check(progress[0]==progress[1]&&progress[1]==progress[2],"same replay position in A/B/C ("+Math.round(progress[0])+" m)");
+        runOnMainSync(()->lab.back.performClick());
+        for(int i=0;i<40;i++){boolean[] r={false};runOnMainSync(()->r[0]=lab.isDestroyed()&&app.resumed);if(r[0])break;SystemClock.sleep(250);}
+        SystemClock.sleep(2500);
+        runOnMainSync(()->{
+            check(lab.isDestroyed(),"back closes the Lab");
+            // Window focus can be taken by a system dialog (VF7 launcher ANR): log it, judge on the activity state.
+            Log.i("EVProbe","abc back driveFocus="+app.hasWindowFocus());
+            check(app.resumed&&!app.isFinishing(),"Drive is back in front (resumed)");
+            check(app.points!=null&&!app.routes.isEmpty()&&Math.abs(app.total-driveLen[0])<1,"Drive route preview kept");
+        });
+        shot("abc-back");
+    }
+
     int hudSamples,hudVisible,hudCovered;String hudWhere="";
     /** Pin anchor (ground point) and head (about 50 dp above on screen) against visible HUD panels. */
     void hudSample(){
@@ -434,7 +502,7 @@ public final class GestureProbe extends Instrumentation {
     long down;
     boolean ok;
     double beforeRange, beforeBearing, beforeProgress;
-    @Override public void onCreate(Bundle args) { super.onCreate(args); resilience=args!=null&&args.containsKey("resilience"); expectedOrigin=args==null?null:args.getString("origin"); comparison=args!=null&&args.containsKey("compare"); shadows=args!=null&&args.containsKey("shadows"); eco=args!=null&&args.containsKey("eco"); eventRun=args!=null&&args.containsKey("events"); rerouteMode=args!=null&&args.containsKey("reroute"); structureRun=args!=null&&args.containsKey("structures"); if(structureRun&&args.getString("structures").contains(","))structureDest=args.getString("structures"); replayMode=args!=null&&args.containsKey("replay");if(replayMode)replayRate=Integer.parseInt(args.getString("replay"));if(args!=null&&args.getString("replaydest")!=null)replayDest=args.getString("replaydest");destRun=args!=null&&args.containsKey("dest");if(destRun&&args.getString("dest").contains(","))destTarget=args.getString("dest");routingRun=args!=null&&args.containsKey("routing");if(routingRun&&args.getString("routing").contains(","))routingDest=args.getString("routing");expectSnap=args!=null&&"yes".equals(args.getString("snap"));soakMinutes=args!=null&&args.containsKey("soak")?Double.parseDouble(args.getString("soak")):0; start(); }
+    @Override public void onCreate(Bundle args) { super.onCreate(args); resilience=args!=null&&args.containsKey("resilience"); expectedOrigin=args==null?null:args.getString("origin"); comparison=args!=null&&args.containsKey("compare"); shadows=args!=null&&args.containsKey("shadows"); eco=args!=null&&args.containsKey("eco"); eventRun=args!=null&&args.containsKey("events"); rerouteMode=args!=null&&args.containsKey("reroute"); structureRun=args!=null&&args.containsKey("structures"); if(structureRun&&args.getString("structures").contains(","))structureDest=args.getString("structures"); replayMode=args!=null&&args.containsKey("replay");if(replayMode)replayRate=Integer.parseInt(args.getString("replay"));if(args!=null&&args.getString("replaydest")!=null)replayDest=args.getString("replaydest");destRun=args!=null&&args.containsKey("dest");if(destRun&&args.getString("dest").contains(","))destTarget=args.getString("dest");routingRun=args!=null&&args.containsKey("routing");if(routingRun&&args.getString("routing").contains(","))routingDest=args.getString("routing");expectSnap=args!=null&&"yes".equals(args.getString("snap"));abcRun=args!=null&&args.containsKey("abc");soakMinutes=args!=null&&args.containsKey("soak")?Double.parseDouble(args.getString("soak")):0; start(); }
     double soakMinutes;
     boolean rerouteMode;
     String expectedOrigin;
@@ -501,6 +569,7 @@ public final class GestureProbe extends Instrumentation {
             if(destRun){destination();summary.putString("result",ok?"PASS":"FAIL");finish(ok?-1:0,summary);return;}
             if(routingRun){routing();summary.putString("result",ok?"PASS":"FAIL");finish(ok?-1:0,summary);return;}
             if(structureRun){structures();summary.putString("result",ok?"PASS":"FAIL");finish(ok?-1:0,summary);return;}
+            if(abcRun){abc();summary.putString("result",ok?"PASS":"FAIL");finish(ok?-1:0,summary);return;}
             if(eventRun){events();summary.putString("result",ok?"PASS":"FAIL");finish(ok?-1:0,summary);return;}
             runOnMainSync(()->app.saved("Lịch sử",false));
             waitFor(()->app.points!=null,"recent destination");
@@ -553,7 +622,7 @@ public final class GestureProbe extends Instrumentation {
             });
             SystemClock.sleep(1200);
             runOnMainSync(()->check(app.follow&&!app.controller.returning()&&app.rate==4&&app.progress-beforeProgress>35,"4x moving after return"));
-        }catch(Throwable e){ok=false;summary.putString("failure",e.getClass().getSimpleName());}
+        }catch(Throwable e){ok=false;Log.e("EVProbe","probe failed",e);summary.putString("failure",e.getClass().getSimpleName());}
         summary.putString("result",ok?"PASS":"FAIL");finish(ok?-1:0,summary);
     }
 }
