@@ -216,7 +216,11 @@ public final class GestureProbe extends Instrumentation {
 
     /** R27: destination pin lifecycle. Preview, 3D and 2D navigation, high-rate simulation to arrival, cancel. */
     void destination() throws Exception {
-        runOnMainSync(()->{String[] d=destTarget.split(",");app.destination=new com.here.sdk.core.GeoCoordinates(Double.parseDouble(d[0]),Double.parseDouble(d[1]));app.destinationPin();app.route(app.lastFix);});
+        // Same call as tapping a search result: history, pin, HERE route. select() rewrites the saved
+        // destination that other probes (compare, reroute) start from: restore it at the end.
+        String[] history={null};
+        runOnMainSync(()->history[0]=app.getPreferences(0).getString("Lịch sử",null));
+        runOnMainSync(()->{String[] d=destTarget.split(",");app.select("Vũ Tông Phan",new com.here.sdk.core.GeoCoordinates(Double.parseDouble(d[0]),Double.parseDouble(d[1])));});
         runOnMainSync(()->check(app.pin!=null,"pin shown as soon as the destination is chosen"));
         waitFor(()->app.points!=null&&!app.routes.isEmpty(),"HERE route to the destination");
         SystemClock.sleep(2500);
@@ -253,8 +257,11 @@ public final class GestureProbe extends Instrumentation {
                 flat=true;
             }
             if(st[0])break;
+            runOnMainSync(()->hudSample());
             SystemClock.sleep(100);
         }
+        Log.i("EVProbe","pin hud samples="+hudSamples+" onScreen="+hudVisible+" underHud="+hudCovered+" where="+hudWhere);
+        check(hudVisible==0||hudCovered*10<=hudVisible,"pin under a HUD panel in <=10% of on-screen samples ("+hudCovered+"/"+hudVisible+")");
         boolean[] done={false};
         runOnMainSync(()->{done[0]=app.arrived;Log.i("EVProbe","arrived="+app.arrived+" notice="+app.notice.getText());});
         check(flat,"simulation reached the last 260 m");
@@ -266,8 +273,24 @@ public final class GestureProbe extends Instrumentation {
         SystemClock.sleep(1200);
         runOnMainSync(()->check(app.pin==null&&app.approach==null,"cancel removes pin and approach line"));
         shot("dest-cleared");
+        runOnMainSync(()->{var e=app.getPreferences(0).edit();if(history[0]==null)e.remove("Lịch sử");else e.putString("Lịch sử",history[0]);e.commit();});
     }
 
+    int hudSamples,hudVisible,hudCovered;String hudWhere="";
+    /** Pin anchor (ground point) and head (about 50 dp above on screen) against visible HUD panels. */
+    void hudSample(){
+        hudSamples++;
+        var v=app.map.geoToViewCoordinates(app.destination);
+        if(v==null||v.x<0||v.y<0||v.x>app.map.getWidth()||v.y>app.map.getHeight())return;
+        hudVisible++;
+        float head=(float)(v.y-app.getResources().getDisplayMetrics().density*50);
+        for(android.view.View h:new android.view.View[]{app.guidance,app.bottom,app.gauges,app.notice}){
+            if(h==null||h.getVisibility()!=android.view.View.VISIBLE||h.getAlpha()<.1f)continue;
+            int[] at=new int[2];h.getLocationOnScreen(at);
+            boolean in=v.x>=at[0]&&v.x<=at[0]+h.getWidth()&&head>=at[1]&&head<=at[1]+h.getHeight();
+            if(in){hudCovered++;if(!hudWhere.contains(h.getClass().getSimpleName()+"@"))hudWhere+=h.getClass().getSimpleName()+"@"+at[1]+" ";return;}
+        }
+    }
     /** R23: real HERE route from the current (test) GPS fix to Pearl Plaza's HERE access point. Checks the
      * route cards explain each route (main road, alleys) and that the off-graph notice matches expectSnap. */
     void routing() throws Exception {
@@ -360,12 +383,14 @@ public final class GestureProbe extends Instrumentation {
             if(seen&&!st[0])done=true;
             SystemClock.sleep(80);
         }
+        runOnMainSync(()->Log.i("EVProbe","pin after reroute="+(app.pin!=null)));
         check(seen,"deviation triggers HERE reroute");
         check(done,"reroute response received");
         SystemClock.sleep(1800);shot("rerouted");
         runOnMainSync(()->{st[0]=app.drive&&!app.lines.isEmpty();st[1]=app.reroutePulse==null;});
         check(st[0],"guidance keeps a route");
         check(st[1],"reroute animation stopped");
+        runOnMainSync(()->check(app.pin!=null&&app.destination!=null&&Drive.distance(app.pin.getCoordinates(),app.destination)<.5,"destination pin kept through reroute"));
     }
 
     long down;

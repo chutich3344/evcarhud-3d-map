@@ -47,6 +47,7 @@ public final class Lab3D extends Activity implements Choreographer.FrameCallback
     CameraSync sync;double[] lx,lz;
     ReplayClock clock;String[] eventText;int[] eventIndex;
     double heading=Double.NaN;
+    RoadSpans structures=new RoadSpans();
     // Created after the HERE SDK is initialised (GeoCoordinates is native).
     GeoCoordinates from,to;
     MapPolyline hereLine;MapMarker3D hereCar,pin;
@@ -195,6 +196,22 @@ public final class Lab3D extends Activity implements Choreographer.FrameCallback
             for(int i=from;i<pts.size();i++){double d=Math.hypot(lx[i]-bx,lz[i]-bz);if(d<bd){bd=d;best=i;}if(d>bd+400)break;}
             from=best;off.add(cum[best]);String t=m.getText();text.add(t==null||t.isEmpty()?a:t);
         }
+        // R28: bridges and tunnels from HERE span attributes only (same rule as Drive/R20).
+        RoadSpans found=new RoadSpans();int base=0;
+        for(Section s:r.getSections()){
+            for(Span span:s.getSpans()){
+                var flags=span.getStreetAttributes();if(flags==null)continue;
+                double at=cum[Math.min(pts.size()-1,base+span.getSectionPolylineOffset())];
+                if(flags.contains(StreetAttributes.TUNNEL))found.add(RoadSpans.Kind.TUNNEL,at,span.getLengthInMeters());
+                if(flags.contains(StreetAttributes.BRIDGE))found.add(RoadSpans.Kind.BRIDGE,at,span.getLengthInMeters());
+            }
+            base+=s.getGeometry().vertices.size()-1;
+        }
+        structures=found.done();
+        StringBuilder st=new StringBuilder();
+        for(double[] b:structures.bridges)st.append(String.format(Locale.US," bridge=%.0f-%.0f",b[0],b[1]));
+        for(double[] b:structures.tunnels)st.append(String.format(Locale.US," tunnel=%.0f-%.0f",b[0],b[1]));
+        Log.i(TAG,"structures"+st);
         double[] o=new double[off.size()];for(int i=0;i<o.length;i++)o[i]=off.get(i);
         clock=new ReplayClock(total,o);
         eventText=text.toArray(new String[0]);
@@ -297,39 +314,60 @@ public final class Lab3D extends Activity implements Choreographer.FrameCallback
         rendered=false;
     }
     /** Route band on the HERE route centreline. HERE Explore has no road width in VN, so the band is a fixed
-     *  3 m display width (narrower than any car road) and never presented as the road surface. */
+     *  3 m display width (narrower than any car road) and never presented as the road surface. R28: bridge spans
+     *  get a concrete deck with edge lines, tunnel spans a dashed line only (HERE StreetAttributes). */
     void buildMeshes(){
         Glb g=new Glb();
         int asphalt=g.material(.045,.05,.058,0,.88,0,0,0);
-        Glb.Strip band=new Glb.Strip();ribbon(band,0,3.0,.06);
-        band.addTo(g,asphalt);
+        int concrete=g.material(.30,.31,.32,0,.72,0,0,0);
         int cyan=g.material(.02,.62,.85,0,.35,.02,.55,.8);
-        Glb.Strip line=new Glb.Strip();ribbon(line,0,1.1,.14);
-        line.addTo(g,cyan);
+        // Intervals: tunnels and bridges from HERE attributes; the rest is ordinary road.
+        List<double[]> cuts=new ArrayList<>();cuts.addAll(structures.tunnels);cuts.addAll(structures.bridges);
+        cuts.sort((a,b)->Double.compare(a[0],b[0]));
+        Glb.Strip band=new Glb.Strip(),deck=new Glb.Strip(),line=new Glb.Strip(),edge=new Glb.Strip();
+        double at=0;
+        for(double[] c:cuts){
+            if(c[0]>at){strip(band,0,3.0,.06,at,c[0]);strip(line,0,1.1,.14,at,c[0]);}
+            boolean tunnel=structures.tunnels.contains(c);
+            if(tunnel){
+                // Underground: no surface band, a dashed cyan line shows the route continues below.
+                for(double d=c[0];d<c[1];d+=6)strip(line,0,1.1,.14,d,Math.min(c[1],d+3));
+            }else{
+                strip(deck,0,3.6,.06,c[0],c[1]);strip(line,0,1.1,.14,c[0],c[1]);
+                strip(edge,-1.85,.22,.10,c[0],c[1]);strip(edge,1.85,.22,.10,c[0],c[1]);
+            }
+            at=Math.max(at,c[1]);
+        }
+        if(at<total){strip(band,0,3.0,.06,at,total);strip(line,0,1.1,.14,at,total);}
+        band.addTo(g,asphalt);deck.addTo(g,concrete);edge.addTo(g,g.material(.75,.76,.78,0,.5,0,0,0));line.addTo(g,cyan);
         road=asset(g.build(),false);
         Glb l=new Glb();
         int white=l.material(.8,.8,.78,0,.6,.05,.05,.05);
         Glb.Strip dash=new Glb.Strip();
         for(double side:new double[]{-1.75,1.75})dashes(dash,side,.15,3,6,.12);
-        Glb.Strip edge=new Glb.Strip();ribbon(edge,-5.15,.18,.12);ribbon(edge,5.15,.18,.12);
-        dash.addTo(l,white);edge.addTo(l,white);
+        Glb.Strip edges=new Glb.Strip();strip(edges,-5.15,.18,.12,0,total);strip(edges,5.15,.18,.12,0,total);
+        dash.addTo(l,white);edges.addTo(l,white);
         lanes=asset(l.build(),false);
-        Log.i(TAG,"meshes band="+band.quads.size()+" lanes="+dash.quads.size());
+        Log.i(TAG,"meshes band="+band.quads.size()+" deck="+deck.quads.size()+" line="+line.quads.size()+" lanes="+dash.quads.size());
     }
-    /** Continuous strip offset sideways (m, + = right of travel) along the whole route. */
-    void ribbon(Glb.Strip s,double offset,double width,double y){
-        int n=pts.size();
+    /** Strip between two route distances (m): interior HERE vertices plus interpolated end points. */
+    void strip(Glb.Strip s,double offset,double width,double y,double from,double to){
+        if(to-from<.05)return;
+        List<double[]> p=new ArrayList<>();p.add(local(from));
+        int i=Arrays.binarySearch(cum,from);if(i<0)i=-i-1;else i++;
+        for(;i<pts.size()&&cum[i]<to;i++)p.add(new double[]{lx[i],lz[i]});
+        p.add(local(to));
+        int n=p.size();
         double[] ox=new double[n],oz=new double[n];
-        for(int i=0;i<n;i++){
-            double ax,az;
-            int a=Math.max(0,i-1),b=Math.min(n-1,i+1);
-            ax=lx[b]-lx[a];az=lz[b]-lz[a];double l=Math.hypot(ax,az);if(l<1e-6){ax=1;az=0;l=1;}
-            ox[i]=-az/l;oz[i]=ax/l;          // right-hand normal (x east, z south)
+        for(int k=0;k<n;k++){
+            double[] a=p.get(Math.max(0,k-1)),b=p.get(Math.min(n-1,k+1));
+            double ax=b[0]-a[0],az=b[1]-a[1],l=Math.hypot(ax,az);if(l<1e-6){ax=1;az=0;l=1;}
+            ox[k]=-az/l;oz[k]=ax/l;
         }
-        for(int i=0;i+1<n;i++){
-            double l0=offset-width/2,r0=offset+width/2;
-            s.quad(lx[i]+ox[i]*l0,lz[i]+oz[i]*l0,lx[i]+ox[i]*r0,lz[i]+oz[i]*r0,
-                   lx[i+1]+ox[i+1]*r0,lz[i+1]+oz[i+1]*r0,lx[i+1]+ox[i+1]*l0,lz[i+1]+oz[i+1]*l0,y);
+        double l0=offset-width/2,r0=offset+width/2;
+        for(int k=0;k+1<n;k++){
+            double[] a=p.get(k),b=p.get(k+1);
+            s.quad(a[0]+ox[k]*l0,a[1]+oz[k]*l0,a[0]+ox[k]*r0,a[1]+oz[k]*r0,b[0]+ox[k+1]*r0,b[1]+oz[k+1]*r0,b[0]+ox[k+1]*l0,b[1]+oz[k+1]*l0,y);
         }
     }
     void dashes(Glb.Strip s,double offset,double width,double dash,double gap,double y){
