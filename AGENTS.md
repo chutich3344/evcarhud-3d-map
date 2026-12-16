@@ -39,6 +39,8 @@ javac/java tests/pure/*Test.java, tests/pure/Replay.java   # test Java thuần
 
 ## Trạng thái mới nhất
 
+- Issue #7 R27–R30. R27.0 (4.25.0, 498), `HANDOFF_R27.0.md`, `docs/R27_3D_LAB_AUDIT.md`. Ghim đích 3D trong `Drive` (`destinationPin`, `tools/pin.py`). Lab 3D A/B/C là Activity riêng `Lab3D` (icon "EVCarHUD Lab 3D", Filament chỉ nạp ở đây; `CameraSync`, `Glb`, `ReplayClock`). Đo Lab: `python tools/lab.py shots|perf|replay|touch`. Trên VF7, Filament hay bị bỏ khung (fence GPU), dùng `--es sync yes` khi chụp ảnh. Điện thoại NOT TESTED.
+
 - Issue #5 R23–R26 trên nhánh làm việc. Xem `HANDOFF_R26.0.md` và `docs/R23_ROUTING_AUDIT.md`. R23 `a61732d`, R24 `40eb6f0`, R25 `9ae4b41`, R26.0 (4.24.0, 497). Điện thoại thật NOT TESTED.
 - R23–R25 giữ hình học HERE gốc, thẻ tuyến có quãng hẻm, xe mặc định 65%, trời mục tiêu 22%, viền mảnh, POI giữ trạng thái khi GPS yếu. Không suy ra kích thước mặt đường thật từ kiểu vẽ.
 - R26 `RuntimeHealth` giới hạn 30 FPS khi Android báo nhiệt từ mức vừa, log cục bộ `EVHealth`. LOD Filament chỉ trong `:fila` (tái tạo bằng `python tools/touring.py --lod`, đo bằng `python tools/proto_ab.py <dir> 3 lod`). Soak từ R26 có mẫu SurfaceFlinger riêng với nhịp callback UI.

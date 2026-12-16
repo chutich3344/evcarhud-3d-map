@@ -12,8 +12,8 @@ android {
         minSdk 24
         targetSdk 34
         testInstrumentationRunner "com.evcarhud.map3d.pure.GestureProbe"
-        versionCode 497
-        versionName "4.24.0"
+        versionCode 498
+        versionName "4.25.0"
         [HERE_ACCESS_KEY_ID:props.HERE_ACCESS_KEY_ID,HERE_ACCESS_KEY_SECRET:props.HERE_ACCESS_KEY_SECRET,HERE_WEB:rest.group(1)].each { k,v ->
             if (!v) throw new GradleException("Missing HERE configuration")
             buildConfigField 'String',k,groovy.json.JsonOutput.toJson(v)
@@ -24,9 +24,13 @@ android {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
+    androidResources { noCompress 'glb' }
 }
 dependencies {
     androidTestImplementation 'androidx.arch.core:core-runtime:2.1.0'
     implementation files('../app/libs/heresdk-explore-android-4.28.2.0.362203.aar')
     implementation 'androidx.appcompat:appcompat:1.6.1'
+    // R27 Lab 3D prototype only (Lab3D activity). Drive never references Filament classes.
+    implementation 'com.google.android.filament:filament-android:1.74.1'
+    implementation 'com.google.android.filament:gltfio-android:1.74.1'
 }

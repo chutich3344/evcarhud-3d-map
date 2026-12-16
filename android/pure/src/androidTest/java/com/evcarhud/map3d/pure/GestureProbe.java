@@ -213,6 +213,61 @@ public final class GestureProbe extends Instrumentation {
         check(!app.sim||!app.notice.getText().toString().contains("GPS có thể mất"),"no GPS hint in simulation");
     }
 
+
+    /** R27: destination pin lifecycle. Preview, 3D and 2D navigation, high-rate simulation to arrival, cancel. */
+    void destination() throws Exception {
+        runOnMainSync(()->{String[] d=destTarget.split(",");app.destination=new com.here.sdk.core.GeoCoordinates(Double.parseDouble(d[0]),Double.parseDouble(d[1]));app.destinationPin();app.route(app.lastFix);});
+        runOnMainSync(()->check(app.pin!=null,"pin shown as soon as the destination is chosen"));
+        waitFor(()->app.points!=null&&!app.routes.isEmpty(),"HERE route to the destination");
+        SystemClock.sleep(2500);
+        runOnMainSync(()->{
+            var end=app.points.get(app.points.size()-1);
+            Log.i("EVProbe",String.format(java.util.Locale.US,"route lengthM=%.0f endToPinM=%.1f approach=%s",app.total,Drive.distance(end,app.destination),app.approach!=null));
+            check(app.pin!=null&&Drive.distance(app.pin.getCoordinates(),app.destination)<.5,"pin on the destination in preview");
+        });
+        shot("dest-preview");
+        // Overview fitted to the route: the pin must project inside the map view, not under the bottom HUD.
+        runOnMainSync(()->{
+            var v=app.map.geoToViewCoordinates(app.destination);
+            int[] at=new int[2];app.bottom.getLocationOnScreen(at);
+            Log.i("EVProbe","pin view="+(v==null?"null":Math.round(v.x)+","+Math.round(v.y))+" bottomTop="+at[1]+" w="+app.map.getWidth()+" h="+app.map.getHeight());
+            check(v!=null&&v.x>0&&v.x<app.map.getWidth()&&v.y>0&&v.y<at[1],"pin visible above the route panel in preview");
+        });
+        runOnMainSync(()->{app.simulate();});
+        SystemClock.sleep(2500);
+        shot("dest-nav3d");
+        runOnMainSync(()->{app.tilt.performClick();check(!app.three&&app.pin!=null,"2D keeps the pin");});
+        SystemClock.sleep(1500);
+        runOnMainSync(()->{app.rate=16;app.rateButton.setText("16×");});
+        long end=SystemClock.elapsedRealtime()+240000;boolean nearShot=false,flat=false;
+        while(SystemClock.elapsedRealtime()<end){
+            boolean[] st=new boolean[2];
+            runOnMainSync(()->{st[0]=app.arrived;st[1]=app.total-app.progress<260;});
+            if(st[1]&&!nearShot){
+                nearShot=true;runOnMainSync(()->{app.rate=1;app.rateButton.setText("1×");});SystemClock.sleep(1200);shot("dest-near2d");
+                runOnMainSync(()->app.tilt.performClick());SystemClock.sleep(1800);shot("dest-near3d");
+                runOnMainSync(()->{check(app.three&&app.pin!=null,"3D near destination keeps the pin");
+                    var v=app.map.geoToViewCoordinates(app.destination);
+                    Log.i("EVProbe","near pin view="+(v==null?"null":Math.round(v.x)+","+Math.round(v.y))+" w="+app.map.getWidth()+" h="+app.map.getHeight());
+                    app.rate=4;app.rateButton.setText("4×");});
+                flat=true;
+            }
+            if(st[0])break;
+            SystemClock.sleep(100);
+        }
+        boolean[] done={false};
+        runOnMainSync(()->{done[0]=app.arrived;Log.i("EVProbe","arrived="+app.arrived+" notice="+app.notice.getText());});
+        check(flat,"simulation reached the last 260 m");
+        check(done[0],"arrival event at the route end");
+        SystemClock.sleep(600);
+        shot("dest-arrived");
+        runOnMainSync(()->check(app.pin!=null,"pin kept after arrival until cancel"));
+        runOnMainSync(()->app.clear());
+        SystemClock.sleep(1200);
+        runOnMainSync(()->check(app.pin==null&&app.approach==null,"cancel removes pin and approach line"));
+        shot("dest-cleared");
+    }
+
     /** R23: real HERE route from the current (test) GPS fix to Pearl Plaza's HERE access point. Checks the
      * route cards explain each route (main road, alleys) and that the off-graph notice matches expectSnap. */
     void routing() throws Exception {
@@ -316,7 +371,7 @@ public final class GestureProbe extends Instrumentation {
     long down;
     boolean ok;
     double beforeRange, beforeBearing, beforeProgress;
-    @Override public void onCreate(Bundle args) { super.onCreate(args); resilience=args!=null&&args.containsKey("resilience"); expectedOrigin=args==null?null:args.getString("origin"); comparison=args!=null&&args.containsKey("compare"); shadows=args!=null&&args.containsKey("shadows"); eco=args!=null&&args.containsKey("eco"); eventRun=args!=null&&args.containsKey("events"); rerouteMode=args!=null&&args.containsKey("reroute"); structureRun=args!=null&&args.containsKey("structures"); if(structureRun&&args.getString("structures").contains(","))structureDest=args.getString("structures"); routingRun=args!=null&&args.containsKey("routing");if(routingRun&&args.getString("routing").contains(","))routingDest=args.getString("routing");expectSnap=args!=null&&"yes".equals(args.getString("snap"));soakMinutes=args!=null&&args.containsKey("soak")?Double.parseDouble(args.getString("soak")):0; start(); }
+    @Override public void onCreate(Bundle args) { super.onCreate(args); resilience=args!=null&&args.containsKey("resilience"); expectedOrigin=args==null?null:args.getString("origin"); comparison=args!=null&&args.containsKey("compare"); shadows=args!=null&&args.containsKey("shadows"); eco=args!=null&&args.containsKey("eco"); eventRun=args!=null&&args.containsKey("events"); rerouteMode=args!=null&&args.containsKey("reroute"); structureRun=args!=null&&args.containsKey("structures"); if(structureRun&&args.getString("structures").contains(","))structureDest=args.getString("structures"); destRun=args!=null&&args.containsKey("dest");if(destRun&&args.getString("dest").contains(","))destTarget=args.getString("dest");routingRun=args!=null&&args.containsKey("routing");if(routingRun&&args.getString("routing").contains(","))routingDest=args.getString("routing");expectSnap=args!=null&&"yes".equals(args.getString("snap"));soakMinutes=args!=null&&args.containsKey("soak")?Double.parseDouble(args.getString("soak")):0; start(); }
     double soakMinutes;
     boolean rerouteMode;
     String expectedOrigin;
@@ -325,6 +380,8 @@ public final class GestureProbe extends Instrumentation {
     String structureDest="10.7745,106.7255";
     boolean routingRun,expectSnap;
     String routingDest="10.80001,106.71808";
+    boolean destRun;
+    String destTarget="10.7983,106.74416";
     void check(boolean pass, String label) {
         Log.i("EVProbe",(pass?"PASS ":"FAIL ")+label);
         if(!pass)ok=false;
@@ -376,6 +433,7 @@ public final class GestureProbe extends Instrumentation {
             if(comparison){compare();summary.putString("result","DONE");finish(-1,summary);return;}
             if(rerouteMode){rerouteRun();summary.putString("result",ok?"PASS":"FAIL");finish(ok?-1:0,summary);return;}
             if(soakMinutes>0){soak();summary.putString("result",ok?"PASS":"FAIL");finish(ok?-1:0,summary);return;}
+            if(destRun){destination();summary.putString("result",ok?"PASS":"FAIL");finish(ok?-1:0,summary);return;}
             if(routingRun){routing();summary.putString("result",ok?"PASS":"FAIL");finish(ok?-1:0,summary);return;}
             if(structureRun){structures();summary.putString("result",ok?"PASS":"FAIL");finish(ok?-1:0,summary);return;}
             if(eventRun){events();summary.putString("result",ok?"PASS":"FAIL");finish(ok?-1:0,summary);return;}

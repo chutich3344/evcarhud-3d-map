@@ -10,6 +10,13 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+        <!-- R27 prototype: separate launcher entry, Drive never opens it. Filament only loads here. -->
+        <activity android:name=".Lab3D" android:exported="true" android:launchMode="singleTop" android:label="EVCarHUD Lab 3D" android:taskAffinity="com.evcarhud.map3d.pure.lab" android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
     </application>
 </manifest>
 

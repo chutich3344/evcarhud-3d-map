@@ -604,7 +604,7 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
         if(!fresh()){note("Cần GPS mới để chọn điểm đến");return;}
         query.clearFocus();query.setText(name);searchId++;results.removeAllViews();
         getSystemService(android.view.inputmethod.InputMethodManager.class).hideSoftInputFromWindow(query.getWindowToken(),0);
-        destination=target;
+        destination=target;destinationPin();
         try{getPreferences(0).edit().putString("Lịch sử",new JSONArray().put(name).put(target.latitude).put(target.longitude).toString()).apply();}catch(Exception ignored){}
         
         route(lastFix);
@@ -1082,7 +1082,44 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
         }
         for(MapPolyline p:lines)if(!next.contains(p))map.getMapScene().removeMapPolyline(p);
         lines.clear();lines.addAll(next);
+        destinationPin();
     }
+    MapMarker3D pin;
+    MapPolyline approach;
+    GeoCoordinates pinAt;
+    /** R27: 3D destination pin, constant screen size, never hidden by buildings. A thin line joins it
+     *  to the HERE route end when the map-matched arrival point is more than 15 m away. */
+    void destinationPin(){
+        if(map==null)return;
+        GeoCoordinates end=null;
+        if(destination!=null&&!routes.isEmpty()){
+            try{
+                var sections=routes.get(Math.min(selected,routes.size()-1)).getSections();
+                var place=sections.get(sections.size()-1).getArrivalPlace();
+                end=place.mapMatchedCoordinates!=null?place.mapMatchedCoordinates:place.originalCoordinates;
+            }catch(RuntimeException e){end=null;}
+        }
+        try{
+            if(destination==null){
+                if(pin!=null){map.getMapScene().removeMapMarker3d(pin);pin=null;pinAt=null;Log.i("EVPure","pin removed");}
+            }else if(pin==null){
+                pin=new MapMarker3D(destination,new MapMarker3DModel("dest_pin.obj","dest_pin.png"),PIN_DP,RenderSize.Unit.DENSITY_INDEPENDENT_PIXELS);
+                pin.setDepthCheckEnabled(false);map.getMapScene().addMapMarker3d(pin);pinAt=destination;
+                Log.i("EVPure","pin added");
+            }else if(pinAt!=destination){pin.setCoordinates(destination);pinAt=destination;}
+            boolean gap=end!=null&&distance(end,destination)>15;
+            if(approach!=null&&(!gap||!drive&&!sim&&routes.isEmpty())){map.getMapScene().removeMapPolyline(approach);approach=null;}
+            if(gap&&approach==null){
+                approach=new MapPolyline(new com.here.sdk.core.GeoPolyline(Arrays.asList(end,destination)),new MapPolyline.SolidRepresentation(
+                    new MapMeasureDependentRenderSize(RenderSize.Unit.PIXELS,dp(2)),com.here.sdk.core.Color.valueOf(0xffffe3ea),
+                    new MapMeasureDependentRenderSize(RenderSize.Unit.PIXELS,dp(.6)),com.here.sdk.core.Color.valueOf(0xffa3122f),LineCap.ROUND));
+                approach.setDrawOrderType(DrawOrderType.MAP_SCENE_ADDITION_ORDER_INDEPENDENT);approach.setDrawOrder(90);
+                map.getMapScene().addMapPolyline(approach);
+                Log.i("EVPure",String.format(Locale.US,"pin approachM=%.0f",distance(end,destination)));
+            }
+        }catch(Exception e){Log.w("EVPure","Destination pin unavailable");}
+    }
+    static final int PIN_DP=58;
     void setFollow(boolean enabled){
         controller.reset();follow=enabled;lastWidth=0;syncRear();
         followButton.setContentDescription(enabled?"Đang theo xe":"Quay về xe");
