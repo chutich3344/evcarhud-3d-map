@@ -144,3 +144,13 @@ Mục tiêu ≥30% đạt cho RMSE vận tốc hiển thị trong Replay.java. K
 ## R31.0 · A/B/C trong menu chính + audit làn/offline · 4.29.0 (502)
 
 [Bàn giao](HANDOFF_R31.0.md) · [APK](artifacts/HERE-R31.0-502-test.apk) · [9 cặp ảnh Lab](artifacts/R31/Compare.html) · [Audit](docs/R31_LANE_OFFLINE_AUDIT.md). Auto Runner (Claude), Issue #8. Menu chính có "So sánh 3D · A/B/C": mở Lab cùng task với đúng `Route` HERE đang chọn (không tính lại), nút "← Lái xe" quay về còn tuyến. Tên A · HERE native / B · HERE + Filament / C · Lane DEMO hiện đầy đủ, C có băng DEMO đỏ, Lab chỉ mô phỏng. Filament chỉ vẽ khi camera/xe đổi. Audit AAR Explore 4.28.2: không có dữ liệu làn/bề rộng/vạch, không có `MapDownloader`/tìm kiếm/định tuyến offline → mesh làn theo mét và tải vùng: BLOCKER, không làm giả. Probe `abc` PASS, touch/events PASS, 12 bộ unit test PASS. VF7 treo hiển thị 2 lần, đã khởi động lại. Điện thoại NOT TESTED.
+
+## R32.0 · Bản đồ offline trong giới hạn HERE Explore · 4.30.0 (503)
+
+[Bàn giao](HANDOFF_R32.0.md) · [APK](artifacts/HERE-R32.0-503-test.apk) · [Cặp ảnh](artifacts/R32/Compare.html). Menu "Bản đồ offline":
+- dung lượng cache HERE thật;
+- chế độ "chỉ dùng bản đồ đã lưu" (`setOfflineMode`);
+- xóa cache ở lần mở kế tiếp;
+- chip trạng thái OFFLINE/Mất mạng (không giả traffic).
+
+Tải vùng/tỉnh, tìm kiếm/định tuyến offline, vạch/làn/giao lộ: BLOCKER với HERE Explore 4.28.2 (không có lớp API), không mua credits. Probe `offline` mới PASS (cả ngắt mạng thật và xóa khi mở lại), abc/touch/events PASS trên VF7. Điện thoại NOT TESTED.

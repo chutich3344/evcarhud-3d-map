@@ -320,7 +320,67 @@ public final class GestureProbe extends Instrumentation {
         runOnMainSync(()->{app.clear();var e=app.getPreferences(0).edit();if(history[0]==null)e.remove("Lịch sử");else e.putString("Lịch sử",history[0]);e.commit();});
     }
 
-    boolean abcRun;
+    boolean abcRun,offlineRun;
+    void radios(boolean on){
+        for(String svc:new String[]{"wifi","data"}){
+            try{getUiAutomation().executeShellCommand("svc "+svc+(on?" enable":" disable")).close();}catch(Exception e){Log.w("EVProbe","svc "+e);}
+        }
+    }
+    String dialogText(){
+        var tv=app.offlineDialog==null?null:(android.widget.TextView)app.offlineDialog.findViewById(android.R.id.message);
+        return tv==null?"":tv.getText().toString();
+    }
+    /** R32: offline map management within HERE Explore limits (cache, cache-only mode, clear on restart, network chip). */
+    void offlineMap() throws Exception {
+        runOnMainSync(()->{app.setCacheOnly(false);app.menu.performClick();});
+        SystemClock.sleep(800);
+        runOnMainSync(()->check(app.offlineButton.isShown()&&app.offlineButton.getText().toString().startsWith("Bản đồ offline"),"menu item 'Bản đồ offline'"));
+        runOnMainSync(()->app.offlineButton.performClick());
+        for(int i=0;i<40&&!dialogText().contains("MB");i++)SystemClock.sleep(250);
+        SystemClock.sleep(500);
+        shot("offline-panel");
+        runOnMainSync(()->{
+            String t=dialogText();Log.i("EVProbe","offline panel="+t.replace('\n',' '));
+            check(app.offlineDialog.isShowing()&&t.contains("MB"),"panel shows cache size");
+            check(t.contains("không có tải vùng")&&t.contains("BLOCKER"),"panel states the Explore blocker (no region download)");
+            check(!t.contains("0.0 MB /"),"cache size measured from the real HERE cache folder");
+            app.offlineDialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick();
+        });
+        SystemClock.sleep(1500);
+        int[] calls={0};
+        runOnMainSync(()->{
+            var e=com.here.sdk.core.engine.SDKNativeEngine.getSharedInstance();
+            check(app.cacheOnly&&e.isOfflineMode(),"cache-only switches the HERE SDK to offline mode");
+            check(app.netChip.isShown()&&app.netChip.getText().toString().startsWith("OFFLINE"),"OFFLINE chip visible: "+app.netChip.getText());
+            calls[0]=app.routeCalls;
+            app.saved("Lịch sử",false);
+        });
+        SystemClock.sleep(2000);
+        runOnMainSync(()->check(app.routeCalls==calls[0]&&app.routeRetry.isShown()&&app.status.getText().toString().contains("không định tuyến offline"),"no online routing in cache-only mode, retry offered: "+app.status.getText()));
+        shot("offline-cacheonly");
+        runOnMainSync(()->{app.clear();app.setCacheOnly(false);});
+        SystemClock.sleep(1500);
+        runOnMainSync(()->{
+            var e=com.here.sdk.core.engine.SDKNativeEngine.getSharedInstance();
+            check(!app.cacheOnly&&!e.isOfflineMode()&&!app.netChip.isShown(),"online again, chip hidden");
+        });
+        radios(false);
+        waitFor(()->app.offline(),"network down");
+        SystemClock.sleep(1200);
+        runOnMainSync(()->check(app.netChip.isShown()&&app.netChip.getText().toString().startsWith("Mất mạng"),"network-loss chip: "+app.netChip.getText()));
+        shot("offline-network");
+        radios(true);
+        waitFor(()->!app.offline(),"network up");
+        SystemClock.sleep(1500);
+        runOnMainSync(()->check(!app.netChip.isShown(),"chip hidden after reconnect"));
+        // Clear is applied at the next start (the HERE engine holds the cache while running).
+        runOnMainSync(()->{app.offlineButton.performClick();});
+        SystemClock.sleep(1500);
+        runOnMainSync(()->app.offlineDialog.getButton(android.content.DialogInterface.BUTTON_NEUTRAL).performClick());
+        SystemClock.sleep(1000); // AlertDialog delivers button clicks through a Handler message
+        runOnMainSync(()->check(app.getPreferences(0).getBoolean("clearCache",false),"clear requested for the next start"));
+    }
+
     /** R31: A/B/C comparison from the main menu. Real button clicks: menu, "So sánh 3D", A, B, C, back. */
     void abc() throws Exception {
         runOnMainSync(()->app.saved("Lịch sử",false));
@@ -502,7 +562,7 @@ public final class GestureProbe extends Instrumentation {
     long down;
     boolean ok;
     double beforeRange, beforeBearing, beforeProgress;
-    @Override public void onCreate(Bundle args) { super.onCreate(args); resilience=args!=null&&args.containsKey("resilience"); expectedOrigin=args==null?null:args.getString("origin"); comparison=args!=null&&args.containsKey("compare"); shadows=args!=null&&args.containsKey("shadows"); eco=args!=null&&args.containsKey("eco"); eventRun=args!=null&&args.containsKey("events"); rerouteMode=args!=null&&args.containsKey("reroute"); structureRun=args!=null&&args.containsKey("structures"); if(structureRun&&args.getString("structures").contains(","))structureDest=args.getString("structures"); replayMode=args!=null&&args.containsKey("replay");if(replayMode)replayRate=Integer.parseInt(args.getString("replay"));if(args!=null&&args.getString("replaydest")!=null)replayDest=args.getString("replaydest");destRun=args!=null&&args.containsKey("dest");if(destRun&&args.getString("dest").contains(","))destTarget=args.getString("dest");routingRun=args!=null&&args.containsKey("routing");if(routingRun&&args.getString("routing").contains(","))routingDest=args.getString("routing");expectSnap=args!=null&&"yes".equals(args.getString("snap"));abcRun=args!=null&&args.containsKey("abc");soakMinutes=args!=null&&args.containsKey("soak")?Double.parseDouble(args.getString("soak")):0; start(); }
+    @Override public void onCreate(Bundle args) { super.onCreate(args); resilience=args!=null&&args.containsKey("resilience"); expectedOrigin=args==null?null:args.getString("origin"); comparison=args!=null&&args.containsKey("compare"); shadows=args!=null&&args.containsKey("shadows"); eco=args!=null&&args.containsKey("eco"); eventRun=args!=null&&args.containsKey("events"); rerouteMode=args!=null&&args.containsKey("reroute"); structureRun=args!=null&&args.containsKey("structures"); if(structureRun&&args.getString("structures").contains(","))structureDest=args.getString("structures"); replayMode=args!=null&&args.containsKey("replay");if(replayMode)replayRate=Integer.parseInt(args.getString("replay"));if(args!=null&&args.getString("replaydest")!=null)replayDest=args.getString("replaydest");destRun=args!=null&&args.containsKey("dest");if(destRun&&args.getString("dest").contains(","))destTarget=args.getString("dest");routingRun=args!=null&&args.containsKey("routing");if(routingRun&&args.getString("routing").contains(","))routingDest=args.getString("routing");expectSnap=args!=null&&"yes".equals(args.getString("snap"));abcRun=args!=null&&args.containsKey("abc");offlineRun=args!=null&&args.containsKey("offline");soakMinutes=args!=null&&args.containsKey("soak")?Double.parseDouble(args.getString("soak")):0; start(); }
     double soakMinutes;
     boolean rerouteMode;
     String expectedOrigin;
@@ -569,6 +629,7 @@ public final class GestureProbe extends Instrumentation {
             if(destRun){destination();summary.putString("result",ok?"PASS":"FAIL");finish(ok?-1:0,summary);return;}
             if(routingRun){routing();summary.putString("result",ok?"PASS":"FAIL");finish(ok?-1:0,summary);return;}
             if(structureRun){structures();summary.putString("result",ok?"PASS":"FAIL");finish(ok?-1:0,summary);return;}
+            if(offlineRun){try{offlineMap();}finally{radios(true);runOnMainSync(()->app.setCacheOnly(false));}summary.putString("result",ok?"PASS":"FAIL");finish(ok?-1:0,summary);return;}
             if(abcRun){abc();summary.putString("result",ok?"PASS":"FAIL");finish(ok?-1:0,summary);return;}
             if(eventRun){events();summary.putString("result",ok?"PASS":"FAIL");finish(ok?-1:0,summary);return;}
             runOnMainSync(()->app.saved("Lịch sử",false));

@@ -40,6 +40,7 @@ javac/java tests/pure/*Test.java, tests/pure/Replay.java   # test Java thuần
 ## Trạng thái mới nhất
 
 - Issue #8 R31–R34. R31.0 (4.29.0, 502), `HANDOFF_R31.0.md`, `docs/R31_LANE_OFFLINE_AUDIT.md`: menu `Drive` → "So sánh 3D · A/B/C" mở `Lab3D` với `Route` đang chọn (`Lab3D.shared`), probe `python tools/probe.py abc <dir> <p>`. Làn theo mét và tải vùng offline BLOCKER với HERE Explore. Điện thoại NOT TESTED.
+- R32.0 (4.30.0, 503) `HANDOFF_R32.0.md`: menu "Bản đồ offline" (cache HERE, `setOfflineMode`, xóa khi mở lại, chip `netChip`), probe `python tools/probe.py offline <dir> <p>` (tự ngắt/khôi phục `svc wifi/data`).
 - Issue #7 R27–R30. R27.0 (4.25.0, 498), `HANDOFF_R27.0.md`, `docs/R27_3D_LAB_AUDIT.md`. Ghim đích 3D trong `Drive` (`destinationPin`, `tools/pin.py`). Lab 3D A/B/C là Activity riêng `Lab3D` (icon "EVCarHUD Lab 3D", Filament chỉ nạp ở đây; `CameraSync`, `Glb`, `ReplayClock`). Đo Lab: `python tools/lab.py shots|perf|replay|touch`. Trên VF7, Filament hay bị bỏ khung (fence GPU), dùng `--es sync yes` khi chụp ảnh. Điện thoại NOT TESTED.
 - R28.0 (499) vòng đời ghim + cầu/hầm Lab, R29.0 (500) traffic trên tuyến Lab, R30.0 (4.28.0, 501) `Drive` mô phỏng bằng `ReplayClock` 1–16× (chờ trước điểm rẽ chưa cảnh báo), `HANDOFF_R30.0.md`, probe `RATE=16 python tools/probe.py replay <dir> <p>`.
 

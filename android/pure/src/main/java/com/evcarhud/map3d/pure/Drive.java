@@ -186,7 +186,9 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN);
         root=new FrameLayout(this);setContentView(root);
         try{
+            clearCacheIfRequested();
             SDKNativeEngine.makeSharedInstance(this,new SDKOptions(AuthenticationMode.withKeySecret(BuildConfig.HERE_ACCESS_KEY_ID,BuildConfig.HERE_ACCESS_KEY_SECRET)));
+            offlineStart();
             watch();
             map=new MapView(this);map.onCreate(state);root.addView(map);
             sampleThermal(SystemClock.elapsedRealtime());
@@ -338,6 +340,7 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
         returnButton=button(options,"Tự về xe",()->{returnChoice=(returnChoice+1)%FollowController.IDLE_CHOICES.length;preferences();});
         sizeButton=button(options,"Cỡ xe",()->{sizeChoice=(sizeChoice+1)%Track.CAR_SIZES.length;lastScale=-1;preferences();camera();});
         labButton=button(options,"So sánh 3D · A/B/C",this::openLab);
+        offlineButton=button(options,"Bản đồ offline",this::offlinePanel);
         returnChoice=Math.floorMod(getPreferences(0).getInt("returnChoice",0),FollowController.IDLE_CHOICES.length);
         sizeChoice=Math.floorMod(getPreferences(0).getInt("carSize",0),Track.CAR_SIZES.length);
         eco=getPreferences(0).getBoolean("eco",false);
@@ -384,6 +387,9 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
         LinearLayout strip=(LinearLayout)notice.getParent();
         place(strip,Gravity.TOP|Gravity.CENTER_HORIZONTAL,-2,15,0);strip.setElevation(dp(7));
         notice.setVisibility(View.GONE);notice.setMinHeight(dp(35));
+        netChip=new TextView(this);netChip.setTextSize(13);netChip.setTextColor(0xffffe2b0);
+        netChip.setPadding(dp(12),dp(6),dp(12),dp(6));background(netChip,0xf0413016,14);netChip.setVisibility(View.GONE);
+        place(netChip,Gravity.TOP|Gravity.END,-2,14,0);netChip.setElevation(dp(8));
         setFollow(true);
         root.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{if(r-l!=or-ol||b-t!=ob-ot)fitHud();});
         root.getViewTreeObserver().addOnGlobalLayoutListener(this::placeWatermark);
@@ -402,7 +408,94 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
     }
     boolean eco;
     int returnChoice, sizeChoice;
-    TextView ecoButton, returnButton, sizeButton, labButton;
+    TextView ecoButton, returnButton, sizeButton, labButton, offlineButton, netChip;
+    /** R32: HERE Explore 4.28.2 has no MapDownloader/offline search/offline routing (docs/R31_LANE_OFFLINE_AUDIT.md).
+     *  What it has: an online tile cache and SDKNativeEngine.setOfflineMode (render from cache only). */
+    boolean cacheOnly;
+    String cachePath;
+    android.app.AlertDialog offlineDialog;
+    android.net.ConnectivityManager.NetworkCallback netWatch;
+    void clearCacheIfRequested(){
+        var prefs=getPreferences(0);
+        String path=prefs.getString("cachePath",null);
+        if(!prefs.getBoolean("clearCache",false)||TextUtils.isEmpty(path))return;
+        long[] freed={0,0};deleteTree(new File(path),freed);
+        prefs.edit().putBoolean("clearCache",false).apply();
+        Log.i("EVPure","offline cacheCleared bytes="+freed[0]+" files="+freed[1]+" path="+path);
+        ui.post(()->note("Đã xóa cache bản đồ ("+mb(freed[0])+")"));
+    }
+    static void deleteTree(File f,long[] freed){
+        File[] list=f.listFiles();
+        if(list!=null)for(File c:list)deleteTree(c,freed);
+        long n=f.isFile()?f.length():0;
+        if(f.delete()&&n>0){freed[0]+=n;freed[1]++;}
+    }
+    static long size(File f){
+        if(f.isFile())return f.length();
+        long t=0;File[] list=f.listFiles();if(list!=null)for(File c:list)t+=size(c);return t;
+    }
+    static String mb(long bytes){return String.format(Locale.US,"%.1f MB",bytes/1048576.);}
+    void offlineStart(){
+        var engine=SDKNativeEngine.getSharedInstance();
+        var opts=engine.getOptions();
+        // An empty SDKOptions.cachePath means HERE's default: <app cache dir>/v1 (measured on VF7).
+        cachePath=TextUtils.isEmpty(opts.cachePath)?new File(getCacheDir(),"v1").getAbsolutePath():opts.cachePath;
+        cacheOnly=getPreferences(0).getBoolean("cacheOnly",false);
+        getPreferences(0).edit().putString("cachePath",cachePath).apply();
+        if(cacheOnly)engine.setOfflineMode(true);
+        Log.i("EVPure","offline start cacheOnly="+cacheOnly+" cacheLimitBytes="+opts.cacheSizeInBytes+" sdkOffline="+engine.isOfflineMode()+" path="+cachePath);
+        try{
+            var cm=getSystemService(android.net.ConnectivityManager.class);
+            netWatch=new android.net.ConnectivityManager.NetworkCallback(){
+                @Override public void onAvailable(android.net.Network n){ui.post(Drive.this::networkChip);}
+                @Override public void onLost(android.net.Network n){ui.postDelayed(Drive.this::networkChip,300);}
+                @Override public void onCapabilitiesChanged(android.net.Network n,android.net.NetworkCapabilities c){ui.post(Drive.this::networkChip);}
+            };
+            cm.registerDefaultNetworkCallback(netWatch);
+        }catch(RuntimeException e){Log.w("EVPure","network callback "+e);}
+    }
+    /** Always-visible state when the map cannot fetch new tiles: never pretend data is live. */
+    void networkChip(){
+        if(netChip==null||isDestroyed())return;
+        boolean lost=offline();
+        String text=cacheOnly?"OFFLINE · chỉ bản đồ đã lưu":lost?"Mất mạng · bản đồ đã lưu, không traffic":null;
+        netChip.setVisibility(text==null?View.GONE:View.VISIBLE);
+        if(text!=null&&!TextUtils.equals(text,netChip.getText())){netChip.setText(text);Log.i("EVPure","offline chip="+text);}
+    }
+    void offlinePanel(){
+        options.setVisibility(View.GONE);
+        var engine=SDKNativeEngine.getSharedInstance();
+        long limit=engine==null?0:engine.getOptions().cacheSizeInBytes;
+        android.app.AlertDialog[] box={null};
+        Runnable fill=()->network.execute(()->{
+            long used=cachePath==null?0:size(new File(cachePath));
+            String msg="Đã lưu trên máy: "+mb(used)+(limit>0?" / giới hạn "+mb(limit):"")+"\n"
+                +"Mạng: "+(offline()?"không có":"có")+" · Chế độ: "+(cacheOnly?"chỉ dùng bản đồ đã lưu":"online, tự lưu vùng đã xem")+"\n\n"
+                +"HERE SDK Explore 4.28.2 không có tải vùng/tỉnh, tìm kiếm offline, định tuyến offline. "
+                +"Cần HERE Navigate + giấy phép (BLOCKER, không mua credits). Vì không tải vùng nên Wi-Fi-only, tiến độ, cập nhật vùng chưa áp dụng.\n"
+                +"Bản đồ offline hiện chỉ gồm các khu vực đã xem khi có mạng.";
+            Log.i("EVPure","offline panel usedBytes="+used+" limitBytes="+limit+" cacheOnly="+cacheOnly+" network="+!offline());
+            ui.post(()->{if(box[0]!=null&&box[0].isShowing())box[0].setMessage(msg);});
+        });
+        offlineDialog=box[0]=new android.app.AlertDialog.Builder(this)
+            .setTitle("Bản đồ offline (HERE Explore)")
+            .setMessage("Đang đo dung lượng…")
+            .setPositiveButton(cacheOnly?"Tắt chỉ-offline":"Chỉ dùng bản đồ đã lưu",(d,w)->setCacheOnly(!cacheOnly))
+            .setNeutralButton("Xóa bản đồ đã lưu",(d,w)->{
+                getPreferences(0).edit().putBoolean("clearCache",true).apply();
+                Log.i("EVPure","offline clear requested");
+                note("Sẽ xóa khi mở lại app (HERE đang dùng cache)");
+            })
+            .setNegativeButton("Đóng",null).show();
+        fill.run();
+    }
+    void setCacheOnly(boolean on){
+        cacheOnly=on;getPreferences(0).edit().putBoolean("cacheOnly",on).apply();
+        var engine=SDKNativeEngine.getSharedInstance();if(engine!=null)engine.setOfflineMode(on);
+        Log.i("EVPure","offline cacheOnly="+on+" sdkOffline="+(engine!=null&&engine.isOfflineMode()));
+        refreshMenu();networkChip();
+        note(on?"Chỉ dùng bản đồ đã lưu: không tải mới, không traffic":"Bản đồ online");
+    }
     /** R31: A/B/C comparison opened from the main menu, in this task (Back returns here). Same HERE route
      *  (current route if one is set, else the pilot Nguyen Huu Canh -> Vu Tong Phan), same replay position and
      *  camera range. The Lab is simulation-only: C is a labelled DEMO and never drives real guidance. */
@@ -482,6 +575,7 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
         if(returnButton!=null)menuIcon(returnButton,"target",returnChoice!=0);
         if(sizeButton!=null)menuIcon(sizeButton,"car",sizeChoice!=2);
         if(labButton!=null)menuIcon(labButton,"view3d",false);
+        if(offlineButton!=null)menuIcon(offlineButton,"layers",cacheOnly);
     }
     void menuIcon(TextView v,String glyph,boolean on){
         v.setCompoundDrawables(new Glyph(glyph,on?CYAN:0xffc3d3e5,dp(20)),null,null,null);
@@ -568,6 +662,7 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
         }catch(Exception e){note("Chưa lưu điểm đến");}
     }
     boolean offline(){
+        if(cacheOnly)return true;
         try{
             var cm=getSystemService(android.net.ConnectivityManager.class);
             var net=cm.getActiveNetwork();
@@ -637,7 +732,7 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
     void failedPreview(){
         boolean lost=offline();
         diagnostic(lost?RuntimeHealth.Event.OFFLINE:RuntimeHealth.Event.ROUTE_FAILED);
-        status.setText(lost?"Mất kết nối mạng":"Không có tuyến HERE");
+        status.setText(cacheOnly?"Bản đồ đã lưu · không định tuyến offline":lost?"Mất kết nối mạng":"Không có tuyến HERE");
         routeRetry.setVisibility(View.VISIBLE);
         fitHud();
     }
@@ -1540,7 +1635,7 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
             frames=slow=0;frameSum=worst=0;lastMetrics=now;
         }
     }
-    @Override protected void onResume(){super.onResume();if(map!=null){map.onResume();resumed=true;
+    @Override protected void onResume(){super.onResume();networkChip();if(map!=null){map.onResume();resumed=true;
         if(!sim&&!fresh()){
             syncRear();
             if(follow&&!drive&&routes.isEmpty()){
@@ -1561,6 +1656,7 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
     }
     @Override protected void onDestroy(){
         if(gps!=null&&listening)gps.removeUpdates(this);
+        if(netWatch!=null)try{getSystemService(android.net.ConnectivityManager.class).unregisterNetworkCallback(netWatch);}catch(RuntimeException ignored){}
         if(tone!=null)tone.release();
         generation++;searchId++;network.shutdownNow();ui.removeCallbacksAndMessages(null);
         if(map!=null)map.onDestroy();
