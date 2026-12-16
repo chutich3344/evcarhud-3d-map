@@ -276,6 +276,44 @@ public final class GestureProbe extends Instrumentation {
         runOnMainSync(()->{var e=app.getPreferences(0).edit();if(history[0]==null)e.remove("Lịch sử");else e.putString("Lịch sử",history[0]);e.commit();});
     }
 
+
+    /** R30: long HERE route replayed at a fixed rate to the destination. Every junction maneuver must be crossed
+     * in order by the replay clock and get its turn alert; the arrival fires and the simulation stops at the end. */
+    void replayRun() throws Exception {
+        String[] history={null};
+        runOnMainSync(()->history[0]=app.getPreferences(0).getString("Lịch sử",null));
+        runOnMainSync(()->{String[] d=replayDest.split(",");app.select("Thử dài",new com.here.sdk.core.GeoCoordinates(Double.parseDouble(d[0]),Double.parseDouble(d[1])));});
+        waitFor(()->app.points!=null&&!app.routes.isEmpty(),"HERE long route");
+        SystemClock.sleep(1500);
+        int[] n={0};
+        runOnMainSync(()->{n[0]=app.junctions.size();Log.i("EVProbe",String.format(java.util.Locale.US,"replay route lengthM=%.0f junctions=%d rate=%d",app.total,n[0],replayRate));
+            app.simulate();app.rate=replayRate;app.rateButton.setText(replayRate+"×");});
+        long cpu=android.os.Process.getElapsedCpuTime(),wall=SystemClock.elapsedRealtime();
+        long end=SystemClock.elapsedRealtime()+Math.max(60000,(long)(app.total/(50/3.6)/replayRate*1000*2.5));
+        boolean[] st=new boolean[2];
+        while(SystemClock.elapsedRealtime()<end){
+            runOnMainSync(()->{st[0]=app.arrived;st[1]=app.paused;});
+            if(st[0]&&st[1])break;
+            SystemClock.sleep(200);
+        }
+        long cpuMs=android.os.Process.getElapsedCpuTime()-cpu,wallMs=SystemClock.elapsedRealtime()-wall;
+        Log.i("EVProbe","replay cpuMs="+cpuMs+" wallMs="+wallMs+" pssKB="+android.os.Debug.getPss());
+        shot("replay-arrived");
+        runOnMainSync(()->{
+            var keys=new java.util.ArrayList<>(new java.util.TreeSet<>(app.junctions));
+            boolean ordered=true;for(int i=1;i<app.alerted.size();i++)ordered&=app.alerted.get(i)>app.alerted.get(i-1);
+            var missed=new java.util.ArrayList<Integer>();for(Integer k:keys)if(!app.alerted.contains(k))missed.add(k);
+            Log.i("EVProbe","replay crossed="+app.crossed.size()+"/"+app.replay.events()+" alerted="+app.alerted.size()+"/"+keys.size()+" missed="+missed+" virtualS="+Math.round(app.replay.virtualSeconds()));
+            boolean crossOrder=true;for(int i=0;i<app.crossed.size();i++)crossOrder&=app.crossed.get(i)==i;
+            check(app.crossed.size()==app.replay.events()&&crossOrder,"replay clock crossed every junction and the arrival in order ("+app.crossed.size()+"/"+app.replay.events()+")");
+            check(missed.isEmpty(),replayRate+"x turn alert for every junction maneuver ("+app.alerted.size()+"/"+keys.size()+")");
+            check(ordered,"turn alerts in route order");
+            check(app.arrived&&app.paused&&app.progress>=app.total,"arrival event and simulation stopped at the destination");
+            check(app.pin!=null,"destination pin at arrival");
+        });
+        runOnMainSync(()->{app.clear();var e=app.getPreferences(0).edit();if(history[0]==null)e.remove("Lịch sử");else e.putString("Lịch sử",history[0]);e.commit();});
+    }
+
     int hudSamples,hudVisible,hudCovered;String hudWhere="";
     /** Pin anchor (ground point) and head (about 50 dp above on screen) against visible HUD panels. */
     void hudSample(){
@@ -396,7 +434,7 @@ public final class GestureProbe extends Instrumentation {
     long down;
     boolean ok;
     double beforeRange, beforeBearing, beforeProgress;
-    @Override public void onCreate(Bundle args) { super.onCreate(args); resilience=args!=null&&args.containsKey("resilience"); expectedOrigin=args==null?null:args.getString("origin"); comparison=args!=null&&args.containsKey("compare"); shadows=args!=null&&args.containsKey("shadows"); eco=args!=null&&args.containsKey("eco"); eventRun=args!=null&&args.containsKey("events"); rerouteMode=args!=null&&args.containsKey("reroute"); structureRun=args!=null&&args.containsKey("structures"); if(structureRun&&args.getString("structures").contains(","))structureDest=args.getString("structures"); destRun=args!=null&&args.containsKey("dest");if(destRun&&args.getString("dest").contains(","))destTarget=args.getString("dest");routingRun=args!=null&&args.containsKey("routing");if(routingRun&&args.getString("routing").contains(","))routingDest=args.getString("routing");expectSnap=args!=null&&"yes".equals(args.getString("snap"));soakMinutes=args!=null&&args.containsKey("soak")?Double.parseDouble(args.getString("soak")):0; start(); }
+    @Override public void onCreate(Bundle args) { super.onCreate(args); resilience=args!=null&&args.containsKey("resilience"); expectedOrigin=args==null?null:args.getString("origin"); comparison=args!=null&&args.containsKey("compare"); shadows=args!=null&&args.containsKey("shadows"); eco=args!=null&&args.containsKey("eco"); eventRun=args!=null&&args.containsKey("events"); rerouteMode=args!=null&&args.containsKey("reroute"); structureRun=args!=null&&args.containsKey("structures"); if(structureRun&&args.getString("structures").contains(","))structureDest=args.getString("structures"); replayMode=args!=null&&args.containsKey("replay");if(replayMode)replayRate=Integer.parseInt(args.getString("replay"));if(args!=null&&args.getString("replaydest")!=null)replayDest=args.getString("replaydest");destRun=args!=null&&args.containsKey("dest");if(destRun&&args.getString("dest").contains(","))destTarget=args.getString("dest");routingRun=args!=null&&args.containsKey("routing");if(routingRun&&args.getString("routing").contains(","))routingDest=args.getString("routing");expectSnap=args!=null&&"yes".equals(args.getString("snap"));soakMinutes=args!=null&&args.containsKey("soak")?Double.parseDouble(args.getString("soak")):0; start(); }
     double soakMinutes;
     boolean rerouteMode;
     String expectedOrigin;
@@ -405,7 +443,8 @@ public final class GestureProbe extends Instrumentation {
     String structureDest="10.7745,106.7255";
     boolean routingRun,expectSnap;
     String routingDest="10.80001,106.71808";
-    boolean destRun;
+    boolean destRun,replayMode;
+    String replayDest="10.8490,106.7720";int replayRate=16;
     String destTarget="10.7983,106.74416";
     void check(boolean pass, String label) {
         Log.i("EVProbe",(pass?"PASS ":"FAIL ")+label);
@@ -458,6 +497,7 @@ public final class GestureProbe extends Instrumentation {
             if(comparison){compare();summary.putString("result","DONE");finish(-1,summary);return;}
             if(rerouteMode){rerouteRun();summary.putString("result",ok?"PASS":"FAIL");finish(ok?-1:0,summary);return;}
             if(soakMinutes>0){soak();summary.putString("result",ok?"PASS":"FAIL");finish(ok?-1:0,summary);return;}
+            if(replayMode){replayRun();summary.putString("result",ok?"PASS":"FAIL");finish(ok?-1:0,summary);return;}
             if(destRun){destination();summary.putString("result",ok?"PASS":"FAIL");finish(ok?-1:0,summary);return;}
             if(routingRun){routing();summary.putString("result",ok?"PASS":"FAIL");finish(ok?-1:0,summary);return;}
             if(structureRun){structures();summary.putString("result",ok?"PASS":"FAIL");finish(ok?-1:0,summary);return;}

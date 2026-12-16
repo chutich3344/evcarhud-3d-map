@@ -407,7 +407,7 @@ public final class Lab3D extends Activity implements Choreographer.FrameCallback
     }
     // ---------------- Frame ----------------
     @Override public void doFrame(long now){
-        if(isDestroyed())return;
+        if(isDestroyed()||isFinishing())return;
         Choreographer.getInstance().postFrameCallback(this);
         double dt=lastNanos==0?0:(now-lastNanos)/1e9;lastNanos=now;
         frames++;
@@ -497,8 +497,9 @@ public final class Lab3D extends Activity implements Choreographer.FrameCallback
             return (Long.parseLong(f[11])+Long.parseLong(f[12]))*10;
         }catch(Exception e){return 0;}
     }
-    @Override protected void onResume(){super.onResume();map.onResume();lastNanos=0;}
-    @Override protected void onPause(){map.onPause();super.onPause();}
+    // Stop the frame loop in the background: HERE camera updates and Filament frames must not run behind Drive.
+    @Override protected void onResume(){super.onResume();map.onResume();lastNanos=0;if(ready){Choreographer.getInstance().removeFrameCallback(this);Choreographer.getInstance().postFrameCallback(this);}}
+    @Override protected void onPause(){Choreographer.getInstance().removeFrameCallback(this);map.onPause();super.onPause();}
     @Override protected void onDestroy(){
         Choreographer.getInstance().removeFrameCallback(this);
         if(engine!=null){

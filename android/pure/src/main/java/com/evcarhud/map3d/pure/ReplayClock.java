@@ -21,6 +21,14 @@ public final class ReplayClock {
     double speed=40/3.6;
     int rate=1;
     boolean arrived, paused;
+    /** Per-instance clamp; Drive keeps its pre-R30 value (0.15 s) so 1-4x behave exactly as before. */
+    double maxStep=MAX_STEP;
+    /** R30: progress never passes this point (m) until it is cleared; the virtual clock keeps running
+     *  (the vehicle waits, so alert cooldowns can elapse). Lets a host hold before a maneuver whose alert has not fired yet. */
+    double hold=Double.POSITIVE_INFINITY;
+    public void hold(double metres){hold=metres;}
+    public void release(){hold=Double.POSITIVE_INFINITY;}
+    public boolean holding(){return progress>=hold&&progress<total;}
 
     /** @param total route length (m); @param offsets event positions (m), any order; clamped to [0,total]. */
     public ReplayClock(double total,double[] offsets){
@@ -45,9 +53,10 @@ public final class ReplayClock {
     public List<Integer> step(double realSeconds){
         List<Integer> crossed=new ArrayList<>();
         if(arrived||paused||!(realSeconds>0))return crossed;
-        double dt=Math.min(realSeconds,MAX_STEP)*rate;
+        double dt=Math.min(realSeconds,maxStep)*rate;
+        double move=Math.min(speed*dt,Math.max(0,Math.min(total,hold)-progress));
         virtualSeconds+=dt;
-        progress=Math.min(total,progress+speed*dt);
+        progress=Math.min(total,progress+move);
         while(next<offsets.length&&offsets[next]<=progress)crossed.add(next++);
         if(progress>=total)arrived=true;
         return crossed;

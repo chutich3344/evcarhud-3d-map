@@ -136,3 +136,7 @@ Mục tiêu ≥30% đạt cho RMSE vận tốc hiển thị trong Replay.java. K
 ## R29.0 · Lab 3D: traffic trên tuyến, cự ly, đối chiếu tiêu chí · 4.27.0 (500)
 
 [Bàn giao](HANDOFF_R29.0.md) · [APK](artifacts/HERE-R29.0-500-test.apk) · [10 cặp ảnh](artifacts/R29/Compare.html). Chỉ đổi Lab. Viền dải tuyến cam/đỏ theo jam factor thật của span HERE, tuyến luôn cyan. Nút Giao thông, cự ly 70/115/180 m, trời 0% (≤ 25%). Thêm bảng tiêu chí kiểu CarView AA trong audit: không khẳng định ngang bằng. Nhà không che được lớp Filament, thiếu dữ liệu làn. Replay 16× và kéo bản đồ PASS trên VF7. Điện thoại NOT TESTED.
+
+## R30.0 · Engine replay 1–16× trong app lái xe · 4.28.0 (501)
+
+[Bàn giao](HANDOFF_R30.0.md) · [APK](artifacts/HERE-R30.0-501-test.apk) · [11 cặp ảnh](artifacts/R30/Compare.html) · [Video 16×](artifacts/R30/replay-16x.mp4). Mô phỏng của `Drive` dùng đồng hồ ảo `ReplayClock` 1/2/4/8/16×, sự kiện theo thời gian ảo, vượt điểm rẽ và điểm đích theo thứ tự, tự dừng ở đích. Lượt 16× đầu lỡ 1/19 cảnh báo rẽ (hai điểm rẽ cách 84 m, máy ảo ~4 FPS) → thêm cơ chế chờ trước điểm rẽ tới khi cảnh báo đã phát (tối đa 1,5 s). Sau sửa: 16× (2 tuyến) và 8× PASS, đủ cảnh báo đúng thứ tự. Probe `replay` mới. reroute probe sửa tranh chấp thời gian. Hồi quy và unit test PASS trên VF7. VF7 rất chậm (≈ 4 FPS), số hiệu năng chỉ để so tương đối. Kết thúc R27–R30 trên emulator. Điện thoại NOT TESTED.

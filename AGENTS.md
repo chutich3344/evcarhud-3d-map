@@ -40,6 +40,7 @@ javac/java tests/pure/*Test.java, tests/pure/Replay.java   # test Java thuần
 ## Trạng thái mới nhất
 
 - Issue #7 R27–R30. R27.0 (4.25.0, 498), `HANDOFF_R27.0.md`, `docs/R27_3D_LAB_AUDIT.md`. Ghim đích 3D trong `Drive` (`destinationPin`, `tools/pin.py`). Lab 3D A/B/C là Activity riêng `Lab3D` (icon "EVCarHUD Lab 3D", Filament chỉ nạp ở đây; `CameraSync`, `Glb`, `ReplayClock`). Đo Lab: `python tools/lab.py shots|perf|replay|touch`. Trên VF7, Filament hay bị bỏ khung (fence GPU), dùng `--es sync yes` khi chụp ảnh. Điện thoại NOT TESTED.
+- R28.0 (499) vòng đời ghim + cầu/hầm Lab, R29.0 (500) traffic trên tuyến Lab, R30.0 (4.28.0, 501) `Drive` mô phỏng bằng `ReplayClock` 1–16× (chờ trước điểm rẽ chưa cảnh báo), `HANDOFF_R30.0.md`, probe `RATE=16 python tools/probe.py replay <dir> <p>`.
 
 - Issue #5 R23–R26 trên nhánh làm việc. Xem `HANDOFF_R26.0.md` và `docs/R23_ROUTING_AUDIT.md`. R23 `a61732d`, R24 `40eb6f0`, R25 `9ae4b41`, R26.0 (4.24.0, 497). Điện thoại thật NOT TESTED.
 - R23–R25 giữ hình học HERE gốc, thẻ tuyến có quãng hẻm, xe mặc định 65%, trời mục tiêu 22%, viền mảnh, POI giữ trạng thái khi GPS yếu. Không suy ra kích thước mặt đường thật từ kiểu vẽ.

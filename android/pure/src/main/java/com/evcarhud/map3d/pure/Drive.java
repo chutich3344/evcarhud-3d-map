@@ -365,7 +365,7 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
         summary.addView(trip,new LinearLayout.LayoutParams(-1,dp(4)));trip.setVisibility(View.GONE);
         choices=row(bottom,false);actions=row(bottom,false);
         simButton=button(actions,"▶ Thử",this::simulate);
-        rateButton=button(actions,"1×",()->{rate=rate==4?1:rate*2;rateButton.setText(rate+"×");});
+        rateButton=button(actions,"1×",()->{rate=rate>=16?1:rate*2;rateButton.setText(rate+"×");});
         go=button(actions,"Bắt đầu",this::startGps);go.setTextColor(NAVY);background(go,GREEN,15);
         TextView cancel=button(actions,"Hủy",this::clear);cancel.setTextColor(0xffffb6b0);
         rateButton.setTextColor(CYAN);actions.setVisibility(View.GONE);
@@ -706,7 +706,7 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
     }
     void resetEvents(){
         clearArrow();
-        alerts.reset();nav.reset();stopPulse();rerouting(false);flashed=-1;arrived=false;lastRoad="";lastSign=0;nearMotorway=false;guided=-1;
+        alerts.reset();nav.reset();alerted.clear();stopPulse();rerouting(false);flashed=-1;arrived=false;lastRoad="";lastSign=0;nearMotorway=false;guided=-1;
         junctionTarget=junctionBlend=0;keepZoomUntil=0;
         ui.removeCallbacks(hideNotice);notice.setVisibility(View.GONE);
         speed.setTextColor(Color.WHITE);background(gauges,NAVY,27);
@@ -732,7 +732,7 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
         Log.i("EVPure","overspeed="+alerts.speeding+" posted="+posted);
     }
     void events(int i,double distance,Map.Entry<Integer,String> turn,long left,int posted,String street){
-        long now=SystemClock.elapsedRealtime();
+        long now=eventNow();
         if(nav.limit(posted,now)){flashLimit();Log.i("EVPure","event=limit posted="+posted);}
         lastSign=posted;
         var hw=motorways.floorEntry(i);
@@ -750,7 +750,7 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
             Log.i("EVPure","event=road name="+entered);
         }
         lastRoad=street;
-        if(NavEvents.fresh(routedAt,now)){
+        if(NavEvents.fresh(routedAt,SystemClock.elapsedRealtime())){
             int zone=nav.congestion(zoneStart,zoneJam,distance,highway,now);
             if(zone>=0){
                 long ahead=Math.round(zoneStart[zone]-distance);
@@ -794,7 +794,7 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
             Log.i("EVPure","event=arrive");
         }
         if(distance<total&&turning&&nav.turn(turn.getKey(),left,highway,now)){
-            flashed=turn.getKey();
+            flashed=turn.getKey();alerted.add(flashed);
             Log.i("EVPure","turn offset="+flashed+" distance="+left);
             Log.i("EVPure","event=turn distance="+left);
             startPulse(distance,cumulative[turn.getKey()]);
@@ -1236,6 +1236,39 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
         if(pitch==before)nextSkyCheck=now+2500;
         return before!=pitch;
     }
+    ReplayClock replay;
+    long simBase;
+    /** Junction maneuvers crossed by the replay clock and the turn alerts shown, in order (R30 probe). */
+    final List<Integer> crossed=new ArrayList<>(),alerted=new ArrayList<>();
+    /** Replay events: junction maneuvers (route order) and the arrival at the route end. */
+    ReplayClock newReplay(){
+        List<Double> at=new ArrayList<>();
+        if(cumulative!=null)for(int k:new TreeSet<>(junctions))if(k<cumulative.length)at.add(cumulative[k]);
+        at.add(total);
+        double[] o=new double[at.size()];for(int i=0;i<o.length;i++)o[i]=at.get(i);
+        ReplayClock c=new ReplayClock(total,o);c.speed(50/3.6);c.maxStep=.15;c.seek(progress);
+        simBase=SystemClock.elapsedRealtime();crossed.clear();
+        return c;
+    }
+    int holdJunction=-1;long holdSince;
+    /** R30: at 8-16x on a slow device two close junctions (e.g. 84 m apart) can fall between two UI
+     *  updates, so the second turn alert never gets a chance. The replay waits 20 m before the next
+     *  junction until its alert has fired, at most 1.5 s real, then continues regardless. */
+    void holdForAlert(long now){
+        int k=replay.fired();
+        if(cumulative==null||k>=replay.events()-1){replay.release();return;}
+        int junction=-1;double at=replay.offset(k);
+        for(int j:junctions)if(j<cumulative.length&&Math.abs(cumulative[j]-at)<.01){junction=j;break;}
+        if(junction<0||alerted.contains(junction)){replay.release();return;}
+        if(holdJunction!=junction){holdJunction=junction;holdSince=-1;}
+        if(replay.holding()&&holdSince<0){holdSince=now;Log.i("EVPure","event=hold offset="+junction);}
+        if(holdSince>=0&&now-holdSince>1500){replay.release();Log.i("EVPure","event=hold-timeout offset="+junction);return;}
+        replay.hold(Math.max(replay.progress(),at-20));
+    }
+    /** Event time: virtual in simulation (cooldowns and debounces scale with the replay rate), real otherwise. */
+    long eventNow(){
+        return sim&&replay!=null?simBase+(long)(replay.virtualSeconds()*1000):SystemClock.elapsedRealtime();
+    }
     void active(){
         if(sim&&pitch<58)pitch=map.getWidth()>map.getHeight()?76:68;
         resetEvents();
@@ -1247,8 +1280,8 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
         setFollow(true);draw();camera();
     }
     void simulate(){
-        if(sim){if(progress>=total){progress=0;resetEvents();}paused=!paused;}
-        else{sim=true;paused=false;drive=false;progress=0;active();}
+        if(sim){if(progress>=total){progress=0;resetEvents();replay=newReplay();}paused=!paused;}
+        else{sim=true;paused=false;drive=false;progress=0;replay=null;active();replay=newReplay();}
         simButton.setText(paused?"▶ Tiếp":"Ⅱ Dừng");
     }
     void startGps(){
@@ -1376,7 +1409,16 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
         double dt=lastFrame==0?0:(nanos-lastFrame)/1e9;lastFrame=nanos;gpsPanel.tick(now);
         if(!ready)return;
         if(sim&&!paused){
-            progress=Math.min(total,progress+Math.min(dt,.15)*50/3.6*rate);pos=along(progress);
+            // R30: one virtual clock for 1-16x. Junction maneuvers and the arrival are crossed in order,
+            // even when one frame covers several of them.
+            if(replay==null)replay=newReplay();
+            replay.rate(rate);
+            holdForAlert(now);
+            for(int k:replay.step(dt)){
+                crossed.add(k);
+                Log.i("EVPure",String.format(Locale.US,"event=crossing %d/%d offsetM=%.0f progressM=%.0f rate=%d virtualS=%.1f",k+1,replay.events(),replay.offset(k),replay.progress(),rate,replay.virtualSeconds()));
+            }
+            progress=replay.progress();pos=along(progress);
             double angle=direction(along(Math.max(0,progress-2)),along(Math.min(total,progress+5)));
             heading=progress<1?angle:(heading+((angle-heading+540)%360-180)*(1-Math.exp(-dt*12))+360)%360;
             if(progress>=total){paused=true;simButton.setText("Đã đến");}
@@ -1411,7 +1453,7 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
             if(changing)highwayBlend+=delta*(1-Math.exp(-dt*2.5));
             if(controller.returning()||raising||zooming||tuneSky(now)||changing||Math.abs(focusDelta)>.001||moved)camera();
         }
-        if(now-lastUi>250){
+        if(now-lastUi>(sim&&rate>=4?Math.max(16,250/rate):250)){
             if(vehicle!=null&&(drive||visibleFix!=(sim||fresh())))syncRear();
             updateMode();
             if(!loading){

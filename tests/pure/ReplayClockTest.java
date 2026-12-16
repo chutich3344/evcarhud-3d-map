@@ -48,6 +48,14 @@ public final class ReplayClockTest {
         check(Arrays.equals(seen,new int[]{2,4,8,16,1}),"rate cycle 2,4,8,16,1");
         try{s.rate(3);check(false,"rate 3 rejected");}catch(IllegalArgumentException e){check(true,"rate 3 rejected");}
         check(new ReplayClock(0,new double[]{0}).step(.1).size()==1,"zero-length route arrives at once");
+        // R30 hold: progress waits before a maneuver, the virtual clock keeps running, release resumes.
+        ReplayClock h=new ReplayClock(1000,new double[]{500,1000});h.rate(16);h.hold(480);
+        for(int i=0;i<40;i++)h.step(.12);
+        check(h.progress()==480&&h.fired()==0&&h.holding(),"hold stops at 480 m, event 500 not crossed");
+        double vs=h.virtualSeconds();h.step(.12);
+        check(h.virtualSeconds()>vs,"virtual clock runs while holding (cooldowns elapse)");
+        h.release();List<Integer> after=h.step(.12);
+        check(!h.holding()&&h.progress()>480&&after.contains(0),"release resumes and crosses 500 m "+after);
         System.out.println(failed==0?"ALL PASS":"FAILED "+failed);
         System.exit(failed==0?0:1);
     }
