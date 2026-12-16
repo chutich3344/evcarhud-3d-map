@@ -164,3 +164,14 @@ Tải vùng/tỉnh, tìm kiếm/định tuyến offline, vạch/làn/giao lộ: 
 - FPS 39,55 → 39,91. events/touch/unit PASS. Probe `view` mới.
 
 Offline search/routing: BLOCKER Explore. Điện thoại NOT TESTED.
+
+## R34.0 · Khởi động không mạng/GPS, mô phỏng độc lập GPS · 4.32.0 (505)
+
+[Bàn giao](HANDOFF_R34.0.md) · [APK](artifacts/HERE-R34.0-505-test.apk) · [Khởi động lạnh R33/R34](artifacts/R34/Cold.html) · [Cảnh cố định](artifacts/R34/Compare.html) · [Video A/B/C](artifacts/R34/abc-menu-A-B-C.mp4).
+- Bản đồ tự mở sau 2,5 s khi chưa có fix, kể cả không mạng (cache), tại vị trí cuối.
+- Chip "Chưa có GPS · vị trí cuối N phút trước". Vị trí cuối không đưa vào `Track`.
+- Xem tuyến và replay 16× không cần GPS. Dẫn đường thật vẫn cần fix.
+- Tự thử lại định tuyến một lần, và khi có mạng lại.
+- Probe `cold` mới PASS. view/resilience/offline/abc/touch/events/unit PASS.
+
+Kết thúc Issue #8 R31–R34 trên emulator. Làn theo mét/offline vùng: BLOCKER Explore. Điện thoại NOT TESTED.

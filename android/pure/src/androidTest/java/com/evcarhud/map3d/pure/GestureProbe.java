@@ -24,10 +24,10 @@ public final class GestureProbe extends Instrumentation {
         Log.i("EVProbe","phase=reconnect");
         waitFor(()->!app.offline(),"network up");
         SystemClock.sleep(2200);
-        runOnMainSync(()->app.routeRetry.performClick());
+        runOnMainSync(()->{if(app.routes.isEmpty()&&app.routeRetry.isShown())app.routeRetry.performClick();});
         waitFor(()->!app.routes.isEmpty(),"HERE retry");
         runOnMainSync(()->{
-            check(app.routeCalls==1&&!app.routeRetry.isShown(),"one manual retry restored preview");
+            check(app.routeCalls==1&&!app.routeRetry.isShown(),"one retry (automatic on reconnect, or manual) restored preview");
             app.startGps();
         });
         SystemClock.sleep(800);shot("recovered");
@@ -320,7 +320,61 @@ public final class GestureProbe extends Instrumentation {
         runOnMainSync(()->{app.clear();var e=app.getPreferences(0).edit();if(history[0]==null)e.remove("Lịch sử");else e.putString("Lịch sử",history[0]);e.commit();});
     }
 
-    boolean abcRun,offlineRun,viewRun;
+    boolean abcRun,offlineRun,viewRun,coldRun;
+    /** R34: cold start with GPS provider off and radios off (set by tools/probe.py). The map must open without a fix,
+     *  show the last known position with its age, allow pan/zoom/recentre, then preview + replay a route at 16x
+     *  from the last known position once the network is back, still without GPS. */
+    void cold() throws Exception {
+        long t0=SystemClock.elapsedRealtime();
+        waitFor(()->app.curtain.getVisibility()!=android.view.View.VISIBLE,"map opened without GPS");
+        SystemClock.sleep(1500);
+        runOnMainSync(()->{
+            Log.i("EVProbe","cold openMs="+(SystemClock.elapsedRealtime()-t0)+" chip="+app.gpsChip.getText()+" net="+app.netChip.getText());
+            check(!app.fresh(),"no GPS fix during the test");
+            check(app.curtain.getVisibility()!=android.view.View.VISIBLE,"UI not blocked waiting for a fix");
+            check(app.gpsChip.isShown()&&app.gpsChip.getText().toString().contains("vị trí cuối")&&(app.gpsChip.getText().toString().contains("trước")||app.gpsChip.getText().toString().contains("vừa xong")),"GPS chip shows the last known position age: "+app.gpsChip.getText());
+            check(app.netChip.isShown()&&app.netChip.getText().toString().startsWith("Mất mạng"),"network chip without Internet: "+app.netChip.getText());
+            check(app.vehicle==null||app.vehicle.getOpacity()==0,"no car drawn at a stale position");
+        });
+        shot("cold-open");
+        double[] r={0,0};
+        runOnMainSync(()->{r[0]=app.map.getCamera().getState().distanceToTargetInMeters;app.scale(.5);});
+        SystemClock.sleep(1500);
+        runOnMainSync(()->{r[1]=app.map.getCamera().getState().distanceToTargetInMeters;check(Math.abs(r[1]-r[0])>r[0]*.2,"zoom works without GPS ("+Math.round(r[0])+" -> "+Math.round(r[1])+" m)");
+            var t=app.map.getCamera().getState().targetCoordinates;
+            app.map.getCamera().lookAt(new com.here.sdk.core.GeoCoordinates(t.latitude+.01,t.longitude+.01),new com.here.sdk.mapview.MapMeasure(com.here.sdk.mapview.MapMeasure.Kind.DISTANCE_IN_METERS,1800));});
+        SystemClock.sleep(1200);
+        runOnMainSync(()->app.followButton.performClick());
+        SystemClock.sleep(1500);
+        runOnMainSync(()->{
+            var t=app.map.getCamera().getState().targetCoordinates;var o=app.origin();
+            check(o!=null&&Drive.distance(t,o)<30,"recentre goes back to the last known position ("+(o==null?"none":Math.round(Drive.distance(t,o))+" m")+")");
+        });
+        shot("cold-recenter");
+        radios(true);
+        waitFor(()->!app.offline(),"network back");
+        SystemClock.sleep(2000);
+        runOnMainSync(()->app.saved("Lịch sử",false));
+        waitFor(()->app.points!=null&&!app.routes.isEmpty(),"route from the last known position");
+        SystemClock.sleep(1500);
+        runOnMainSync(()->{
+            check(!app.fresh()&&app.routes.size()>0,"HERE route preview without a GPS fix");
+            app.go.performClick();
+            check(!app.drive,"real guidance still refuses to start without GPS");
+        });
+        shot("cold-route");
+        runOnMainSync(()->{app.simulate();app.rate=16;app.rateButton.setText("16×");});
+        SystemClock.sleep(6000);
+        runOnMainSync(()->{
+            Log.i("EVProbe","cold sim progressM="+Math.round(app.progress)+" total="+Math.round(app.total));
+            check(app.sim&&app.progress>50,"16x replay runs without GPS ("+Math.round(app.progress)+" m)");
+            check(!app.gpsChip.isShown(),"GPS chip hidden during simulation");
+        });
+        shot("cold-sim");
+        runOnMainSync(()->app.clear());
+        SystemClock.sleep(1000);
+        runOnMainSync(()->check(app.curtain.getVisibility()!=android.view.View.VISIBLE&&app.gpsChip.isShown(),"cancel keeps the map open, chip back"));
+    }
     /** R33: guidance camera at fixed route positions with live sky tuning: pitch, horizon (sky share) and a
      *  screenshot per stop; tools/probe.py counts visible cyan route pixels (buildings hide less = more pixels). */
     void view() throws Exception {
@@ -342,6 +396,17 @@ public final class GestureProbe extends Instrumentation {
             });
             shot("view-"+n);
         }
+        // R33 metric car: drawn width must match a real 1.89 m VF7 (oversize ~1).
+        runOnMainSync(()->{app.sizeChoice=Track.CAR_SIZES.length;app.lastScale=-1;app.preferences();app.camera();});
+        SystemClock.sleep(2500);
+        runOnMainSync(()->{
+            String m=app.metric();Log.i("EVProbe","view metricCar"+m);
+            java.util.regex.Matcher x=java.util.regex.Pattern.compile("oversize=([0-9.]+)").matcher(m);
+            check(x.find()&&Math.abs(Double.parseDouble(x.group(1))-1)<.15,"metric car width = 1.89 m ("+m.trim()+")");
+            check(app.sizeButton.getText().toString().contains("theo mét"),"menu label 'Cỡ xe · theo mét'");
+        });
+        shot("view-metric");
+        runOnMainSync(()->{app.sizeChoice=0;app.lastScale=-1;app.preferences();app.camera();});
         runOnMainSync(()->app.clear());
     }
     void radios(boolean on){
@@ -585,7 +650,7 @@ public final class GestureProbe extends Instrumentation {
     long down;
     boolean ok;
     double beforeRange, beforeBearing, beforeProgress;
-    @Override public void onCreate(Bundle args) { super.onCreate(args); resilience=args!=null&&args.containsKey("resilience"); expectedOrigin=args==null?null:args.getString("origin"); comparison=args!=null&&args.containsKey("compare"); shadows=args!=null&&args.containsKey("shadows"); eco=args!=null&&args.containsKey("eco"); eventRun=args!=null&&args.containsKey("events"); rerouteMode=args!=null&&args.containsKey("reroute"); structureRun=args!=null&&args.containsKey("structures"); if(structureRun&&args.getString("structures").contains(","))structureDest=args.getString("structures"); replayMode=args!=null&&args.containsKey("replay");if(replayMode)replayRate=Integer.parseInt(args.getString("replay"));if(args!=null&&args.getString("replaydest")!=null)replayDest=args.getString("replaydest");destRun=args!=null&&args.containsKey("dest");if(destRun&&args.getString("dest").contains(","))destTarget=args.getString("dest");routingRun=args!=null&&args.containsKey("routing");if(routingRun&&args.getString("routing").contains(","))routingDest=args.getString("routing");expectSnap=args!=null&&"yes".equals(args.getString("snap"));abcRun=args!=null&&args.containsKey("abc");offlineRun=args!=null&&args.containsKey("offline");viewRun=args!=null&&args.containsKey("view");soakMinutes=args!=null&&args.containsKey("soak")?Double.parseDouble(args.getString("soak")):0; start(); }
+    @Override public void onCreate(Bundle args) { super.onCreate(args); resilience=args!=null&&args.containsKey("resilience"); expectedOrigin=args==null?null:args.getString("origin"); comparison=args!=null&&args.containsKey("compare"); shadows=args!=null&&args.containsKey("shadows"); eco=args!=null&&args.containsKey("eco"); eventRun=args!=null&&args.containsKey("events"); rerouteMode=args!=null&&args.containsKey("reroute"); structureRun=args!=null&&args.containsKey("structures"); if(structureRun&&args.getString("structures").contains(","))structureDest=args.getString("structures"); replayMode=args!=null&&args.containsKey("replay");if(replayMode)replayRate=Integer.parseInt(args.getString("replay"));if(args!=null&&args.getString("replaydest")!=null)replayDest=args.getString("replaydest");destRun=args!=null&&args.containsKey("dest");if(destRun&&args.getString("dest").contains(","))destTarget=args.getString("dest");routingRun=args!=null&&args.containsKey("routing");if(routingRun&&args.getString("routing").contains(","))routingDest=args.getString("routing");expectSnap=args!=null&&"yes".equals(args.getString("snap"));abcRun=args!=null&&args.containsKey("abc");offlineRun=args!=null&&args.containsKey("offline");viewRun=args!=null&&args.containsKey("view");coldRun=args!=null&&args.containsKey("cold");soakMinutes=args!=null&&args.containsKey("soak")?Double.parseDouble(args.getString("soak")):0; start(); }
     double soakMinutes;
     boolean rerouteMode;
     String expectedOrigin;
@@ -643,6 +708,7 @@ public final class GestureProbe extends Instrumentation {
         Bundle summary=new Bundle();
         try{
             app=(Drive)startActivitySync(new Intent(getTargetContext(),Drive.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            if(coldRun){waitFor(()->app.ready,"scene without GPS");try{cold();}finally{radios(true);}summary.putString("result",ok?"PASS":"FAIL");finish(ok?-1:0,summary);return;}
             waitFor(()->app.ready&&app.fresh(),"GPS or scene");
             if(resilience){resilience();summary.putString("result",ok?"PASS":"FAIL");finish(ok?-1:0,summary);return;}
             if(comparison){compare();summary.putString("result","DONE");finish(-1,summary);return;}

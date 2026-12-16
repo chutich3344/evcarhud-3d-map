@@ -359,9 +359,9 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
         status.setEllipsize(TextUtils.TruncateAt.END);status.setTextColor(0xffd1e0ed);
         routeRetry=button(summary,"Thử lại",()->{
             if(destination==null||drive||sim)return;
-            if(!fresh()){note("Đang chờ GPS chính xác");return;}
+            if(origin()==null){note("Đang chờ GPS chính xác");return;}
             diagnostic(RuntimeHealth.Event.RETRY);
-            route(lastFix);
+            route(origin());
         });
         routeRetry.setVisibility(View.GONE);
         trip=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
@@ -390,6 +390,9 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
         netChip=new TextView(this);netChip.setTextSize(13);netChip.setTextColor(0xffffe2b0);
         netChip.setPadding(dp(12),dp(6),dp(12),dp(6));background(netChip,0xf0413016,14);netChip.setVisibility(View.GONE);
         place(netChip,Gravity.TOP|Gravity.END,-2,14,0);netChip.setElevation(dp(8));
+        gpsChip=new TextView(this);gpsChip.setTextSize(13);gpsChip.setTextColor(0xffdbe7f3);
+        gpsChip.setPadding(dp(12),dp(6),dp(12),dp(6));background(gpsChip,0xf0243447,14);gpsChip.setVisibility(View.GONE);
+        place(gpsChip,Gravity.TOP|Gravity.END,-2,56,0);gpsChip.setElevation(dp(8));
         setFollow(true);
         root.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{if(r-l!=or-ol||b-t!=ob-ot)fitHud();});
         root.getViewTreeObserver().addOnGlobalLayoutListener(this::placeWatermark);
@@ -418,7 +421,60 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
         var p1=map.geoToViewCoordinates(new GeoCoordinates(pos.latitude+d*Math.cos(a),pos.longitude+d*Math.sin(a)/Math.cos(Math.toRadians(pos.latitude))));
         return p0==null||p1==null?Double.NaN:Math.hypot(p1.x-p0.x,p1.y-p0.y);
     }
-    TextView ecoButton, returnButton, sizeButton, labButton, offlineButton, netChip;
+    TextView ecoButton, returnButton, sizeButton, labButton, offlineButton, netChip, gpsChip;
+    /** R34: the map opens this long after the scene loads even without a GPS fix (no Internet needed: cache). */
+    static final long NO_FIX_REVEAL_MS=2500;
+    /** Last good fix kept across process restarts (wall clock time), shown with its age; never fed to Track. */
+    double[] lastKnown(){
+        var prefs=getPreferences(0);
+        double[] best=null;
+        if(prefs.contains("lastLat"))best=new double[]{Double.longBitsToDouble(prefs.getLong("lastLat",0)),Double.longBitsToDouble(prefs.getLong("lastLon",0)),prefs.getLong("lastAt",0),0};
+        if(gps!=null&&precise()){
+            for(String provider:new String[]{LocationManager.GPS_PROVIDER,LocationManager.NETWORK_PROVIDER,"fused"}){
+                try{
+                    Location l=gps.getLastKnownLocation(provider);
+                    if(l!=null&&(best==null||l.getTime()>best[2]))best=new double[]{l.getLatitude(),l.getLongitude(),l.getTime(),1};
+                }catch(SecurityException|IllegalArgumentException ignored){}
+            }
+        }
+        return best;
+    }
+    long lastSavedFix;
+    void rememberFix(GeoCoordinates g){
+        long now=System.currentTimeMillis();
+        if(now-lastSavedFix<15000)return;
+        lastSavedFix=now;
+        getPreferences(0).edit().putLong("lastLat",Double.doubleToLongBits(g.latitude)).putLong("lastLon",Double.doubleToLongBits(g.longitude)).putLong("lastAt",now).apply();
+    }
+    static String age(long ms){
+        long m=Math.max(0,ms)/60000;
+        return m<1?"vừa xong":m<60?m+" phút trước":m<48*60?(m/60)+" giờ trước":(m/1440)+" ngày trước";
+    }
+    GeoCoordinates staleOrigin;
+    /** Cold start without GPS (and possibly without Internet): show the map at the last known position. */
+    void openWithoutFix(){
+        if(isDestroyed()||!ready||fresh()||curtain.getVisibility()!=View.VISIBLE||sim)return;
+        double[] last=lastKnown();
+        curtain.setVisibility(View.GONE);
+        if(last!=null){
+            staleOrigin=new GeoCoordinates(last[0],last[1]);
+            map.getCamera().lookAt(staleOrigin,new GeoOrientationUpdate(0.,0.),new MapMeasure(MapMeasure.Kind.DISTANCE_IN_METERS,1800));
+        }
+        Log.i("EVPure","coldstart open noFix lastKnown="+(last==null?"none":String.format(Locale.US,"%.5f,%.5f ageMs=%d src=%s",last[0],last[1],System.currentTimeMillis()-(long)last[2],last[3]==0?"app":"system"))+" offline="+offline()+" launchMs="+(SystemClock.elapsedRealtime()-launchMs));
+        gpsChip();
+    }
+    void gpsChip(){
+        if(gpsChip==null||isDestroyed())return;
+        ui.removeCallbacks(gpsTick);
+        if(fresh()||sim&&!drive){gpsChip.setVisibility(View.GONE);return;}
+        if(curtain.getVisibility()==View.VISIBLE){gpsChip.setVisibility(View.GONE);ui.postDelayed(gpsTick,1000);return;}
+        double[] last=lastKnown();
+        String text="Chưa có GPS · "+(last==null?"chưa có vị trí cuối":"vị trí cuối "+age(System.currentTimeMillis()-(long)last[2]));
+        if(!TextUtils.equals(text,gpsChip.getText())){gpsChip.setText(text);Log.i("EVPure","coldstart chip="+text);}
+        gpsChip.setVisibility(View.VISIBLE);
+        ui.postDelayed(gpsTick,1000);
+    }
+    final Runnable gpsTick=this::gpsChip;
     /** R32: HERE Explore 4.28.2 has no MapDownloader/offline search/offline routing (docs/R31_LANE_OFFLINE_AUDIT.md).
      *  What it has: an online tile cache and SDKNativeEngine.setOfflineMode (render from cache only). */
     boolean cacheOnly;
@@ -468,6 +524,7 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
     void networkChip(){
         if(netChip==null||isDestroyed())return;
         boolean lost=offline();
+        reconnected();
         String text=cacheOnly?"OFFLINE · chỉ bản đồ đã lưu":lost?"Mất mạng · bản đồ đã lưu, không traffic":null;
         netChip.setVisibility(text==null?View.GONE:View.VISIBLE);
         if(text!=null&&!TextUtils.equals(text,netChip.getText())){netChip.setText(text);Log.i("EVPure","offline chip="+text);}
@@ -647,7 +704,7 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
             }
             boolean initial=!ready;ready=true;rearImage();scheme.apply(map.getMapScene(),day,drive||sim||poiGate.hidden);scheme.buildings(map.getMapScene(),!footprints);features();theme.setText(day?"Bản đồ · Ngày":"Bản đồ · Đêm");refreshMenu();
             if(follow&&pos!=null)camera();
-            if(initial){diagnostic(RuntimeHealth.Event.LOAD);reveal();}
+            if(initial){diagnostic(RuntimeHealth.Event.LOAD);reveal();ui.postDelayed(this::openWithoutFix,NO_FIX_REVEAL_MS);}
             if(!routes.isEmpty())draw();
         });
     }
@@ -730,14 +787,21 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
             finally{if(c!=null)c.disconnect();}
         });
     }
+    /** Route origin: the fresh fix, or (R34, preview and simulation only) the last known position. */
+    GeoCoordinates origin(){
+        if(fresh())return lastFix;
+        if(staleOrigin==null){double[] last=lastKnown();if(last!=null)staleOrigin=new GeoCoordinates(last[0],last[1]);}
+        return staleOrigin;
+    }
     void select(String name,GeoCoordinates target){
-        if(!fresh()){note("Cần GPS mới để chọn điểm đến");return;}
+        if(origin()==null){note("Chưa có GPS và chưa có vị trí cuối");return;}
+        if(!fresh())note("Chưa có GPS: tuyến từ vị trí cuối, chỉ để xem và mô phỏng");
         query.clearFocus();query.setText(name);searchId++;results.removeAllViews();
         getSystemService(android.view.inputmethod.InputMethodManager.class).hideSoftInputFromWindow(query.getWindowToken(),0);
-        destination=target;destinationPin();
+        destination=target;destinationPin();autoRetries=0;
         try{getPreferences(0).edit().putString("Lịch sử",new JSONArray().put(name).put(target.latitude).put(target.longitude).toString()).apply();}catch(Exception ignored){}
         
-        route(lastFix);
+        route(origin());
     }
     void failedPreview(){
         boolean lost=offline();
@@ -745,6 +809,22 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
         status.setText(cacheOnly?"Bản đồ đã lưu · không định tuyến offline":lost?"Mất kết nối mạng":"Không có tuyến HERE");
         routeRetry.setVisibility(View.VISIBLE);
         fitHud();
+        // R34: one automatic retry when HERE fails while the network is up (e.g. just after reconnecting).
+        if(!lost&&autoRetries<1&&destination!=null&&!drive&&!sim){
+            autoRetries++;int ticket=generation;
+            ui.postDelayed(()->{if(ticket==generation&&routeRetry.isShown()&&origin()!=null){Log.i("EVPure","route autoRetry");route(origin());}},3000);
+        }
+    }
+    int autoRetries;
+    boolean wasOffline;
+    /** R34: when the network comes back and a preview failed, retry once by itself (the user can still tap Thử lại). */
+    void reconnected(){
+        boolean lost=offline();
+        if(wasOffline&&!lost&&routeRetry!=null&&routeRetry.isShown()&&destination!=null&&!drive&&!sim&&origin()!=null){
+            int ticket=generation;
+            ui.postDelayed(()->{if(ticket==generation&&routeRetry.isShown()&&!offline()){Log.i("EVPure","route reconnectRetry");route(origin());}},1500);
+        }
+        wasOffline=lost;
     }
     void route(GeoCoordinates origin){
         routeRetry.setVisibility(View.GONE);
@@ -760,7 +840,7 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
         engine.calculateRoute(Arrays.asList(new Waypoint(origin),new Waypoint(destination)),opts,(CalculateRouteCallback)(err,list)->{
             if(ticket!=generation||isDestroyed())return;
             if(err!=null||list==null||list.isEmpty()){failedPreview();return;}
-            diagnostic(RuntimeHealth.Event.ROUTE_OK);
+            diagnostic(RuntimeHealth.Event.ROUTE_OK);autoRetries=0;
             routes=list;selected=0;routedAt=SystemClock.elapsedRealtime();
             Log.i("EVPure","route requested=3 received="+routes.size());
             choices.removeAllViews();
@@ -1283,7 +1363,13 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
         if(!TextUtils.equals(mode.getText(),label)){mode.setText(label);refreshMenu();}
     }
     void recenter(boolean automatic){
-        if(!ready||pos==null||!sim&&!fresh()){if(!automatic)note("Đang chờ vị trí xe");return;}
+        if(!ready||pos==null||!sim&&!fresh()){
+            // R34: without a fix, recentre on the last known position (labelled by the GPS chip), never on a fake car.
+            GeoCoordinates last=automatic||sim?null:origin();
+            if(last!=null){map.getCamera().lookAt(last,new MapMeasure(MapMeasure.Kind.DISTANCE_IN_METERS,1800));note("Chưa có GPS · về vị trí cuối");}
+            else if(!automatic)note("Đang chờ vị trí xe");
+            return;
+        }
         long now=SystemClock.elapsedRealtime();
         var state=map.getCamera().getState();
         setFollow(true);
@@ -1444,7 +1530,7 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
         scheme.labels(map.getMapScene(),poiGate.hidden);track=null;matched=Double.NaN;traceRoute=onRoute=false;
         if(!hasCourse)pitch=22;
         draw();originFix=pos=lastFix;heading=targetHeading;setFollow(true);camera();
-        if(!fresh()){curtain.setVisibility(View.VISIBLE);waitingLabel();}
+        if(!fresh()){if(!ready)curtain.setVisibility(View.VISIBLE);waitingLabel();gpsChip();}
     }
     static double distance(GeoCoordinates a,GeoCoordinates b){
         return Math.hypot((a.longitude-b.longitude)*Math.cos(Math.toRadians(a.latitude)),a.latitude-b.latitude)*111320;
@@ -1522,7 +1608,8 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
             fromProgress=progress;
             if(onRoute&&!traceRoute)progress=matched;
         }
-        fixes++;kph=velocity*3.6;lastFix=next;fixTime=at;
+        fixes++;kph=velocity*3.6;lastFix=next;fixTime=at;rememberFix(next);staleOrigin=null;
+        if(gpsChip!=null&&gpsChip.getVisibility()==View.VISIBLE)gpsChip();
         Log.i("EVPure","gps="+fixes+" ageMs="+age+" accuracy="+accuracy+" intervalMs="+(fixes==1?0:interval)
             +" kmh="+Math.round(velocity*3.6)+" hold="+stationary+" mode="+(sim?"simulation":!drive?"preview":onRoute?"route":"free"));
         if(!sim&&pos==null){pos=next;heading=targetHeading;if(follow&&ready)camera();}
@@ -1661,10 +1748,12 @@ public class Drive extends Activity implements LocationListener, Choreographer.F
             if(follow&&!drive&&routes.isEmpty()){
                 if(curtain.getVisibility()!=View.VISIBLE)launchMs=SystemClock.elapsedRealtime();
                 hasCourse=false;pitch=22;
-                curtain.setVisibility(View.VISIBLE);pos=previous=originFix=null;
+                pos=previous=originFix=null;
+                // R34: the curtain only covers the first scene load; afterwards the map stays usable without GPS.
+                if(!ready)curtain.setVisibility(View.VISIBLE);
             }
         }
-        watch();gpsPanel.watch();waitingLabel();reveal();lastFrame=0;Choreographer.getInstance().postFrameCallback(this);}}
+        watch();gpsPanel.watch();waitingLabel();reveal();gpsChip();lastFrame=0;Choreographer.getInstance().postFrameCallback(this);}}
     @Override protected void onPause(){
         poiGate.interruptStop();
         if(gpsPanel!=null)gpsPanel.stop();

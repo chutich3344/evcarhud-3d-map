@@ -43,7 +43,12 @@ def batch(*args):
     return sp.Popen([ADB, '-s', 'emulator-5554', *map(str, args)], stdout=sp.PIPE, stderr=sp.STDOUT)
 
 
+NOFIX = False
+
+
 def fix(y=None, x=None, accuracy=5):
+    if NOFIX:
+        return
     # ORIGIN="lat,lng" moves the default test fix (R23 routing probe); explicit y/x still win.
     oy, ox = (float(v) for v in os.environ.get('ORIGIN', '10.77657,106.70121').split(','))
     y = oy if y is None else y
@@ -112,6 +117,12 @@ def gpu_sample():
 
 
 def runprobe(mode, out, prefix):
+    if mode == 'cold':
+        return cold(out, prefix)
+    return runprobe_inner(mode, out, prefix)
+
+
+def runprobe_inner(mode, out, prefix):
     out.mkdir(parents=True, exist_ok=True)
     # Seed before Activity startup. A still-fresh fix from the previous probe may otherwise win.
     fix()
@@ -132,6 +143,7 @@ def runprobe(mode, out, prefix):
                    *(['-e', 'abc', 'yes'] if mode == 'abc' else []),
                    *(['-e', 'offline', 'yes'] if mode == 'offline' else []),
                    *(['-e', 'view', 'yes'] if mode == 'view' else []),
+                   *(['-e', 'cold', 'yes'] if mode == 'cold' else []),
                    *(['-e', 'replay', os.environ.get('RATE', '16'), *(['-e', 'replaydest', os.environ['REPLAY_DEST']] if os.environ.get('REPLAY_DEST') else [])] if mode == 'replay' else []),
                    *(['-e', 'soak', os.environ.get('SOAK_MIN', '10')] if mode == 'soak' else []),
                    *(['-e', 'routing', os.environ.get('ROUTE_DEST', 'yes'), '-e', 'snap', os.environ.get('SNAP', 'no'),
@@ -217,14 +229,14 @@ def runprobe(mode, out, prefix):
                 except (RuntimeError, StopIteration, sp.SubprocessError) as exc:
                     print(name, 'unavailable', type(exc).__name__, flush=True)
     else:
-        data = runner.communicate(timeout=600 if mode in ('structures', 'dest', 'replay', 'abc', 'offline', 'view') else 120)[0]
+        data = runner.communicate(timeout=600 if mode in ('structures', 'dest', 'replay', 'abc', 'offline', 'view', 'cold') else 120)[0]
     r = data.decode('utf8', 'replace')
     print(r[-250:])
     lines = dump()
     (out / (prefix + '.log')).write_text(lines, encoding='utf8')
     print('\n'.join(x for x in lines.splitlines() if 'EVProbe' in x or 'camera return' in x or 'FATAL EXCEPTION' in x)[-2500:])
-    if mode in ('events', 'reroute', 'structures', 'routing', 'resilience', 'dest', 'replay', 'abc', 'offline', 'view'):
-        for name in ['pulse', 'pulse2', 'congestion', 'arrow', 'arrow2', 'arrive', 'lanes', 'reroute', 'rerouted', 'structure', 'structure-in', 'tunnel', 'tunnel-in', 'route-offgraph', 'route-ongraph', 'offline', 'recovered', 'dest-preview', 'dest-nav3d', 'dest-near2d', 'dest-near3d', 'dest-arrived', 'dest-cleared', 'replay-arrived', 'abc-drive-route', 'abc-menu', 'abc-A', 'abc-B', 'abc-C', 'abc-back', 'offline-panel', 'offline-cacheonly', 'offline-network', 'view-1', 'view-2', 'view-3']:
+    if mode in ('events', 'reroute', 'structures', 'routing', 'resilience', 'dest', 'replay', 'abc', 'offline', 'view', 'cold'):
+        for name in ['pulse', 'pulse2', 'congestion', 'arrow', 'arrow2', 'arrive', 'lanes', 'reroute', 'rerouted', 'structure', 'structure-in', 'tunnel', 'tunnel-in', 'route-offgraph', 'route-ongraph', 'offline', 'recovered', 'dest-preview', 'dest-nav3d', 'dest-near2d', 'dest-near3d', 'dest-arrived', 'dest-cleared', 'replay-arrived', 'abc-drive-route', 'abc-menu', 'abc-A', 'abc-B', 'abc-C', 'abc-back', 'offline-panel', 'offline-cacheonly', 'offline-network', 'view-1', 'view-2', 'view-3', 'view-metric', 'cold-open', 'cold-recenter', 'cold-route', 'cold-sim']:
             data = adb('exec-out', 'run-as', PKG, 'cat', 'files/compare-' + name + '.png')
             if data.startswith(b'\x89PNG'):
                 (out / (prefix + '-' + name + '.png')).write_bytes(data)
@@ -261,6 +273,31 @@ def runprobe(mode, out, prefix):
         print(('PASS' if cleared else 'FAIL') + ' cache cleared at the next start')
         print(('PASS' if start and start.group(1) == 'false' and start.group(3) == 'false' else 'FAIL') + ' starts online after the test')
         (out / (prefix + '-restarted.png')).write_bytes(adb('exec-out', 'screencap', '-p', timeout=60))
+    return r
+
+
+def cold(out, prefix):
+    """R34: store one good fix, then cold-start the app with the GPS provider and radios off. Always restores."""
+    global NOFIX
+    fix()
+    adb('shell', 'am', 'start', '-S', '-W', '-n', PKG + '/.Drive', timeout=60)
+    for _ in range(25):
+        fix()
+        time.sleep(1)
+    adb('shell', 'am', 'force-stop', PKG)
+    try:
+        sh('cmd', 'location', 'providers', 'set-test-provider-enabled', 'gps', 'false')
+        for service in ('wifi', 'data'):
+            sh('svc', service, 'disable')
+        time.sleep(3)
+        NOFIX = True
+        r = runprobe_inner('cold', out, prefix)
+    finally:
+        NOFIX = False
+        for service in ('wifi', 'data'):
+            sh('svc', service, 'enable')
+        sh('cmd', 'location', 'providers', 'set-test-provider-enabled', 'gps', 'true')
+        fix()
     return r
 
 
