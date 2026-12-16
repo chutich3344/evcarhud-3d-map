@@ -39,6 +39,7 @@ javac/java tests/pure/*Test.java, tests/pure/Replay.java   # test Java thuần
 
 ## Trạng thái mới nhất
 
+- Issue #9 HERE DATA AUDIT (`HANDOFF_HERE_DATA_AUDIT.md`, `docs/HERE_DATA_AUDIT_ISSUE9.md`): BLOCKER, chưa gọi API (0/100) vì chưa xác minh được hạn mức/đơn vị phí; `tools/here_data_audit.py` mặc định chạy thử, chạy thật cần file xác nhận của chủ dự án và `EVCARHUD_HERE_AUDIT_OK=1`.
 - Issue #8 R31–R34. R31.0 (4.29.0, 502), `HANDOFF_R31.0.md`, `docs/R31_LANE_OFFLINE_AUDIT.md`: menu `Drive` → "So sánh 3D · A/B/C" mở `Lab3D` với `Route` đang chọn (`Lab3D.shared`), probe `python tools/probe.py abc <dir> <p>`. Làn theo mét và tải vùng offline BLOCKER với HERE Explore. Điện thoại NOT TESTED.
 - R32.0 (4.30.0, 503) `HANDOFF_R32.0.md`: menu "Bản đồ offline" (cache HERE, `setOfflineMode`, xóa khi mở lại, chip `netChip`), probe `python tools/probe.py offline <dir> <p>` (tự ngắt/khôi phục `svc wifi/data`).
 - R33.0 (4.31.0, 504) `HANDOFF_R33.0.md`: `MapArrow` 12 dp, `Drive.SKY_GOAL` 18%, "Cỡ xe · theo mét", probe `python tools/probe.py view <dir> <p>` (trời + điểm ảnh tuyến).

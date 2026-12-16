@@ -175,3 +175,13 @@ Offline search/routing: BLOCKER Explore. Điện thoại NOT TESTED.
 - Probe `cold` mới PASS. view/resilience/offline/abc/touch/events/unit PASS.
 
 Kết thúc Issue #8 R31–R34 trên emulator. Làn theo mét/offline vùng: BLOCKER Explore. Điện thoại NOT TESTED.
+
+## HERE DATA AUDIT Việt Nam (Issue #9) · không đổi app
+
+[Bàn giao](HANDOFF_HERE_DATA_AUDIT.md) · [Báo cáo](docs/HERE_DATA_AUDIT_ISSUE9.md). Đã đọc tài liệu chính thức về Map Attributes, Vector Tile v2/Polygonal Roads, giới hạn, Usage và HERE Platform Terms. **BLOCKER:** không xác minh được hạn mức miễn phí và đơn vị tính phí, nên không gọi API (0/100 request, 0 chi phí).
+- Theo tài liệu: Polygonal Roads không nêu VN, `advanced_roads` chỉ có dữ liệu xe tải, Map Attributes có số làn/kết nối theo link và không có tọa độ từng làn.
+- Terms §3.c hạn chế dùng trong xe/ADAS.
+- `tools/here_data_audit.py` có cổng chặn (47 request theo kế hoạch, giới hạn 100) chờ chủ dự án xác nhận §7.
+- Không build APK, điện thoại/emulator không áp dụng.
+- Sự cố: khóa bị in vào log phiên cục bộ, cân nhắc xoay vòng.
+
